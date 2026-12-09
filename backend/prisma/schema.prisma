@@ -185,6 +185,107 @@ enum PayoutStatus {
 }
 
 // ===========================
+// PROVIDER ENUMS
+// ===========================
+
+enum ProviderType {
+  AUTH
+  EMAIL
+  SMS
+  PAYMENT
+  STORAGE
+  AI
+  VIDEO
+  MONITORING
+}
+
+enum ProviderStatus {
+  ACTIVE
+  INACTIVE
+  DEPRECATED
+  MAINTENANCE
+  ERROR
+}
+
+// Auth Provider Subtypes
+enum AuthProviderSubType {
+  GOOGLE
+  GITHUB
+  MICROSOFT
+  APPLE
+  GENERIC_OAUTH2
+  GENERIC_OIDC
+  SAML
+  LDAP
+}
+
+// Email Provider Subtypes
+enum EmailProviderSubType {
+  SENDGRID
+  MAILGUN
+  POSTMARK
+  SES
+  SMTP
+}
+
+// SMS Provider Subtypes
+enum SmsProviderSubType {
+  TWILIO
+  VONAGE
+  PLIVO
+  TELNYX
+}
+
+// Payment Provider Subtypes
+enum PaymentProviderSubType {
+  STRIPE
+  RAZORPAY
+  PAYPAL
+  PAYTM
+  PHONEPE
+  CASHFREE
+}
+
+// Storage Provider Subtypes
+enum StorageProviderSubType {
+  S3
+  GCS
+  AZURE_BLOB
+  LOCAL
+  MINIO
+}
+
+// AI Provider Subtypes
+enum AiProviderSubType {
+  OPENAI
+  ANTHROPIC
+  GOOGLE
+  AZURE_OPENAI
+  OLLAMA
+  HUGGINGFACE
+  LOCAL
+}
+
+// Video Provider Subtypes
+enum VideoProviderSubType {
+  DAILY
+  AGORA
+  TWILIO_VIDEO
+  ZOOM
+  WHEREBY
+}
+
+// Monitoring Provider Subtypes
+enum MonitoringProviderSubType {
+  SENTRY
+  DATADOG
+  NEW_RELIC
+  GRAFANA
+  PROMETHEUS
+  ELASTIC_APM
+}
+
+// ===========================
 // MODELS
 // ===========================
 
@@ -806,4 +907,66 @@ model AnalyticsEvent {
   @@index([createdAt(sort: Desc)])
   @@index([userId, createdAt(sort: Desc)])
   @@map("analytics_events")
+}
+
+// ===========================
+// PROVIDER MODELS
+// ===========================
+
+model Provider {
+  id                   String              @id @default(uuid())
+  tenantId             String?             @map("tenant_id")
+  type                 ProviderType
+  subType              String              @map("sub_type")
+  name                 String
+  displayName          String              @map("display_name")
+  credentials          Json                @default("{}")
+  encryptedCredentials Json                @default("{}") @map("encrypted_credentials")
+  status               ProviderStatus      @default(INACTIVE)
+  isDefault            Boolean             @default(false) @map("is_default")
+  priority             Int                 @default(0)
+  config               Json                @default("{}")
+  metadata             Json?               @default("{}")
+  createdBy            String              @map("created_by")
+  updatedBy            String              @map("updated_by")
+  createdAt            DateTime            @default(now()) @map("created_at")
+  updatedAt            DateTime            @updatedAt @map("updated_at")
+
+  credentialsRel       ProviderCredential[]
+  healthChecks         ProviderHealthCheck[]
+
+  @@index([tenantId, type])
+  @@index([type, status])
+  @@index([tenantId, type, isDefault])
+  @@index([createdAt(sort: Desc)])
+  @@map("providers")
+}
+
+model ProviderCredential {
+  id            String   @id @default(uuid())
+  providerId    String   @map("provider_id")
+  key           String
+  valueEncrypted String  @map("value_encrypted")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, key])
+  @@index([providerId])
+  @@map("provider_credentials")
+}
+
+model ProviderHealthCheck {
+  id          String   @id @default(uuid())
+  providerId  String   @map("provider_id")
+  healthy     Boolean
+  details     Json?
+  latencyMs   Int?     @map("latency_ms")
+  checkedAt   DateTime @default(now()) @map("checked_at")
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@index([providerId, checkedAt(sort: Desc)])
+  @@map("provider_health_checks")
 }
