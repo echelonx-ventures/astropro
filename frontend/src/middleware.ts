@@ -12,7 +12,8 @@ const PUBLIC_ROUTES = [
   '/reset-password',
 ];
 
-const ADMIN_ROUTES = ['/dashboard/admin'];
+const ADMIN_ROUTES = ['/admin'];
+const CONSULTANT_ROUTES = ['/consultant'];
 
 export default function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -25,6 +26,10 @@ export default function middleware(request: NextRequest) {
     (route) => pathname === route || pathname.startsWith(`${route}/`),
   );
 
+  const isConsultantRoute = CONSULTANT_ROUTES.some(
+    (route) => pathname === route || pathname.startsWith(`${route}/`),
+  );
+
   // Auth token is stored in httpOnly cookies; the middleware checks for the
   // presence of the access-token cookie only (it cannot read the value).
   const hasAuthCookie = request.cookies.has('access_token');
@@ -34,8 +39,10 @@ export default function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL('/user', request.url));
   }
 
-  // Admin routes: redirect non-authenticated users to login.
-  if (isAdminRoute && !hasAuthCookie) {
+  // Admin and consultant routes: redirect non-authenticated users to login.
+  // (Role enforcement itself happens client- and server-side; the middleware
+  // only guarantees that anonymous visitors never reach these areas.)
+  if ((isAdminRoute || isConsultantRoute) && !hasAuthCookie) {
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('callbackUrl', pathname);
     return NextResponse.redirect(loginUrl);
@@ -47,7 +54,7 @@ export default function middleware(request: NextRequest) {
   const isAuthRoute = pathname.startsWith('/2fa-') || pathname.startsWith('/auth');
 
   // Unauthenticated users are sent to login, preserving the target page.
-  if (!hasAuthCookie && !isPublicRoute && !isAdminRoute && !isAuthRoute && !pathname.startsWith('/api/')) {
+  if (!hasAuthCookie && !isPublicRoute && !isAdminRoute && !isConsultantRoute && !isAuthRoute && !pathname.startsWith('/api/')) {
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('callbackUrl', pathname);
     return NextResponse.redirect(loginUrl);
