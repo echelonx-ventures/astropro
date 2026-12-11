@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Req, Res, HttpCode, HttpStatus, Get, Query, Delete } from '@nestjs/common';
+import { Controller, Post, Body, Req, Res, HttpCode, HttpStatus, Get, Query, Delete, UnauthorizedException } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
@@ -66,14 +66,24 @@ export class AuthController {
   @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Refresh access token using refresh token' })
   async refresh(
-    @Body() dto: RefreshTokenDto,
+    @Body() dto: RefreshTokenDto | undefined,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    // The refresh token is stored in an httpOnly cookie, which browser
+    // clients cannot read; prefer an explicit body token (non-browser
+    // clients) and fall back to the cookie.
+    const refreshToken = dto?.refreshToken || (req.cookies?.refresh_token as string | undefined);
+
+    if (!refreshToken) {
+      throw new UnauthorizedException('Refresh token missing');
+    }
+
     const tokens = await this.authService.refreshTokens(
-      dto.refreshToken,
+      refreshToken,
       req.ip,
     );
 
@@ -106,7 +116,11 @@ export class AuthController {
       }
     }
 
-    await this.authService.logout(req.user!.id, jti, body.refreshToken, body.allDevices || false);
+    // The refresh token is httpOnly: prefer the body value, fall back to the
+    // cookie so browser sessions can log out without exposing the token.
+    const refreshToken = body.refreshToken || (req.cookies?.refresh_token as string | undefined) || '';
+
+    await this.authService.logout(req.user!.id, jti, refreshToken, body.allDevices || false);
 
     res.clearCookie('access_token', {
       httpOnly: true,

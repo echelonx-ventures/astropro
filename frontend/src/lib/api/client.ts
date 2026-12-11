@@ -1,12 +1,13 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
 
-async function request<T>(
+/**
+ * Performs a single fetch against the API with httpOnly cookies.
+ * Throws an Error carrying `status` when the response is not ok.
+ */
+async function send<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
 ): Promise<T> {
-  // Authentication is handled by httpOnly cookies (access_token, refresh_token)
-  // sent automatically via `credentials: 'include'`. The backend JwtAuthGuard
-  // reads `request.cookies.access_token`. No Authorization header is needed.
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
     ...options.headers,
@@ -18,10 +19,18 @@ async function request<T>(
     credentials: 'include',
   });
 
-  const data = await response.json();
+  let data: unknown = null;
+  try {
+    data = await response.json();
+  } catch {
+    // Non-JSON responses (e.g. proxy errors) are handled below.
+  }
 
   if (!response.ok) {
-    const error = new Error(data.message || 'Request failed') as Error & {
+    const message =
+      (data as { message?: string } | null)?.message ||
+      `Request failed with status ${response.status}`;
+    const error = new Error(message) as Error & {
       status: number;
       data?: unknown;
     };
@@ -30,7 +39,70 @@ async function request<T>(
     throw error;
   }
 
-  return data.data;
+  return (data as { data: T }).data;
+}
+
+/**
+ * Asks the backend to rotate the token pair using the httpOnly
+ * refresh_token cookie. Resolves true when the refresh succeeded.
+ */
+async function refreshTokens(): Promise<boolean> {
+  try {
+    const response = await fetch(`${API_URL}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sends an unauthenticated visitor to the login page, preserving the page
+ * they were on. Never runs during SSR.
+ */
+function redirectToLogin(): void {
+  if (typeof window === 'undefined') return;
+  const callbackUrl = encodeURIComponent(window.location.pathname);
+  window.location.href = `/login?callbackUrl=${callbackUrl}`;
+}
+
+/**
+ * API request helper with automatic session recovery:
+ *
+ * - A 401 triggers exactly one token refresh (using the httpOnly
+ *   refresh_token cookie) and a single retry of the original request.
+ * - If the refresh fails, or the retry also returns 401, the user is
+ *   redirected to /login with a callbackUrl.
+ * - Non-401 errors propagate unchanged.
+ */
+async function request<T>(
+  endpoint: string,
+  options: RequestInit = {},
+): Promise<T> {
+  try {
+    return await send<T>(endpoint, options);
+  } catch (error) {
+    const status = (error as { status?: number }).status;
+    if (status !== 401) throw error;
+
+    const refreshed = await refreshTokens();
+    if (!refreshed) {
+      redirectToLogin();
+      throw error;
+    }
+
+    try {
+      return await send<T>(endpoint, options);
+    } catch (retryError) {
+      if ((retryError as { status?: number }).status === 401) {
+        redirectToLogin();
+      }
+      throw retryError;
+    }
+  }
 }
 
 export const api = {
