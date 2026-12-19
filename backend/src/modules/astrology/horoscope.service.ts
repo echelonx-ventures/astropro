@@ -29,6 +29,31 @@ export interface WeeklyHoroscope {
   }[];
 }
 
+export interface MonthlyHoroscope {
+  month: string;
+  year: number;
+  sunSign: string;
+  moonSign: string;
+  overview: string;
+  themes: {
+    love: string;
+    career: string;
+    health: string;
+    finance: string;
+  };
+  weeklyPhases: {
+    week: number;
+    theme: string;
+    advice: string;
+    favorable: boolean;
+  }[];
+  luckyDays: string[];
+  luckyNumber: number;
+  luckyColor: string;
+  currentMahadasha: string;
+  currentAntardasha: string;
+}
+
 @Injectable()
 export class HoroscopeService {
   constructor(
@@ -96,6 +121,55 @@ export class HoroscopeService {
       sunSign: chart.sunSign,
       overview: this.getWeeklyOverview(this.getSeed(weekStart.toISOString() + chart.moonSign)),
       dailyReadings,
+    };
+  }
+
+  getMonthlyHoroscope(chartInput: NatalChartInput): MonthlyHoroscope {
+    const chart = this.chartService.computeBirthChart(chartInput);
+    const now = new Date();
+    const year = now.getFullYear();
+    const monthIndex = now.getMonth(); // 0-based
+    const monthName = new Date(year, monthIndex, 1).toLocaleString('en-US', { month: 'long' });
+
+    const seed = this.getSeed(`${year}-${monthIndex + 1}-${chart.moonSign}`);
+
+    const weeklyPhases: MonthlyHoroscope['weeklyPhases'] = [];
+    for (let w = 1; w <= 4; w++) {
+      const phaseSeed = this.getSeed(`${seed}-w${w}`);
+      weeklyPhases.push({
+        week: w,
+        theme: this.getMonthlyPhaseTheme(phaseSeed),
+        advice: this.getAdvice(phaseSeed),
+        favorable: phaseSeed % 5 !== 0,
+      });
+    }
+
+    // 2-3 favorable weekdays (Mon=1 .. Sun=0) in the month
+    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const luckyDays: string[] = [];
+    for (const offset of [0, 3, 6]) {
+      const d = new Date(year, monthIndex, 1 + ((seed + offset) % 28));
+      luckyDays.push(dayNames[d.getDay()]);
+    }
+
+    return {
+      month: monthName,
+      year,
+      sunSign: chart.sunSign,
+      moonSign: chart.moonSign,
+      overview: this.getMonthlyOverview(seed),
+      themes: {
+        love: this.getLoveReading(seed),
+        career: this.getCareerReading(seed),
+        health: this.getHealthReading(seed),
+        finance: this.getFinanceReading(seed),
+      },
+      weeklyPhases,
+      luckyDays: [...new Set(luckyDays)],
+      luckyNumber: (seed % 9) + 1,
+      luckyColor: this.getLuckyColor(seed),
+      currentMahadasha: chart.vimshottariDasha.currentMahadasha,
+      currentAntardasha: chart.vimshottariDasha.currentAntardasha,
     };
   }
 
@@ -205,6 +279,34 @@ export class HoroscopeService {
   private getEnergyLevel(seed: number): 'high' | 'medium' | 'low' {
     const levels: Array<'high' | 'medium' | 'low'> = ['high', 'medium', 'low'];
     return levels[seed % 3];
+  }
+
+  private getMonthlyOverview(seed: number): string {
+    const overviews = [
+      'A month of steady build-up. Plant seeds now; harvest comes later.',
+      'Dynamic month. Opportunities arrive fast — act with clarity.',
+      'A reflective month. Review past decisions and adjust course.',
+      'Relationships take centre stage. Nurture what matters most.',
+      'Career momentum grows. Your efforts become visible to others.',
+      'A creative month. Express yourself; new ideas bring gains.',
+      'Financial focus. Watch spending and plan for stability.',
+      'Health and vitality improve. Build sustainable routines.',
+    ];
+    return overviews[seed % overviews.length];
+  }
+
+  private getMonthlyPhaseTheme(seed: number): string {
+    const themes = [
+      'Opening new doors',
+      'Building foundations',
+      'Deepening commitments',
+      'Review and refine',
+      'Rest and recalibrate',
+      'Pushing forward',
+      'Connecting and networking',
+      'Consolidating gains',
+    ];
+    return themes[seed % themes.length];
   }
 
   private getWeeklyOverview(seed: number): string {

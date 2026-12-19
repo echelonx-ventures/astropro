@@ -62,6 +62,12 @@ export class AstrologyController {
   }
 
   @Public()
+  @Post('monthly-horoscope')
+  getMonthlyHoroscope(@Body() input: NatalChartInput) {
+    return this.horoscopeService.getMonthlyHoroscope(input);
+  }
+
+  @Public()
   @Get('health')
   health() {
     return { status: 'ok', module: 'astrology' };

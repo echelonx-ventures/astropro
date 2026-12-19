@@ -172,6 +172,19 @@ describe('Astrology Module', () => {
       expect(horoscope.dailyReadings).toHaveLength(7);
     });
 
+    it('should generate monthly horoscope', () => {
+      const horoscope = horoscopeService.getMonthlyHoroscope(testInput);
+      expect(horoscope).toBeDefined();
+      expect(horoscope.month).toBeDefined();
+      expect(horoscope.year).toBeGreaterThan(2000);
+      expect(horoscope.weeklyPhases).toHaveLength(4);
+      expect(horoscope.luckyDays.length).toBeGreaterThanOrEqual(1);
+      expect(horoscope.luckyNumber).toBeGreaterThanOrEqual(1);
+      expect(horoscope.luckyNumber).toBeLessThanOrEqual(9);
+      expect(horoscope.themes).toBeDefined();
+      expect(horoscope.currentMahadasha).toBeDefined();
+    });
+
     it('should produce deterministic results for same input', () => {
       const h1 = horoscopeService.getDailyHoroscope(testInput);
       const h2 = horoscopeService.getDailyHoroscope(testInput);
