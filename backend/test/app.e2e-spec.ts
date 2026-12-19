@@ -22,6 +22,7 @@ import { JwtAuthGuard } from '../src/common/guards/jwt-auth.guard';
 import { TemplateService } from '../src/modules/notifications/templates/template.service';
 import { ElasticsearchService } from '../src/modules/elasticsearch/elasticsearch.service';
 import { SearchIndexingProcessor } from '../src/modules/elasticsearch/search-indexing.processor';
+import { CryptoService } from '../src/common/crypto/crypto.service';
 
 /**
  * Deterministic e2e smoke test.
@@ -217,6 +218,8 @@ describe('App (e2e)', () => {
       .useValue(mockElasticsearchService)
       .overrideProvider(SearchIndexingProcessor)
       .useValue(mockSearchIndexingProcessor)
+      .overrideProvider(CryptoService)
+      .useValue({ encrypt: jest.fn().mockImplementation((v) => v), decrypt: jest.fn().mockImplementation((v) => v), key: Buffer.alloc(32) })
       .overrideProvider(ThrottlerStorage)
       .useValue({
         increment: jest.fn().mockResolvedValue({ totalHits: 1, timeToExpire: 60000, isBlocked: false }),
