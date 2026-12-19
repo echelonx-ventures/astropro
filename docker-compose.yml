@@ -8,7 +8,7 @@ services:
       # shared/production-like environment.
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev_password_123}
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -23,7 +23,7 @@ services:
     # In docker-compose.prod.yml the password is required via ${REDIS_PASSWORD:?}.
     command: redis-server --requirepass ${REDIS_PASSWORD:-dev_redis_password}
     ports:
-      - "6379:6379"
+      - "6380:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -82,7 +82,7 @@ services:
           cpus: '0.5'
           memory: 256M
     ports:
-      - "3000:3000"
+      - "3002:3000"
     environment:
       - NEXT_PUBLIC_API_URL=http://localhost:3001/api/v1
     volumes:

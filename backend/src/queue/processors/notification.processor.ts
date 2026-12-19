@@ -1,6 +1,6 @@
 import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common';
 import { QueueService, NotificationJob } from '../queue.service';
 import { NotificationsService, DeliveryResult } from '../../modules/notifications/notifications.service';
 
@@ -10,6 +10,7 @@ export class NotificationProcessor extends WorkerHost {
   private readonly logger = new Logger(NotificationProcessor.name);
 
   constructor(
+    @Inject(forwardRef(() => NotificationsService))
     private notificationsService: NotificationsService,
   ) {
     super();

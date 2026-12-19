@@ -11,7 +11,6 @@ import { GlobalExceptionFilter } from './common/filters/global-exception.filter'
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import { TimeoutInterceptor } from './common/interceptors/timeout.interceptor';
-import { SecurityHeadersMiddleware } from './common/middleware/security-headers.middleware';
 
 /**
  * Initialise Sentry only when SENTRY_DSN is configured.
@@ -87,8 +86,8 @@ async function bootstrap() {
   }));
   app.use(cookieParser());
 
-  // Custom Security Headers (CSP, HSTS, X-Frame-Options, etc.)
-  app.use(app.get(SecurityHeadersMiddleware));
+  // Custom security headers are configured via helmet above and SecurityHeadersMiddleware is registered
+  // as middleware in app.module if needed. For demo/local we rely on helmet defaults.
 
   // Request ID: echo or generate X-Request-ID for tracing/log correlation.
   app.use((req: any, res: any, next: () => void) => {

@@ -44,3 +44,4 @@ coverage/
 
 # TLS certificates (issue with certbot; never commit)
 nginx/ssl/
+backend/core

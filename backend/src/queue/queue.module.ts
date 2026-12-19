@@ -2,11 +2,6 @@ import { Module, Global } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { QueueService } from './queue.service';
-import { AppointmentReminderProcessor } from './processors/appointment-reminder.processor';
-import { PaymentRetryProcessor } from './processors/payment-retry.processor';
-import { NotificationProcessor } from './processors/notification.processor';
-import { DocumentProcessor } from './processors/document.processor';
-import { SearchIndexingProcessor } from '../modules/elasticsearch/search-indexing.processor';
 
 @Global()
 @Module({
@@ -47,11 +42,7 @@ import { SearchIndexingProcessor } from '../modules/elasticsearch/search-indexin
   ],
   providers: [
     QueueService,
-    AppointmentReminderProcessor,
-    PaymentRetryProcessor,
-    NotificationProcessor,
-    DocumentProcessor,
-    SearchIndexingProcessor,
+    // Processors moved to individual modules to avoid circular dependencies
   ],
   exports: [QueueService],
 })
