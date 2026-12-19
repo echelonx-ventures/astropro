@@ -330,3 +330,117 @@ export interface CalendarExportParams {
   toDate?: string;
   status?: string;
 }
+// ── Astrology extended engines ─────────────────────────────────────────────────
+
+export interface WesternPlanet {
+  name: string;
+  longitude: number;
+  sign: string;
+  degreeInSign: number;
+  retrograde: boolean;
+  speed: number;
+  house: number;
+}
+
+export interface WesternHouse {
+  houseNumber: number;
+  cusp: number;
+  sign: string;
+  degreeInSign: number;
+}
+
+export interface WesternAspect {
+  planet1: string;
+  planet2: string;
+  type: 'conjunction' | 'sextile' | 'square' | 'trine' | 'opposition';
+  angle: number;
+  angleDiff: number;
+  maxOrb: number;
+  applying: boolean;
+  separating: boolean;
+}
+
+export interface WesternChart {
+  date: { year: number; month: number; day: number; hour: number; minute: number };
+  julianDay: number;
+  houseSystem: string;
+  zodiacSystem: string;
+  sunSign: string;
+  moonSign: string;
+  ascendantSign: string;
+  planets: WesternPlanet[];
+  houses: WesternHouse[];
+  aspects: WesternAspect[];
+}
+
+export interface BaZiPillar {
+  stemIndex: number;
+  branchIndex: number;
+  stem: string;
+  branch: string;
+  element: string;
+  polarity: 'Yin' | 'Yang';
+  animal: string;
+}
+
+export interface BaZiChart {
+  year: BaZiPillar;
+  month: BaZiPillar;
+  day: BaZiPillar;
+  hour: BaZiPillar;
+  dayMaster: { stem: string; element: string; polarity: 'Yin' | 'Yang' };
+  elementBalance: Record<string, number>;
+  zodiacAnimal: string;
+}
+
+export interface ChineseCompatibility {
+  animals: [string, string];
+  score: number;
+  elementRelation: string;
+  verdict: string;
+  animalRelation: string;
+}
+
+export interface TarotCard {
+  id: number;
+  name: string;
+  suit: 'major' | 'cup' | 'sword' | 'wand' | 'pentacle';
+  rank: number;
+  upright: string;
+  reversed: string;
+}
+
+export interface TarotDrawnCard {
+  card: TarotCard;
+  position: string;
+  orientation: 'upright' | 'reversed';
+  index: number;
+}
+
+export interface TarotReading {
+  spread: string;
+  seed: string;
+  deck: string;
+  question?: string;
+  cards: TarotDrawnCard[];
+  synthesis: string;
+}
+
+export interface TarotDeck {
+  deck: string;
+  cards: TarotCard[];
+}
+
+export interface PhysiognomyReading {
+  faceShape: string;
+  traitScores: Record<string, number>;
+  summary: string;
+  strengths: string[];
+  cautions: string[];
+  school: string;
+}
+
+export interface AstrologyConfig {
+  version: number;
+  settings: Record<string, unknown>;
+}

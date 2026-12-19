@@ -1,0 +1,64 @@
+import { api } from './client';
+import type { WesternChart, BaZiChart, TarotReading, TarotDeck, PhysiognomyReading, ChineseCompatibility, AstrologyConfig } from './types';
+
+export interface BirthInput {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  latitude?: number;
+  longitude?: number;
+}
+
+export interface FaceFeatures {
+  faceShape: string;
+  foreheadHeight: string;
+  eyeShape: string;
+  noseShape: string;
+  lipShape: string;
+  chinShape: string;
+  earSize: string;
+  skinTone: string;
+}
+
+export const astrologyApi = {
+  async westernChart(input: BirthInput): Promise<WesternChart> {
+    return api.post('/astrology/western-chart', input);
+  },
+
+  async bazi(input: BirthInput): Promise<BaZiChart> {
+    return api.post('/astrology/bazi', input);
+  },
+
+  async chineseZodiac(year: number): Promise<{ animal: string }> {
+    return api.post('/astrology/chinese-zodiac', { year });
+  },
+
+  async chineseCompatibility(
+    personA: BirthInput,
+    personB: BirthInput,
+  ): Promise<ChineseCompatibility> {
+    return api.post('/astrology/chinese-compatibility', { personA, personB });
+  },
+
+  async tarotDraw(
+    spread: string,
+    seed: string,
+    question?: string,
+  ): Promise<TarotReading> {
+    return api.post('/astrology/tarot-draw', { spread, seed, question });
+  },
+
+  async tarotDeck(): Promise<TarotDeck> {
+    return api.get('/astrology/tarot-deck');
+  },
+
+  async faceReading(features: FaceFeatures): Promise<PhysiognomyReading> {
+    return api.post('/astrology/face-reading', features);
+  },
+
+  async config(): Promise<AstrologyConfig> {
+    return api.get('/astrology/config');
+  },
+};

@@ -6,6 +6,11 @@ import { HoroscopeService } from './horoscope.service';
 import { PredictiveService } from './predictive.service';
 import { RelationalService } from './relational.service';
 import { RemedialService } from './remedial.service';
+import { WesternService, WesternChartInput } from './western.service';
+import { ChineseService, BaZiInput } from './chinese.service';
+import { TarotService, TarotSpread } from './tarot.service';
+import { PhysiognomyService, PhysiognomyInput } from './physiognomy.service';
+import { AstrologyConfigService } from './astrology-config.service';
 
 @Controller('astrology')
 export class AstrologyController {
@@ -16,6 +21,11 @@ export class AstrologyController {
     private readonly predictiveService: PredictiveService,
     private readonly relationalService: RelationalService,
     private readonly remedialService: RemedialService,
+    private readonly westernService: WesternService,
+    private readonly chineseService: ChineseService,
+    private readonly tarotService: TarotService,
+    private readonly physiognomyService: PhysiognomyService,
+    private readonly configService: AstrologyConfigService,
   ) {}
 
   @Public()
@@ -162,6 +172,78 @@ export class AstrologyController {
   ) {
     const geo = { latitude: body.latitude ?? 28.6139, longitude: body.longitude ?? 77.209 };
     return this.remedialService.getAdvancedMuhurta(body.purpose, body.year, body.month, body.day, geo);
+  }
+
+  // ── Extended engines: Western, Chinese, Tarot, Physiognomy ─────────────────
+
+  @Public()
+  @Post('western-chart')
+  computeWesternChart(@Body() input: WesternChartInput) {
+    return this.westernService.computeWesternChart(input);
+  }
+
+  @Public()
+  @Post('bazi')
+  computeBaZi(@Body() input: BaZiInput) {
+    return this.chineseService.computeBaZi(input);
+  }
+
+  @Public()
+  @Post('chinese-zodiac')
+  getChineseZodiac(@Body() body: { year: number }) {
+    return { animal: this.chineseService.getZodiac(body.year) };
+  }
+
+  @Public()
+  @Post('chinese-compatibility')
+  chineseCompatibility(
+    @Body() body: { personA: BaZiInput; personB: BaZiInput },
+  ) {
+    return this.chineseService.computeCompatibility(body.personA, body.personB);
+  }
+
+  @Public()
+  @Post('tarot-draw')
+  tarotDraw(
+    @Body() body: { spread: TarotSpread; seed: string; question?: string },
+  ) {
+    return this.tarotService.drawSpread(body.spread, body.seed, body.question);
+  }
+
+  @Public()
+  @Get('tarot-deck')
+  getTarotDeck() {
+    return this.tarotService.getDeck();
+  }
+
+  @Public()
+  @Post('face-reading')
+  faceReading(@Body() features: PhysiognomyInput) {
+    return this.physiognomyService.readFeatures(features);
+  }
+
+  // ── Configuration ──────────────────────────────────────────────────────────
+
+  @Public()
+  @Get('config')
+  getConfig() {
+    return this.configService.snapshot();
+  }
+
+  @Public()
+  @Post('config/override')
+  overrideConfig(
+    @Body() override: Partial<Record<string, unknown>>,
+  ) {
+    this.configService.override(override as any);
+    return this.configService.snapshot();
+  }
+
+  @Public()
+  @Post('config/reset')
+  resetConfig() {
+    this.configService.reset();
+    return this.configService.snapshot();
   }
 
   @Public()

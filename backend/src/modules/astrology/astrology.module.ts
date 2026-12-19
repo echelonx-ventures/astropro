@@ -6,11 +6,42 @@ import { HoroscopeService } from './horoscope.service';
 import { PredictiveService } from './predictive.service';
 import { RelationalService } from './relational.service';
 import { RemedialService } from './remedial.service';
+import { WesternService } from './western.service';
+import { ChineseService } from './chinese.service';
+import { TarotService } from './tarot.service';
+import { PhysiognomyService } from './physiognomy.service';
+import { AstrologyConfigService } from './astrology-config.service';
 import { AstrologyController } from './astrology.controller';
 
 @Module({
   controllers: [AstrologyController],
-  providers: [EphemerisService, ChartService, VedicService, HoroscopeService, PredictiveService, RelationalService, RemedialService],
-  exports: [EphemerisService, ChartService, VedicService, HoroscopeService, PredictiveService, RelationalService, RemedialService],
+  providers: [
+    EphemerisService,
+    ChartService,
+    VedicService,
+    HoroscopeService,
+    PredictiveService,
+    RelationalService,
+    RemedialService,
+    WesternService,
+    ChineseService,
+    TarotService,
+    PhysiognomyService,
+    AstrologyConfigService,
+  ],
+  exports: [
+    EphemerisService,
+    ChartService,
+    VedicService,
+    HoroscopeService,
+    PredictiveService,
+    RelationalService,
+    RemedialService,
+    WesternService,
+    ChineseService,
+    TarotService,
+    PhysiognomyService,
+    AstrologyConfigService,
+  ],
 })
 export class AstrologyModule {}
