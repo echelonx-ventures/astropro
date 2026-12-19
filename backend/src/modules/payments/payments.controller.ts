@@ -79,9 +79,16 @@ export class PaymentsController {
     @Body() body: Record<string, unknown>,
     @Req() req: RawBodyRequest<Request>,
   ) {
-    // The gateway signature is verified against the raw body inside the
-    // service; events that cannot be matched to a payment are ignored.
-    const rawBody = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(body);
+    // SECURITY: Require rawBody for webhook signature verification.
+    // The fallback (JSON.stringify(body)) is a B1-class risk because it
+    // reconstructs the body from parsed JSON, which may differ byte-for-byte
+    // from what the gateway signed (key order, whitespace). Always reject
+    // if rawBody is missing.
+    if (!req.rawBody) {
+      throw new Error('Webhook missing raw body — signature verification impossible');
+    }
+
+    const rawBody = req.rawBody.toString('utf8');
     const signature =
       headers['stripe-signature'] ?? headers['x-razorpay-signature'] ?? undefined;
     const eventType = headers['x-event-type'] ?? (body.type as string) ?? '';

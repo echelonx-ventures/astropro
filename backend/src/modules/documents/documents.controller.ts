@@ -15,20 +15,37 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
+import { IsString, IsOptional, IsNumber, Min, IsNotEmpty } from 'class-validator';
 import { AuthenticatedUser } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { DocumentsService, UploadedFileData } from './documents.service';
 import { ListDocumentsQueryDto, ShareDocumentDto } from './dto/document.dto';
 
-class PresignedUploadDto {
+export class PresignedUploadDto {
+  @IsString()
+  @IsNotEmpty()
   fileName: string;
+
+  @IsString()
+  @IsNotEmpty()
   mimeType: string;
+
+  @IsNumber()
+  @Min(1)
   maxSize: number;
+
+  @IsString()
+  @IsOptional()
   appointmentId?: string;
 }
 
-class ConfirmUploadDto {
+export class ConfirmUploadDto {
+  @IsNumber()
+  @Min(1)
   size: number;
+
+  @IsString()
+  @IsNotEmpty()
   checksum: string;
 }
 

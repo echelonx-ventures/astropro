@@ -4,7 +4,7 @@
 # Learned in this project
 
 - Tests: `cd "/Users/bipin/Desktop/Folders Container/astropro/backend" && npx jest src/modules/notifications 2>&1 | sed 's/\x1b\[…` works here (passed 6x, last 2026-12-07). Use it to verify changes.
-- Tests: `cd "/Users/bipin/Desktop/Folders Container/astropro/backend" && npm run test:e2e 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | gre…` works here (passed 5x, last 2026-12-07). Use it to verify changes.
+- Tests: `cd "/Users/bipin/Desktop/Folders Container/astropro/backend" && npm run test:e2e 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tai…` works here (passed 5x, last 2026-12-07). Use it to verify changes.
 - Lint / type check: `cd "/Users/bipin/Desktop/Folders Container/astropro/backend" && npx tsc --noEmit 2>&1 | head -10` works here (passed 3x, last 2026-12-07). Use it to verify changes.
 - Lint / type check: `cd "/Users/bipin/Desktop/Folders Container/astropro/backend" && npx tsc --noEmit 2>&1 | head -3; echo "TSC=$?"` works here (passed 3x, last 2026-12-07). Use it to verify changes.
 - Build: `cd "/Users/bipin/Desktop/Folders Container/astropro/frontend" && npx next build 2>&1 | tail -3` works here (passed 5x, last 2026-12-07). Use it to verify changes.
