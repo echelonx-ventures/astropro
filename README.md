@@ -18,7 +18,29 @@ A full-stack consultancy platform: NestJS API + Next.js frontend, backed by Post
 - PostgreSQL 16 (or use Docker)
 - Redis 7 (or use Docker)
 
-### Development Setup
+### 🎯 Easiest Way — Automated Local Testing
+
+**Run the automated setup script:**
+
+```bash
+./setup-local.sh
+```
+
+This starts all services, runs migrations, seeds an admin user, and prints URLs/credentials.
+
+**Demo credentials:**
+- Email: `admin@example.com`
+- Password: `DevAdmin2024!`
+
+**Frontend:** http://localhost:3000  
+**Backend API:** http://localhost:3001/api/v1  
+**Login page:** http://localhost:3000/login
+
+👉 **See [LOCAL_TESTING.md](./LOCAL_TESTING.md) for complete testing guide.**
+
+---
+
+### Manual Development Setup
 
 ```bash
 # 1. Install dependencies
@@ -111,6 +133,7 @@ vision but are **not built**:
 
 ## 📖 Documentation
 
+- [**Local Testing Guide**](./LOCAL_TESTING.md) - Quick start, demo URLs, credentials, troubleshooting
 - [Architecture Specification](./ARCHITECTURE.md) - Complete system design
 - [Implementation Tracker](./IMPLEMENTATION_TRACKER.md) - What is built, verified and pending
 - **API reference** — run the backend and open http://localhost:3001/api/docs (Swagger UI)
