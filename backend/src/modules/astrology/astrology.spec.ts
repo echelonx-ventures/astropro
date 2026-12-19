@@ -3,12 +3,18 @@ import { EphemerisService } from './ephemeris.service';
 import { ChartService, NatalChartInput } from './chart.service';
 import { VedicService } from './vedic.service';
 import { HoroscopeService } from './horoscope.service';
+import { PredictiveService } from './predictive.service';
+import { RelationalService } from './relational.service';
+import { RemedialService } from './remedial.service';
 
 describe('Astrology Module', () => {
   let ephemeris: EphemerisService;
   let chartService: ChartService;
   let vedicService: VedicService;
   let horoscopeService: HoroscopeService;
+  let predictiveService: PredictiveService;
+  let relationalService: RelationalService;
+  let remedialService: RemedialService;
 
   // Test birth data: 1st Jan 1990, 12:00, New Delhi
   const testInput: NatalChartInput = {
@@ -22,13 +28,16 @@ describe('Astrology Module', () => {
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [EphemerisService, ChartService, VedicService, HoroscopeService],
+      providers: [EphemerisService, ChartService, VedicService, HoroscopeService, PredictiveService, RelationalService, RemedialService],
     }).compile();
 
     ephemeris = module.get<EphemerisService>(EphemerisService);
     chartService = module.get<ChartService>(ChartService);
     vedicService = module.get<VedicService>(VedicService);
     horoscopeService = module.get<HoroscopeService>(HoroscopeService);
+    predictiveService = module.get<PredictiveService>(PredictiveService);
+    relationalService = module.get<RelationalService>(RelationalService);
+    remedialService = module.get<RemedialService>(RemedialService);
   });
 
   describe('EphemerisService', () => {
@@ -213,6 +222,158 @@ describe('Astrology Module', () => {
       const h2 = horoscopeService.getDailyHoroscope(testInput);
       expect(h1.overall).toBe(h2.overall);
       expect(h1.luckyNumber).toBe(h2.luckyNumber);
+    });
+  });
+
+  // ── Level 6-7: PredictiveService ───────────────────────────────────────────
+
+  describe('PredictiveService', () => {
+    const at = new Date(2025, 5, 15, 10, 0);
+
+    it('getGochar returns transits with natal houses', () => {
+      const g = predictiveService.getGochar(testInput, at);
+      expect(g.natalMoonSign).toBeDefined();
+      expect(g.transits.length).toBeGreaterThanOrEqual(7);
+      for (const t of g.transits) {
+        expect(t.transitSign).toBeDefined();
+        expect(t.natalHouse).toBeGreaterThanOrEqual(1);
+        expect(t.natalHouse).toBeLessThanOrEqual(12);
+      }
+      expect(g.moonTransit.nakshatra).toBeDefined();
+      expect(g.overallInterpretation).toBeDefined();
+    });
+
+    it('checkSadeSati returns a consistent phase', () => {
+      const s = predictiveService.checkSadeSati(testInput, at);
+      expect(s.saturnSign).toBeDefined();
+      expect(s.natalMoonSign).toBeDefined();
+      expect(['pre', 'rising', 'peak', 'descending', 'post']).toContain(s.phase);
+      expect(s.active ? s.affectedAreas.length : 0).toBeGreaterThanOrEqual(0);
+    });
+
+    it('getPlanetaryReturns covers major planets with finite dates', () => {
+      const returns = predictiveService.getPlanetaryReturns(testInput, at);
+      expect(returns.length).toBeGreaterThanOrEqual(7);
+      for (const r of returns) {
+        expect(r.periodYears).toBeGreaterThan(0);
+        expect(r.nextReturnApprox).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(typeof r.active).toBe('boolean');
+      }
+      const saturn = returns.find(r => r.planet === 'Saturn');
+      expect(saturn).toBeDefined();
+      expect(saturn!.periodYears).toBeGreaterThan(29);
+      expect(saturn!.periodYears).toBeLessThan(30);
+    });
+
+    it('checkDoubleTransit classifies Jupiter+Saturn positions', () => {
+      const d = predictiveService.checkDoubleTransit(testInput, at);
+      expect(d.jupiterHouseFromMoon).toBeGreaterThanOrEqual(1);
+      expect(d.saturnHouseFromMoon).toBeGreaterThanOrEqual(1);
+      expect(d.combination).toBeDefined();
+      expect(d.interpretation).toBeDefined();
+      expect(typeof d.favorable).toBe('boolean');
+    });
+
+    it('getCharaDasha starts in Moon sign and spans 12 signs', () => {
+      const c = predictiveService.getCharaDasha(testInput, at);
+      const natal = chartService.computeBirthChart(testInput);
+      expect(c.periods).toHaveLength(12);
+      expect(c.periods[0].sign).toBe(natal.moonSign); // Moon's own sign first
+      expect(c.currentPeriod).not.toBeNull();
+      expect(c.currentPeriod!.sign).toBeDefined();
+    });
+  });
+
+  // ── Level 8: RelationalService ─────────────────────────────────────────────
+
+  describe('RelationalService', () => {
+    const partnerInput: NatalChartInput = {
+      year: 1992, month: 3, day: 21, hour: 9, minute: 30,
+      geo: { latitude: 28.6139, longitude: 77.209 },
+    };
+
+    it('getSynastry returns score, verdict and aspects', () => {
+      const s = relationalService.getSynastry(testInput, partnerInput);
+      expect(s.harmonyScore).toBeGreaterThanOrEqual(0);
+      expect(s.harmonyScore).toBeLessThanOrEqual(100);
+      expect(['excellent', 'good', 'average', 'challenging']).toContain(s.verdict);
+      expect(s.aspects.length).toBeGreaterThanOrEqual(1);
+      expect(s.moonConnection.emotionalBond).toBeGreaterThanOrEqual(0);
+      expect(s.moonConnection.emotionalBond).toBeLessThanOrEqual(100);
+      expect(Array.isArray(s.strengths)).toBe(true);
+      expect(Array.isArray(s.challenges)).toBe(true);
+    });
+
+    it('getComposite returns midpoint chart with ascendant', () => {
+      const c = relationalService.getComposite(testInput, partnerInput);
+      expect(c.ascendantSign).toBeDefined();
+      expect(c.planets.length).toBeGreaterThanOrEqual(7);
+      expect(c.compositeThemes.length).toBeGreaterThanOrEqual(1);
+      for (const p of c.planets) {
+        expect(p.longitude).toBeGreaterThanOrEqual(0);
+        expect(p.longitude).toBeLessThan(360);
+      }
+    });
+
+    it('checkNadi returns compatible boolean with reading', () => {
+      const n = relationalService.checkNadi(testInput, partnerInput);
+      expect(['Adi', 'Madhya', 'Antya']).toContain(n.nadiA);
+      expect(['Adi', 'Madhya', 'Antya']).toContain(n.nadiB);
+      expect(typeof n.compatible).toBe('boolean');
+      expect(n.reading).toContain('Nadi');
+    });
+  });
+
+  // ── Level 9-10: RemedialService ────────────────────────────────────────────
+
+  describe('RemedialService', () => {
+    it('getPrashna answers a valid question moment', () => {
+      const at = new Date(2025, 5, 15, 11, 45);
+      const p = remedialService.getPrashna('Will the new job offer be confirmed?', at);
+      expect(p.question).toContain('job offer');
+      expect(['favoured', 'unfavoured', 'neutral']).toContain(p.verdict);
+      expect(p.ascendantSign).toBeDefined();
+      expect(p.moonNakshatra).toBeDefined();
+      expect(p.significators.length).toBeGreaterThanOrEqual(1);
+      expect(p.advice.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('getPrashna rejects empty questions', () => {
+      expect(() => remedialService.getPrashna('', new Date())).toThrow();
+      expect(() => remedialService.getPrashna('  ', new Date())).toThrow();
+    });
+
+    it('getRemedialReport returns remedies for weak planets', () => {
+      const r = remedialService.getRemedialReport(testInput);
+      expect(r.chartSummary.ascendant).toBeDefined();
+      expect(Array.isArray(r.remedies)).toBe(true);
+      for (const rem of r.remedies) {
+        expect(['critical', 'moderate', 'minor']).toContain(rem.severity);
+        expect(rem.upayas.length).toBeGreaterThanOrEqual(1);
+        const types = rem.upayas.map(u => u.type);
+        expect(types).toContain('mantra');
+      }
+      expect(r.generalAdvice.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('getAdvancedMuhurta returns Choghadiya windows and Rahu Kaal', () => {
+      const m = remedialService.getAdvancedMuhurta('Marriage', 2025, 6, 15);
+      expect(m.windows).toHaveLength(8);
+      expect(m.rahuKaal.start).toMatch(/^\d{2}:\d{2}$/);
+      expect(m.rahuKaal.end).toMatch(/^\d{2}:\d{2}$/);
+      expect(['excellent', 'good', 'neutral', 'avoid']).toContain(m.verdict);
+      expect(m.bestWindow === null || m.bestWindow.start).toBeDefined();
+      expect(m.tithi).toContain('Panchami');
+      expect(m.weekdayLord).toBeDefined();
+      expect(m.reasons.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('getAdvancedMuhurta Rahu Kaal falls within daytime', () => {
+      const m = remedialService.getAdvancedMuhurta('Business', 2025, 6, 15);
+      const [rh, rm] = m.rahuKaal.start.split(':').map(Number);
+      const rahuHour = rh + rm / 60;
+      expect(rahuHour).toBeGreaterThanOrEqual(5);
+      expect(rahuHour).toBeLessThanOrEqual(19);
     });
   });
 });

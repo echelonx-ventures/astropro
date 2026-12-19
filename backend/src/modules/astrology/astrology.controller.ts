@@ -3,6 +3,9 @@ import { Public } from '../../common/decorators/public.decorator';
 import { ChartService, NatalChartInput } from './chart.service';
 import { VedicService } from './vedic.service';
 import { HoroscopeService } from './horoscope.service';
+import { PredictiveService } from './predictive.service';
+import { RelationalService } from './relational.service';
+import { RemedialService } from './remedial.service';
 
 @Controller('astrology')
 export class AstrologyController {
@@ -10,6 +13,9 @@ export class AstrologyController {
     private readonly chartService: ChartService,
     private readonly vedicService: VedicService,
     private readonly horoscopeService: HoroscopeService,
+    private readonly predictiveService: PredictiveService,
+    private readonly relationalService: RelationalService,
+    private readonly remedialService: RemedialService,
   ) {}
 
   @Public()
@@ -71,6 +77,91 @@ export class AstrologyController {
   @Get('health')
   health() {
     return { status: 'ok', module: 'astrology' };
+  }
+
+  // ── Level 6-7: Predictive (Gochar, Sade Sati, returns, double transit) ────
+
+  @Public()
+  @Post('gochar')
+  getGochar(@Body() input: NatalChartInput) {
+    return this.predictiveService.getGochar(input);
+  }
+
+  @Public()
+  @Post('sade-sati')
+  checkSadeSati(@Body() input: NatalChartInput) {
+    return this.predictiveService.checkSadeSati(input);
+  }
+
+  @Public()
+  @Post('planetary-returns')
+  getPlanetaryReturns(@Body() input: NatalChartInput) {
+    return this.predictiveService.getPlanetaryReturns(input);
+  }
+
+  @Public()
+  @Post('double-transit')
+  checkDoubleTransit(@Body() input: NatalChartInput) {
+    return this.predictiveService.checkDoubleTransit(input);
+  }
+
+  @Public()
+  @Post('chara-dasha')
+  getCharaDasha(@Body() input: NatalChartInput) {
+    return this.predictiveService.getCharaDasha(input);
+  }
+
+  // ── Level 8: Relational (synastry, composite, Nadi) ────────────────────────
+
+  @Public()
+  @Post('synastry')
+  getSynastry(
+    @Body() body: { chartA: NatalChartInput; chartB: NatalChartInput },
+  ) {
+    return this.relationalService.getSynastry(body.chartA, body.chartB);
+  }
+
+  @Public()
+  @Post('composite-chart')
+  getCompositeChart(
+    @Body() body: { chartA: NatalChartInput; chartB: NatalChartInput },
+  ) {
+    return this.relationalService.getComposite(body.chartA, body.chartB);
+  }
+
+  @Public()
+  @Post('nadi-check')
+  checkNadi(
+    @Body() body: { chartA: NatalChartInput; chartB: NatalChartInput },
+  ) {
+    return this.relationalService.checkNadi(body.chartA, body.chartB);
+  }
+
+  // ── Level 9-10: Prashna, Upayas, advanced Muhurta ──────────────────────────
+
+  @Public()
+  @Post('prashna')
+  getPrashna(
+    @Body() body: { question: string; latitude?: number; longitude?: number; at?: string },
+  ) {
+    const geo = { latitude: body.latitude ?? 28.6139, longitude: body.longitude ?? 77.209 };
+    const at = body.at ? new Date(body.at) : new Date();
+    return this.remedialService.getPrashna(body.question, at, geo);
+  }
+
+  @Public()
+  @Post('remedies')
+  getRemedies(@Body() input: NatalChartInput) {
+    return this.remedialService.getRemedialReport(input);
+  }
+
+  @Public()
+  @Post('muhurta-advanced')
+  getAdvancedMuhurta(
+    @Body() body: { purpose: string; year: number; month: number; day: number; latitude?: number; longitude?: number },
+  ) {
+    const geo = { latitude: body.latitude ?? 28.6139, longitude: body.longitude ?? 77.209 };
+    return this.remedialService.getAdvancedMuhurta(body.purpose, body.year, body.month, body.day, geo);
   }
 
   @Public()
