@@ -72,4 +72,46 @@ export class AstrologyController {
   health() {
     return { status: 'ok', module: 'astrology' };
   }
+
+  @Public()
+  @Post('yogas')
+  computeYogas(@Body() input: NatalChartInput) {
+    const chart = this.chartService.computeBirthChart(input);
+    return { yogas: chart.yogas, summary: this.getYogaSummary(chart.yogas) };
+  }
+
+  @Public()
+  @Post('antardasha')
+  getAntardasha(@Body() input: NatalChartInput) {
+    const chart = this.chartService.computeBirthChart(input);
+    return {
+      current: {
+        mahadasha: chart.vimshottariDasha.currentMahadasha,
+        antardasha: chart.vimshottariDasha.currentAntardasha,
+        startDate: chart.vimshottariDasha.currentPeriodStart,
+        endDate: chart.vimshottariDasha.currentPeriodEnd,
+      },
+      upcoming: chart.vimshottariDasha.periods
+        .filter(p => p.startDate > new Date())
+        .slice(0, 5),
+    };
+  }
+
+  private getYogaSummary(yogas: any[]): {
+    total: number;
+    byType: Record<string, number>;
+    strongest: { name: string; strength: number; planets: string[] } | null;
+  } {
+    const byType: Record<string, number> = {};
+    let strongest: { name: string; strength: number; planets: string[] } | null = null;
+    
+    for (const yoga of yogas) {
+      byType[yoga.type] = (byType[yoga.type] || 0) + 1;
+      if (!strongest || yoga.strength > strongest.strength) {
+        strongest = { name: yoga.name, strength: yoga.strength, planets: yoga.planets };
+      }
+    }
+    
+    return { total: yogas.length, byType, strongest };
+  }
 }

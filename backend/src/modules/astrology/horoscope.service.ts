@@ -14,6 +14,8 @@ export interface DailyHoroscope {
   luckyNumber: number;
   luckyColor: string;
   advice: string;
+  currentMahadasha: string;
+  currentAntardasha: string;
 }
 
 export interface WeeklyHoroscope {
@@ -27,6 +29,8 @@ export interface WeeklyHoroscope {
     focus: string;
     energy: 'high' | 'medium' | 'low';
   }[];
+  currentMahadasha: string;
+  currentAntardasha: string;
 }
 
 export interface MonthlyHoroscope {
@@ -89,6 +93,8 @@ export class HoroscopeService {
       luckyNumber: (seed % 9) + 1,
       luckyColor: this.getLuckyColor(seed),
       advice: this.getAdvice(seed),
+      currentMahadasha: chart.vimshottariDasha.currentMahadasha,
+      currentAntardasha: chart.vimshottariDasha.currentAntardasha,
     };
   }
 
@@ -121,6 +127,8 @@ export class HoroscopeService {
       sunSign: chart.sunSign,
       overview: this.getWeeklyOverview(this.getSeed(weekStart.toISOString() + chart.moonSign)),
       dailyReadings,
+      currentMahadasha: chart.vimshottariDasha.currentMahadasha,
+      currentAntardasha: chart.vimshottariDasha.currentAntardasha,
     };
   }
 

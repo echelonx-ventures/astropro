@@ -80,8 +80,10 @@ describe('Astrology Module', () => {
 
     it('should include divisional charts', () => {
       const chart = chartService.computeBirthChart(testInput);
-      expect(chart.divisionalCharts).toHaveLength(5); // D9, D10, D16, D24, D60
-      expect(chart.divisionalCharts[0].chartType).toBe('D9');
+      expect(chart.divisionalCharts.length).toBeGreaterThan(15); // Shodashvarga (16+)
+      expect(chart.divisionalCharts.some(dc => dc.chartType === 'D9')).toBe(true);
+      expect(chart.divisionalCharts.some(dc => dc.chartType === 'D10')).toBe(true);
+      expect(chart.divisionalCharts.some(dc => dc.chartType === 'D60')).toBe(true);
     });
 
     it('should compute Vimshottari dasha', () => {
@@ -89,6 +91,27 @@ describe('Astrology Module', () => {
       expect(chart.vimshottariDasha).toBeDefined();
       expect(chart.vimshottariDasha.periods.length).toBeGreaterThan(0);
       expect(chart.vimshottariDasha.currentMahadasha).toBeDefined();
+      expect(chart.vimshottariDasha.currentAntardasha).toBeDefined();
+    });
+
+    it('should detect yogas', () => {
+      const chart = chartService.computeBirthChart(testInput);
+      expect(chart.yogas).toBeDefined();
+      expect(Array.isArray(chart.yogas)).toBe(true);
+    });
+
+    it('should have aspects computed', () => {
+      const chart = chartService.computeBirthChart(testInput);
+      expect(chart.aspects).toBeDefined();
+      expect(Array.isArray(chart.aspects)).toBe(true);
+    });
+
+    it('should have planetary strengths', () => {
+      const chart = chartService.computeBirthChart(testInput);
+      expect(chart.strengths).toBeDefined();
+      expect(chart.strengths.length).toBeGreaterThan(0);
+      expect(chart.strengths[0].name).toBeDefined();
+      expect(chart.strengths[0].dignity).toBeDefined();
     });
 
     it('should validate input and throw on invalid year', () => {
