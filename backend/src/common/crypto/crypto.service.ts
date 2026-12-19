@@ -107,6 +107,9 @@ export class CryptoService {
    * Verify a hash
    */
   verifyHash(value: string, hash: string): boolean {
-    return this.hash(value) === hash;
+    const valueHash = this.hash(value);
+    // Use timing-safe comparison to prevent timing attacks
+    if (valueHash.length !== hash.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(valueHash), Buffer.from(hash));
   }
 }

@@ -3,6 +3,7 @@ import { ConflictException, ForbiddenException, UnauthorizedException, BadReques
 import { AuthService } from './auth.service';
 import { PrismaService } from '../../database/prisma.service';
 import { RedisService } from '../../redis/redis.service';
+import { CryptoService } from '../../common/crypto/crypto.service';
 import { PasswordService } from './password.service';
 import { SessionService } from './session.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -18,10 +19,12 @@ import { createHash } from 'crypto';
 const mockPrisma: {
   user: { findUnique: jest.Mock; update: jest.Mock; create: jest.Mock };
   refreshToken: { findUnique: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
+  auditLog: { create: jest.Mock };
   $transaction: jest.Mock;
 } = {
   user: { findUnique: jest.fn(), update: jest.fn(), create: jest.fn() },
   refreshToken: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+  auditLog: { create: jest.fn().mockResolvedValue(undefined) },
   $transaction: jest.fn(),
 };
 
@@ -46,6 +49,10 @@ const mockSession = {
 };
 const mockConfig = { get: jest.fn() };
 const mockNotifications = { sendTemplatedEmail: jest.fn().mockResolvedValue(undefined) };
+const mockCrypto = {
+  encrypt: jest.fn((plain: string) => ({ iv: 'test-iv', tag: 'test-tag', data: Buffer.from(plain).toString('base64') })),
+  decrypt: jest.fn((encrypted: any) => Buffer.from(encrypted.data, 'base64').toString('utf8')),
+};
 
 const mockTx = {
   user: { create: jest.fn() },
@@ -81,6 +88,11 @@ function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
+// Helper to create an encrypted TOTP secret for test data
+function encryptedSecret(plainSecret: string): string {
+  return JSON.stringify({ iv: 'test-iv', tag: 'test-tag', data: Buffer.from(plainSecret).toString('base64') });
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -100,6 +112,7 @@ describe('AuthService', () => {
         { provide: SessionService, useValue: mockSession },
         { provide: ConfigService, useValue: mockConfig },
         { provide: NotificationsService, useValue: mockNotifications },
+        { provide: CryptoService, useValue: mockCrypto },
       ],
     }).compile();
 
@@ -211,7 +224,7 @@ describe('AuthService', () => {
     });
 
     it('should return requiresTwoFactor when 2FA enabled and no code provided', async () => {
-      const user = makeUser({ twoFactorEnabled: true, twoFactorSecret: 'base32secret' });
+      const user = makeUser({ twoFactorEnabled: true, twoFactorSecret: encryptedSecret('base32secret') });
       mockPrisma.user.findUnique.mockResolvedValueOnce(user);
       mockRedis.get.mockResolvedValueOnce(null);
       mockPassword.verify.mockResolvedValueOnce(true);
@@ -221,7 +234,7 @@ describe('AuthService', () => {
     });
 
     it('should throw UnauthorizedException for invalid 2FA code', async () => {
-      const user = makeUser({ twoFactorEnabled: true, twoFactorSecret: 'base32secret' });
+      const user = makeUser({ twoFactorEnabled: true, twoFactorSecret: encryptedSecret('base32secret') });
       mockPrisma.user.findUnique.mockResolvedValueOnce(user);
       mockRedis.get.mockResolvedValueOnce(null);
       mockPassword.verify.mockResolvedValueOnce(true);
@@ -362,7 +375,7 @@ describe('AuthService', () => {
         expect.objectContaining({
           where: { id: user.id },
           data: expect.objectContaining({
-            twoFactorSecret: 'JBSWY3DPEHPK3PXP',
+            twoFactorSecret: expect.any(String), // Now encrypted JSON
             twoFactorBackupCodes: expect.any(String),
           }),
         }),
@@ -381,7 +394,7 @@ describe('AuthService', () => {
 
   describe('verifyTwoFactor', () => {
     it('should enable 2FA on valid code', async () => {
-      const user = makeUser({ twoFactorSecret: 'base32secret' });
+      const user = makeUser({ twoFactorSecret: encryptedSecret('base32secret') });
       mockPrisma.user.findUnique.mockResolvedValueOnce(user);
       mockSession.verifyTotp.mockReturnValueOnce(true);
       mockPrisma.user.update.mockResolvedValueOnce(undefined);
@@ -396,7 +409,7 @@ describe('AuthService', () => {
     });
 
     it('should throw on invalid code', async () => {
-      const user = makeUser({ twoFactorSecret: 'base32secret' });
+      const user = makeUser({ twoFactorSecret: encryptedSecret('base32secret') });
       mockPrisma.user.findUnique.mockResolvedValueOnce(user);
       mockSession.verifyTotp.mockReturnValueOnce(false);
 
@@ -410,7 +423,7 @@ describe('AuthService', () => {
     it('should disable 2FA with valid TOTP code', async () => {
       const user = makeUser({
         twoFactorEnabled: true,
-        twoFactorSecret: 'base32secret',
+        twoFactorSecret: encryptedSecret('base32secret'),
       });
       mockPrisma.user.findUnique.mockResolvedValueOnce(user);
       mockSession.verifyTotp.mockReturnValueOnce(true);

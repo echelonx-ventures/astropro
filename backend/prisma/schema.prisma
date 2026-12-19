@@ -16,6 +16,7 @@ datasource db {
 
 enum UserRole {
   SUPER_ADMIN
+  ADMIN
   CONSULTANT
   USER
 }

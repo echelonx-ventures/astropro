@@ -4,7 +4,8 @@ import { ROLES_KEY } from '../decorators/roles.decorator';
 import { UserContext } from '../decorators/current-user.decorator';
 
 const ROLE_HIERARCHY: Record<string, number> = {
-  SUPER_ADMIN: 3,
+  SUPER_ADMIN: 4,
+  ADMIN: 3,
   CONSULTANT: 2,
   USER: 1,
 };

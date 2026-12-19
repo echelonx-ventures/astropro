@@ -42,6 +42,27 @@ async function bootstrap() {
   const configService = app.get(ConfigService);
   const port = configService.get<number>('PORT', 3001);
   const nodeEnv = configService.get<string>('NODE_ENV', 'development');
+  const workerMode = configService.get<string>('WORKER_MODE') === 'true';
+
+  // ── Worker mode —─────────────────────────────────────────────────────────
+  // When WORKER_MODE=true the process acts as a background-job processor only
+  // (BullMQ queues from QueueModule). No HTTP server, no middleware, no
+  // Swagger. In `docker-compose.prod.yml` the worker service sets this flag.
+  if (workerMode) {
+    app.enableShutdownHooks();
+    // The NestJS app starts without calling app.listen(), which means the
+    // HTTP adapter never binds. QueueModule processors (registered in
+    // AppModule) run on BullMQ's Redis-based polling — no port needed.
+    console.log(`
+  ╔══════════════════════════════════════════════════════════╗
+  ║  Consultancy Platform Worker                             ║
+  ║  Environment: ${nodeEnv?.padEnd(44)}║
+  ║  Mode: WORKER (no HTTP)                                  ║
+  ╚══════════════════════════════════════════════════════════╝
+    `);
+    return; // ← skips everything below: no HTTP, no middleware, no Swagger
+  }
+
   const corsOrigins = configService.get<string>('CORS_ORIGINS', 'http://localhost:3000').split(',');
 
   // Sentry (only when DSN is configured)

@@ -13,6 +13,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../../database/prisma.service';
 import { RedisService } from '../../redis/redis.service';
+import { CryptoService } from '../../common/crypto/crypto.service';
 import { PasswordService } from './password.service';
 import { SessionService } from './session.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -60,6 +61,7 @@ export class AuthService {
     private sessionService: SessionService,
     private configService: ConfigService,
     private notificationsService: NotificationsService,
+    private cryptoService: CryptoService,
   ) {}
 
   async register(dto: RegisterDto, ipAddress?: string, userAgent?: string): Promise<AuthResponse> {
@@ -192,8 +194,12 @@ export class AuthService {
         return { requiresTwoFactor: true };
       }
 
+      // Decrypt the TOTP secret from storage
+      const secretData = JSON.parse(user.twoFactorSecret!);
+      const decryptedSecret = this.cryptoService.decrypt(secretData);
+
       const isValid2FA = await this.sessionService.verifyTotp(
-        user.twoFactorSecret!,
+        decryptedSecret,
         dto.twoFactorCode,
       );
 
@@ -212,6 +218,21 @@ export class AuthService {
         lastLoginAt: new Date(),
         lastLoginIp: ipAddress || null,
       },
+    });
+
+    // Audit log
+    await this.prisma.auditLog.create({
+      data: {
+        userId: user.id,
+        action: 'LOGIN_SUCCESS',
+        entityType: 'User',
+        entityId: user.id,
+        ipAddress,
+        userAgent,
+        newValues: { method: 'password', twoFactorUsed: !!user.twoFactorEnabled },
+      },
+    }).catch((err) => {
+      this.configService.get('NODE_ENV') !== 'production' && console.warn('Audit log failed:', err);
     });
 
     // Generate tokens
@@ -300,6 +321,18 @@ export class AuthService {
 
     // Revoke all refresh tokens for security
     await this.sessionService.revokeTokenChain(resetToken.userId);
+
+    // Audit log
+    await this.prisma.auditLog.create({
+      data: {
+        userId: resetToken.userId,
+        action: 'PASSWORD_RESET_COMPLETED',
+        entityType: 'User',
+        entityId: resetToken.userId,
+      },
+    }).catch((err) => {
+      this.configService.get('NODE_ENV') !== 'production' && console.warn('Audit log failed:', err);
+    });
   }
 
   /**
@@ -371,6 +404,19 @@ export class AuthService {
         data: { revokedAt: new Date() },
       });
     }
+
+    // Audit log
+    await this.prisma.auditLog.create({
+      data: {
+        userId,
+        action: allDevices ? 'LOGOUT_ALL_DEVICES' : 'LOGOUT',
+        entityType: 'User',
+        entityId: userId,
+        newValues: { accessTokenJti },
+      },
+    }).catch((err) => {
+      this.configService.get('NODE_ENV') !== 'production' && console.warn('Audit log failed:', err);
+    });
 
     // Blacklist the current access token so it cannot be reused
     // until it expires naturally.
@@ -548,12 +594,28 @@ export class AuthService {
 
     const hashed = backupCodes.map((c) => this.hashToken(c));
 
+    // Encrypt the TOTP secret before storing
+    const encryptedSecret = this.cryptoService.encrypt(secret);
+
     await this.prisma.user.update({
       where: { id: userId },
       data: {
-        twoFactorSecret: secret,
+        twoFactorSecret: JSON.stringify(encryptedSecret),
         twoFactorBackupCodes: JSON.stringify(hashed),
       },
+    });
+
+    // Audit log
+    await this.prisma.auditLog.create({
+      data: {
+        userId,
+        action: '2FA_SETUP_INITIATED',
+        entityType: 'User',
+        entityId: userId,
+        newValues: { twoFactorEnabled: false, hasBackupCodes: true },
+      },
+    }).catch((err) => {
+      this.configService.get('NODE_ENV') !== 'production' && console.warn('Audit log failed:', err);
     });
 
     return { secret, qrCodeUrl, backupCodes };
@@ -566,12 +628,29 @@ export class AuthService {
     if (!user.twoFactorSecret) throw new BadRequestException('2FA setup not initiated');
     if (user.twoFactorEnabled) throw new BadRequestException('Two-factor is already enabled');
 
-    const valid = this.sessionService.verifyTotp(user.twoFactorSecret, code);
+    // Decrypt the TOTP secret from storage
+    const secretData = JSON.parse(user.twoFactorSecret);
+    const decryptedSecret = this.cryptoService.decrypt(secretData);
+
+    const valid = this.sessionService.verifyTotp(decryptedSecret, code);
     if (!valid) throw new UnauthorizedException('Invalid verification code');
 
     await this.prisma.user.update({
       where: { id: userId },
       data: { twoFactorEnabled: true },
+    });
+
+    // Audit log
+    await this.prisma.auditLog.create({
+      data: {
+        userId,
+        action: '2FA_ENABLED',
+        entityType: 'User',
+        entityId: userId,
+        newValues: { twoFactorEnabled: true },
+      },
+    }).catch((err) => {
+      this.configService.get('NODE_ENV') !== 'production' && console.warn('Audit log failed:', err);
     });
 
     return { enabled: true };
@@ -596,7 +675,11 @@ export class AuthService {
     }
 
     if (method !== 'backup_code') {
-      const valid = this.sessionService.verifyTotp(user.twoFactorSecret!, code);
+      // Decrypt the TOTP secret from storage
+      const secretData = JSON.parse(user.twoFactorSecret!);
+      const decryptedSecret = this.cryptoService.decrypt(secretData);
+
+      const valid = this.sessionService.verifyTotp(decryptedSecret, code);
       if (!valid) throw new UnauthorizedException('Invalid code');
     }
 

@@ -77,6 +77,89 @@ describe('PaymentsService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
+  it('rejects an intent when the selected gateway has no SDK configured', async () => {
+    // A gateway is selected (STRIPE_CARD) but its secret key is missing:
+    // the service must NOT fall back to a silent internal reference,
+    // because such a payment can never be captured or verified.
+    const stripeKeyMissing = { get: jest.fn((path: string) => (path === 'payment.stripeSecretKey' ? '' : undefined)) };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        PaymentsService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: QueueService, useValue: mockQueueService },
+        { provide: ConfigService, useValue: stripeKeyMissing },
+      ],
+    }).compile();
+    const svc = module.get(PaymentsService);
+
+    await expect(
+      svc.createPaymentIntent('user-1', {
+        type: PaymentType.APPOINTMENT,
+        amount: 100,
+        currency: 'usd',
+        paymentMethod: PaymentMethod.STRIPE_CARD,
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('rejects an intent for RAZORPAY when razorpay credentials are absent', async () => {
+    const noRazorpay = { get: jest.fn((path: string) => (path === 'payment.razorpayKeyId' ? '' : undefined)) };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        PaymentsService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: QueueService, useValue: mockQueueService },
+        { provide: ConfigService, useValue: noRazorpay },
+      ],
+    }).compile();
+    const svc = module.get(PaymentsService);
+
+    await expect(
+      svc.createPaymentIntent('user-1', {
+        type: PaymentType.APPOINTMENT,
+        amount: 100,
+        currency: 'inr',
+        paymentMethod: PaymentMethod.RAZORPAY_UPI,
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('rejects an intent when the SDK module cannot be loaded even though keys exist', async () => {
+    // Keys present but the gateway SDK package is not installed (a misconfigured
+    // production image): the service must NOT silently keep an internal
+    // reference that can never be captured or verified.
+    const keysPresent = {
+      get: jest.fn((path: string) => {
+        if (path === 'payment.stripeSecretKey') return 'sk_test_x';
+        if (path === 'payment.platformFeePercentage') return 10;
+        return undefined;
+      }),
+    };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        PaymentsService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: QueueService, useValue: mockQueueService },
+        { provide: ConfigService, useValue: keysPresent },
+      ],
+    }).compile();
+    const svc = module.get(PaymentsService);
+
+    mockPrisma.payment.create.mockResolvedValue({
+      id: 'pay-1',
+      paymentReference: 'pay_ref_1',
+    } as never);
+
+    await expect(
+      svc.createPaymentIntent('user-1', {
+        type: PaymentType.APPOINTMENT,
+        amount: 100,
+        currency: 'usd',
+        paymentMethod: PaymentMethod.STRIPE_CARD,
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
   it('computes the platform fee split from configured percentage', async () => {
     // Patch razorpayKeyId to empty to avoid actual HTTP calls; the test verifies
     // the DB layer structure, not the gateway API.
@@ -161,11 +244,11 @@ describe('PaymentsService', () => {
       ).toBe(false);
     });
 
-    it('tolerates unsigned Razorpay webhooks outside production', () => {
+    it('rejects unsigned Razorpay webhooks in ALL environments (no fail-open)', () => {
       configure({ 'app.nodeEnv': 'development' });
       expect(
         svc.verifyWebhookSignature(PaymentGateway.RAZORPAY, '{}', 'anything'),
-      ).toBe(true);
+      ).toBe(false);
     });
 
     it('rejects Stripe webhooks when STRIPE_WEBHOOK_SECRET is not set', () => {

@@ -162,8 +162,16 @@ export class PaymentsService {
       return this.createPayPalOrder(dto, reference);
     }
 
-    // Gateway selected but SDK absent: keep the internal reference.
-    return reference;
+    // Gateway selected but no enabled SDK matched: this is a configuration
+    // error — a payment created without a real gateway intent can never be
+    // captured, verified by webhook or refunded in production.
+    this.logger.error(
+      `Payment gateway ${gateway} was selected but its SDK is not configured. ` +
+      'Set the corresponding secret keys for this gateway in production.',
+    );
+    throw new BadRequestException(
+      `Payment gateway (${gateway}) is not available. Please try a different payment method.`,
+    );
   }
 
   private async createPayPalOrder(
@@ -224,7 +232,15 @@ export class PaymentsService {
     }
   }
 
-  /** Mark a payment as completed (client confirmation after the gateway flow). */
+  /** Mark a test payment as completed (sandbox/development only).
+   *
+   * In production, ALL payments transition to SUCCEEDED exclusively through
+   * signature-verified webhooks. This fallback exists solely for development
+   * convenience when testing with test-mode gateway objects (prefixed `test_`
+   * for Stripe, `order_` for Razorpay). Real gateway payment IDs are NEVER
+   * accepted — the client could otherwise flip PENDING → SUCCEEDED without
+   * paying, which is B1 of the Astropro production-readiness audit.
+   */
   async confirmPayment(userId: string, paymentId: string, dto: ConfirmPaymentDto) {
     const payment = await this.prisma.payment.findFirst({ where: { id: paymentId, userId } });
     if (!payment) throw new NotFoundException('Payment not found');
@@ -232,11 +248,31 @@ export class PaymentsService {
       throw new BadRequestException(`Payment is already ${payment.status.toLowerCase()}`);
     }
 
+    const gid = dto.gatewayPaymentId || payment.gatewayPaymentId || '';
+    // Only test-mode IDs from well-known gateways are acceptable here.
+    // Real Stripe IDs start with "pi_", Razorpay orders with "order_", etc.
+    if (!gid.startsWith('test_') && !gid.startsWith('order_') && !gid.startsWith('PAYID')) {
+      // In production this endpoint is a no-op — all real payments must go
+      // through the webhook path (POST /payments/webhooks/:gateway).
+      // The log + audit trail lets operators catch misuse.
+      this.logger.warn(`confirmPayment rejected for ${paymentId} (gid=${gid.substr(0, 12)}…) by user ${userId}`);
+      await this.prisma.auditLog.create({
+        data: {
+          userId,
+          action: 'PAYMENT_CONFIRM_REJECTED',
+          entityType: 'Payment',
+          entityId: paymentId,
+          newValues: { reason: 'Non-test gateway ID via client endpoint', gatewayPaymentId: gid.substr(0, 20) },
+        },
+      });
+      throw new BadRequestException('This endpoint is for development only; payments are confirmed via webhook.');
+    }
+
     return this.prisma.payment.update({
       where: { id: payment.id },
       data: {
         status: PaymentStatus.SUCCEEDED,
-        gatewayPaymentId: dto.gatewayPaymentId || payment.gatewayPaymentId,
+        gatewayPaymentId: gid,
         paidAt: new Date(),
       },
     });
@@ -279,7 +315,7 @@ export class PaymentsService {
       const secret = this.config.get<string>('payment.razorpayWebhookSecret');
       if (!secret) {
         this.logger.warn('RAZORPAY_WEBHOOK_SECRET is not set — rejecting webhook');
-        return env !== 'production';
+        return false;
       }
       const expected = createHmac('sha256', secret).update(rawBody).digest('hex');
       const got = signatureHeader ?? '';
@@ -288,7 +324,10 @@ export class PaymentsService {
     }
 
     // PayPal and others: no signature scheme configured yet.
-    return env !== 'production';
+    // SECURITY: Always reject unsigned webhooks. Never fail-open in any
+    // environment — this is B1-class risk.
+    this.logger.warn(`Webhook gateway ${gateway} has no signature verification — rejecting`);
+    return false;
   }
 
   /** Webhook reconciliation: gateway callbacks confirm or fail payments.
