@@ -63,7 +63,8 @@ const nextConfig: NextConfig = {
               "font-src 'self'",
               "connect-src 'self' ws://localhost:* wss://* https://api.razorpay.com" +
               (isDev ? " http://localhost:3001 http://127.0.0.1:3001" : ""),
-              "frame-src 'self' https://api.razorpay.com",
+              "frame-src 'self' https://api.razorpay.com" +
+              (isDev ? " https://js.stripe.com" : ""),
               "object-src 'none'",
               "base-uri 'self'",
               "form-action 'self'",

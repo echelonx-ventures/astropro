@@ -72,10 +72,12 @@ export default function RootLayout({
           strategy="lazyOnload"
         />
         {/* PayPal SDK - loaded on all pages for payment */}
-        <Script
-          src={`https://www.paypal.com/sdk/js?client-id=${process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID || ''}&currency=USD`}
-          strategy="lazyOnload"
-        />
+        {process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID && (
+          <Script
+            src={`https://www.paypal.com/sdk/js?client-id=${process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID}&currency=USD`}
+            strategy="lazyOnload"
+          />
+        )}
       </head>
       <body className={`${inter.variable} font-sans antialiased`}>
         <a href="#main-content" className="skip-link">
