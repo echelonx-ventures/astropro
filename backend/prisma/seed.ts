@@ -1,4 +1,4 @@
-import { PrismaClient, UserRole, ConsultantStatus } from '@prisma/client';
+import { PrismaClient, UserRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 
 const prisma = new PrismaClient();
@@ -21,7 +21,7 @@ async function main() {
       lastName: 'Admin',
       role: UserRole.SUPER_ADMIN,
       status: 'ACTIVE',
-      emailVerified: true,
+      emailVerifiedAt: new Date(),
       passwordHash,
     },
   });
@@ -32,16 +32,6 @@ async function main() {
         'Set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD and re-run to enable login.',
     );
   }
-
-  await prisma.consultantApplication.upsert({
-    where: { id: '00000000-0000-0000-0000-000000000001' },
-    update: {},
-    create: {
-      id: '00000000-0000-0000-0000-000000000001',
-      userId: admin.id,
-      status: ConsultantStatus.PENDING,
-    },
-  });
 
   // Seed ASTROLOGY prompt templates
   const astrologyPrompts = [

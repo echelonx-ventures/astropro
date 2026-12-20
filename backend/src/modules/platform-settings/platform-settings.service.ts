@@ -1,4 +1,4 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger, Inject, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 
 /**
@@ -30,9 +30,8 @@ export class PlatformSettingsService {
 
   constructor(
     @Optional() private readonly prisma?: PrismaService,
-    ttlMs = 30_000,
   ) {
-    this.ttlMs = ttlMs;
+    this.ttlMs = 30_000;
   }
 
   /** Register built-in defaults (merged with DB rows; DB wins). */
