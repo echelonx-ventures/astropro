@@ -59,7 +59,7 @@ const nextConfig: NextConfig = {
               "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://checkout.razorpay.com" +
               (isDev ? " https://js.stripe.com https://www.paypal.com" : ""),
               "style-src 'self' 'unsafe-inline'",
-              "img-src 'self' data: https://*.s3.amazonaws.com https://lh3.googleusercontent.com",
+              "img-src 'self' data: blob: https://*.s3.amazonaws.com https://lh3.googleusercontent.com",
               "font-src 'self'",
               "connect-src 'self' ws://localhost:* wss://* https://api.razorpay.com" +
               (isDev ? " http://localhost:3001 http://127.0.0.1:3001" : ""),

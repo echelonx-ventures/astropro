@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { astrologyApi, type BirthInput } from '@/lib/api/astrology';
+import { useEffect, useRef, useState } from 'react';
+import { astrologyApi, faceReadingPhoto, type BirthInput } from '@/lib/api/astrology';
 import type { WesternChart, BaZiChart, TarotReading, PhysiognomyReading } from '@/lib/api/types';
 import { NorthIndianChart, SouthIndianChart, WesternChartWheel } from '@/components/charts';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -29,6 +29,17 @@ export default function AstrologyPage() {
   const [tarot, setTarot] = useState<TarotReading | null>(null);
   const [tarotQuestion, setTarotQuestion] = useState('');
   const [face, setFace] = useState<PhysiognomyReading | null>(null);
+  const [faceExtracted, setFaceExtracted] = useState<string | null>(null);
+  const [cameraActive, setCameraActive] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  // Stop the camera stream when the page unmounts.
+  useEffect(() => {
+    return () => {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
 
   const compute = async () => {
     setLoading(true);
@@ -64,6 +75,132 @@ export default function AstrologyPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  /**
+   * Turns any uploaded file into a JPEG still: images pass through
+   * (canvas-normalised so webp/heic/etc. become jpeg), videos get their
+   * first visible frame extracted after metadata loads.
+   */
+  const fileToJpeg = (file: File): Promise<Blob> =>
+    new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
+      const done = (blob: Blob) => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(blob);
+      };
+      const fail = (msg: string) => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error(msg));
+      };
+
+      const draw = (source: HTMLImageElement | HTMLVideoElement, w: number, h: number) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return fail('Canvas is not supported in this browser');
+        ctx.drawImage(source, 0, 0, w, h);
+        canvas.toBlob(
+          (blob) => (blob ? done(blob) : fail('Could not convert the file to an image')),
+          'image/jpeg',
+          0.9,
+        );
+      };
+
+      if (file.type.startsWith('image/')) {
+        // Pass jpeg through untouched; convert other image types via canvas.
+        if (file.type === 'image/jpeg') {
+          URL.revokeObjectURL(objectUrl);
+          resolve(file);
+          return;
+        }
+        const img = new Image();
+        img.onload = () => draw(img, img.naturalWidth, img.naturalHeight);
+        img.onerror = () => fail('Could not read the image file');
+        img.src = objectUrl;
+        return;
+      }
+
+      if (file.type.startsWith('video/')) {
+        const video = document.createElement('video');
+        video.muted = true;
+        video.preload = 'auto';
+        video.onloadeddata = () => {
+          video.currentTime = Math.min(0.1, video.duration / 2 || 0);
+        };
+        video.onseeked = () => draw(video, video.videoWidth, video.videoHeight);
+        video.onerror = () => fail('Could not read the video file');
+        video.src = objectUrl;
+        return;
+      }
+
+      fail('Unsupported file type. Choose an image or a video.');
+    });
+
+  const analyzeFile = async (file: File) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const jpeg = await fileToJpeg(file);
+      const result = await faceReadingPhoto(jpeg, 'face.jpg');
+      setFace(result.reading);
+      setFaceExtracted(
+        Object.entries(result.extracted)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(', '),
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Face photo reading failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const startCamera = async () => {
+    setError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      streamRef.current = stream;
+      setCameraActive(true);
+      // Attach after the <video> element renders.
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          void videoRef.current.play();
+        }
+      }, 0);
+    } catch {
+      setError('Camera access was denied or is not available.');
+    }
+  };
+
+  const stopCamera = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setCameraActive(false);
+  };
+
+  const captureFrame = async () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) {
+      setError('Camera is not ready yet');
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0);
+    canvas.toBlob(
+      async (blob) => {
+        if (blob) await analyzeFile(new File([blob], 'camera.jpg', { type: 'image/jpeg' }));
+      },
+      'image/jpeg',
+      0.9,
+    );
+    stopCamera();
   };
 
   const readFace = async () => {
@@ -279,10 +416,48 @@ export default function AstrologyPage() {
         </TabsContent>
 
         <TabsContent value="face" className="space-y-4">
-          <Button onClick={readFace} disabled={loading}>
-            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Read Face (sample features)
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <label className="inline-flex cursor-pointer">
+              <input
+                type="file"
+                accept="image/*,video/*"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) void analyzeFile(file);
+                }}
+              />
+              <span className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-4 text-sm font-medium hover:bg-accent">
+                {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Upload image or video
+              </span>
+            </label>
+            {cameraActive ? (
+              <Button onClick={captureFrame} disabled={loading}>
+                Capture frame
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={startCamera}>
+                Use camera
+              </Button>
+            )}
+            {cameraActive && (
+              <Button variant="outline" onClick={stopCamera}>
+                Stop camera
+              </Button>
+            )}
+            <Button onClick={readFace} disabled={loading}>
+              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Read Face (sample features)
+            </Button>
+          </div>
+          {cameraActive && (
+            <video ref={videoRef} autoPlay playsInline muted className="max-h-72 w-full rounded-md border" />
+          )}
+          {faceExtracted && (
+            <p className="text-xs text-muted-foreground">Detected features — {faceExtracted}</p>
+          )}
           {face && (
             <Card>
               <CardContent className="space-y-3 pt-4">

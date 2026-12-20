@@ -22,6 +22,11 @@ export interface FaceFeatures {
   skinTone: string;
 }
 
+export interface FacePhotoResult {
+  extracted: FaceFeatures;
+  reading: PhysiognomyReading;
+}
+
 export const astrologyApi = {
   async westernChart(input: BirthInput): Promise<WesternChart> {
     return api.post('/astrology/western-chart', input);
@@ -62,3 +67,35 @@ export const astrologyApi = {
     return api.get('/astrology/config');
   },
 };
+
+/**
+ * Uploads a face photo (or a still frame extracted from a video) for AI
+ * face reading. Uses raw fetch with FormData so the browser sets the
+ * multipart boundary itself; no Content-Type header is forced.
+ */
+export async function faceReadingPhoto(file: Blob, filename = 'photo.jpg'): Promise<FacePhotoResult> {
+  const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
+  const form = new FormData();
+  form.append('file', file, filename);
+
+  const response = await fetch(`${API_URL}/astrology/face-reading/photo`, {
+    method: 'POST',
+    body: form,
+    credentials: 'include',
+  });
+
+  let data: { data?: FacePhotoResult; message?: string } | null = null;
+  try {
+    data = await response.json();
+  } catch {
+    // Non-JSON error body handled below.
+  }
+
+  if (!response.ok) {
+    const message =
+      data?.message || `Request failed with status ${response.status}`;
+    throw new Error(message);
+  }
+
+  return (data as { data: FacePhotoResult }).data;
+}

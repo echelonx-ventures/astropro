@@ -56,18 +56,19 @@ export class AiProviderService {
 
   /**
    * Extract facial features from a base64-encoded photo.
-   * @param base64Image image content, base64 (JPEG or PNG)
+   * @param base64Image image content, base64 (jpeg, png, webp or gif)
+   * @param mime        image mime type used in the data URL
    */
-  async analyzeFacePhoto(base64Image: string): Promise<PhysiognomyInput> {
+  async analyzeFacePhoto(base64Image: string, mime = 'image/jpeg'): Promise<PhysiognomyInput> {
     if (!base64Image || base64Image.trim().length === 0) {
       throw new BadRequestException('Image is required');
     }
 
-    const features = await this.requestFeatures(base64Image);
+    const features = await this.requestFeatures(base64Image, mime);
     return this.validate(features);
   }
 
-  private async requestFeatures(base64Image: string): Promise<Record<string, unknown>> {
+  private async requestFeatures(base64Image: string, mime = 'image/jpeg'): Promise<Record<string, unknown>> {
     const systemPrompt = [
       'You are a face-reading assistant used for Samudrika Shaastra (Vedic physiognomy).',
       'Look at the photo and classify the facial features. Answer with STRICT JSON only,',
@@ -82,7 +83,7 @@ export class AiProviderService {
       },
       {
         type: 'image_url',
-        image_url: { url: `data:image/jpeg;base64,${base64Image}` },
+        image_url: { url: `data:${mime};base64,${base64Image}` },
       },
     ];
 

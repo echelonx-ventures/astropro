@@ -232,13 +232,16 @@ export class AstrologyController {
     @UploadedFile() file: { buffer: Buffer; mimetype: string; originalname: string },
   ) {
     if (!file) {
-      throw new BadRequestException('An image file is required (field: file, jpeg or png)');
+      throw new BadRequestException('An image file is required (field: file)');
     }
-    if (!/^image\/(jpeg|png)$/.test(file.mimetype)) {
-      throw new BadRequestException('Only JPEG and PNG images are accepted');
+    // Accept any image format (jpeg, png, webp, gif, bmp, avif...);
+    // reject everything else with a clear 400.
+    if (!file.mimetype.startsWith('image/')) {
+      throw new BadRequestException('Only image files are accepted');
     }
     const features = await this.aiProviderService.analyzeFacePhoto(
       file.buffer.toString('base64'),
+      file.mimetype,
     );
     const reading = this.physiognomyService.readFeatures(features);
     return { extracted: features, reading };

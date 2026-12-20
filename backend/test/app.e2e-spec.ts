@@ -460,6 +460,23 @@ describe('App (e2e)', () => {
         });
     });
 
+    it('POST /api/v1/astrology/face-reading/photo accepts webp and gif images', () => {
+      const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      );
+      return Promise.all([
+        request(app.getHttpServer())
+          .post('/api/v1/astrology/face-reading/photo')
+          .attach('file', png, 'face.webp')
+          .expect(201),
+        request(app.getHttpServer())
+          .post('/api/v1/astrology/face-reading/photo')
+          .attach('file', png, 'face.gif')
+          .expect(201),
+      ]);
+    });
+
     it('POST /api/v1/astrology/face-reading/photo rejects a non-image file with 400', () => {
       return request(app.getHttpServer())
         .post('/api/v1/astrology/face-reading/photo')
