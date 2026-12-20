@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ChartService, NatalChartInput } from './chart.service';
 import { EphemerisService } from './ephemeris.service';
+import { AstrologyConfigService } from './astrology-config.service';
 
 export interface DailyHoroscope {
   date: string;
@@ -63,6 +64,7 @@ export class HoroscopeService {
   constructor(
     private readonly chartService: ChartService,
     private readonly ephemeris: EphemerisService,
+    private readonly config: AstrologyConfigService,
   ) {}
 
   getDailyHoroscope(chartInput: NatalChartInput): DailyHoroscope {
@@ -106,8 +108,10 @@ export class HoroscopeService {
     const weekEnd = new Date(weekStart);
     weekEnd.setDate(weekStart.getDate() + 6);
 
+    // Cap the number of daily readings by the configured horoscopeLimit
+    const limit = this.config.get('horoscopeLimit');
     const dailyReadings: WeeklyHoroscope['dailyReadings'] = [];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < limit; i++) {
       const date = new Date(weekStart);
       date.setDate(weekStart.getDate() + i);
       const dateStr = date.toISOString().split('T')[0];
@@ -141,8 +145,10 @@ export class HoroscopeService {
 
     const seed = this.getSeed(`${year}-${monthIndex + 1}-${chart.moonSign}`);
 
+    // Cap weekly phases by the configured horoscopeLimit
+    const phaseLimit = Math.min(this.config.get('horoscopeLimit'), 4);
     const weeklyPhases: MonthlyHoroscope['weeklyPhases'] = [];
-    for (let w = 1; w <= 4; w++) {
+    for (let w = 1; w <= phaseLimit; w++) {
       const phaseSeed = this.getSeed(`${seed}-w${w}`);
       weeklyPhases.push({
         week: w,

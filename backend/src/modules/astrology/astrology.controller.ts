@@ -1,6 +1,8 @@
 import { Controller, Post, Body, Get, Query, UploadedFile, UseInterceptors, BadRequestException } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Public } from '../../common/decorators/public.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { UserRole } from '@prisma/client';
 import { ChartService, NatalChartInput } from './chart.service';
 import { VedicService } from './vedic.service';
 import { HoroscopeService } from './horoscope.service';
@@ -285,7 +287,7 @@ export class AstrologyController {
     return this.configService.snapshot();
   }
 
-  @Public()
+  @Roles(UserRole.ADMIN)
   @Post('config/override')
   overrideConfig(
     @Body() override: Partial<Record<string, unknown>>,
@@ -294,7 +296,7 @@ export class AstrologyController {
     return this.configService.snapshot();
   }
 
-  @Public()
+  @Roles(UserRole.ADMIN)
   @Post('config/reset')
   resetConfig() {
     this.configService.reset();

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { astrologyApi, faceReadingPhoto, palmReadingPhoto, type BirthInput } from '@/lib/api/astrology';
 import type { WesternChart, BaZiChart, TarotReading, PhysiognomyReading, PalmistryReading } from '@/lib/api/types';
 import { NorthIndianChart, SouthIndianChart, WesternChartWheel } from '@/components/charts';
+import { EngineConfigPanel } from '@/components/engine-config-panel';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -358,6 +359,7 @@ export default function AstrologyPage() {
           <TabsTrigger value="tarot">Tarot</TabsTrigger>
           <TabsTrigger value="face">Face Reading</TabsTrigger>
           <TabsTrigger value="palm">Palm Reading</TabsTrigger>
+          <TabsTrigger value="config">Settings</TabsTrigger>
         </TabsList>
 
         <TabsContent value="charts" className="space-y-4">
@@ -623,6 +625,10 @@ export default function AstrologyPage() {
               </CardContent>
             </Card>
           )}
+        </TabsContent>
+
+        <TabsContent value="config" className="space-y-4">
+          <EngineConfigPanel />
         </TabsContent>
       </Tabs>
     </div>

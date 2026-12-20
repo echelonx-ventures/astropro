@@ -86,6 +86,14 @@ export const astrologyApi = {
   async config(): Promise<AstrologyConfig> {
     return api.get('/astrology/config');
   },
+
+  async overrideConfig(settings: Record<string, unknown>): Promise<AstrologyConfig> {
+    return api.post('/astrology/config/override', settings);
+  },
+
+  async resetConfig(): Promise<AstrologyConfig> {
+    return api.post('/astrology/config/reset', {});
+  },
 };
 
 /**

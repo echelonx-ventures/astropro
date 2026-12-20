@@ -40,8 +40,17 @@ import { AiProviderService } from '../src/modules/ai/ai-provider.service';
 describe('App (e2e)', () => {
   let app: INestApplication;
 
+  const mockAdminUser = { id: 'admin-1', email: 'admin@test.com', role: 'ADMIN', status: 'ACTIVE' };
+
   const mockPrisma = {
-    user: { findUnique: jest.fn(), findMany: jest.fn(), create: jest.fn() },
+    user: {
+      findUnique: jest.fn().mockImplementation(({ where }) => {
+        // Return admin for authenticated admin tests
+        if (where?.id === 'admin-1') return Promise.resolve(mockAdminUser);
+        return Promise.resolve(null);
+      }),
+      findMany: jest.fn(), create: jest.fn(),
+    },
     refreshToken: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
     $connect: jest.fn(),
@@ -51,6 +60,7 @@ describe('App (e2e)', () => {
     payment: { findUnique: jest.fn(), findFirst: jest.fn() },
     notification: { findMany: jest.fn() },
     consultation: { findMany: jest.fn() },
+    platformSetting: { findUnique: jest.fn(), upsert: jest.fn() },
   };
 
   const mockRedis = {
@@ -279,7 +289,9 @@ describe('App (e2e)', () => {
       .useValue(new Reflector())
       .useMocker((token) => {
         if (token === JwtService) {
-          return { verifyAsync: jest.fn().mockRejectedValue(new Error('no token')), signAsync: jest.fn() };
+          // Real JwtService matching the dev fallback secret so sign/verify both work
+          const { JwtService: RealJwtService } = require('@nestjs/jwt');
+          return new RealJwtService({ secret: 'dev-access-secret' });
         }
       })
       .compile();
@@ -446,6 +458,72 @@ describe('App (e2e)', () => {
         .get('/api/v1/astrology/tarot-deck')
         .expect(200)
         .expect((res) => expect(res.body.cards.length).toBe(78));
+    });
+
+    it('GET /api/v1/astrology/config is public and returns the settings snapshot', () => {
+      return request(app.getHttpServer())
+        .get('/api/v1/astrology/config')
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.settings.ayanamsa).toBe('Lahiri');
+          expect(res.body.settings.houseSystem).toBe('P');
+          expect(res.body.settings.zodiacSystem).toBe('Tropical');
+          expect(res.body.version).toBeGreaterThanOrEqual(1);
+        });
+    });
+
+    it('POST /api/v1/astrology/config/override requires authentication (401)', () => {
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/config/override')
+        .send({ ayanamsa: 'Raman' })
+        .expect(401);
+    });
+
+    it('POST /api/v1/astrology/config/reset requires authentication (401)', () => {
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/config/reset')
+        .expect(401);
+    });
+
+    it('POST /api/v1/astrology/config/override rejects an invalid value with 400 (as admin)', async () => {
+      // Sign a valid admin token through the app's JwtService.
+      const { JwtService } = await import('@nestjs/jwt');
+      const jwtService = app.get(JwtService);
+      const token = await jwtService.signAsync({ sub: 'admin-1', email: 'admin@test.com', role: 'ADMIN' });
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/config/override')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ ayanamsa: 'NotAnAyanamsa' })
+        .expect(400);
+    });
+
+    it('GET /api/v1/astrology/config reflects an admin override and reset round-trip', async () => {
+      const { JwtService } = await import('@nestjs/jwt');
+      const jwtService = app.get(JwtService);
+      const token = await jwtService.signAsync({ sub: 'admin-1', email: 'admin@test.com', role: 'ADMIN' });
+
+      await request(app.getHttpServer())
+        .post('/api/v1/astrology/config/override')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ ayanamsa: 'Raman', houseSystem: 'K' })
+        .expect(201);
+
+      const after = await request(app.getHttpServer())
+        .get('/api/v1/astrology/config')
+        .expect(200);
+      expect(after.body.settings.ayanamsa).toBe('Raman');
+      expect(after.body.settings.houseSystem).toBe('K');
+
+      await request(app.getHttpServer())
+        .post('/api/v1/astrology/config/reset')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(201);
+
+      const restored = await request(app.getHttpServer())
+        .get('/api/v1/astrology/config')
+        .expect(200);
+      expect(restored.body.settings.ayanamsa).toBe('Lahiri');
+      expect(restored.body.settings.houseSystem).toBe('P');
     });
 
     it('POST /api/v1/astrology/face-reading/photo rejects a missing file with 400', () => {

@@ -108,6 +108,14 @@ const ASPECT_ANGLES: Record<AspectType, number> = {
 export class WesternService {
   private readonly flg = swe.SEFLG_SWIEPH | swe.SEFLG_SPEED;
 
+  /** Swiss Ephemeris sidereal mode bits, keyed by the configured ayanamsa. */
+  private readonly SIDEREAL_MODES: Record<string, number> = {
+    Lahiri: 0,
+    Raman: 1,
+    Fagan: 3,
+    Kochi: 11,
+  };
+
   constructor(private readonly config: AstrologyConfigService) {
     try {
       swe.swe_set_ephe_path('');
@@ -116,22 +124,45 @@ export class WesternService {
     }
   }
 
+  /**
+   * Ayanamsa to subtract for the configured zodiac system: 0 for Tropical,
+   * the configured ayanamsa's value for Sidereal ('None' subtracts nothing).
+   */
+  private siderealOffset(jd: number): number {
+    const zodiac = this.config.get('zodiacSystem');
+    if (zodiac !== 'Sidereal') return 0;
+    const ayanamsa = this.config.get('ayanamsa');
+    if (ayanamsa === 'None') return 0;
+    const mode = this.SIDEREAL_MODES[ayanamsa];
+    if (mode === undefined) return 0;
+    try {
+      (swe.swe_set_sid_mode as (m: number, t0: number) => void)(mode, 0);
+    } catch {
+      return 0;
+    }
+    return swe.swe_get_ayanamsa_ut(jd);
+  }
+
   computeWesternChart(input: WesternChartInput, geoOverride?: GeoPosition): WesternChart {
     const hour = input.hour ?? 12;
     const minute = input.minute ?? 0;
     const geo = geoOverride ?? input.geo ?? this.config.get('defaultGeo');
     const jd = swe.swe_julday(input.year, input.month, input.day, hour + minute / 60, swe.SE_GREG_CAL);
 
+    // Sidereal zodiac subtracts the configured ayanamsa from every longitude;
+    // Tropical keeps the computed (tropical) longitudes unchanged.
+    const ayanOffset = this.siderealOffset(jd);
+
     const houseSystem = this.config.get('houseSystem');
-    const houses = this.getHouses(jd, geo, houseSystem);
+    const houses = this.getHouses(jd, geo, houseSystem, ayanOffset);
 
     const planets: WesternPlanet[] = [];
     for (const p of PLANET_ORDER) {
-      planets.push(this.getPlanet(jd, p.idx, houses));
+      planets.push(this.getPlanet(jd, p.idx, houses, ayanOffset));
     }
     if (this.config.get('westernIncludeNodes')) {
-      planets.push(this.getNode(jd, houses, false));
-      planets.push(this.getNode(jd, houses, true));
+      planets.push(this.getNode(jd, houses, false, ayanOffset));
+      planets.push(this.getNode(jd, houses, true, ayanOffset));
     }
 
     const sun = planets.find(p => p.name === 'Sun')!;
@@ -152,39 +183,44 @@ export class WesternService {
     };
   }
 
-  private getHouses(jd: number, geo: GeoPosition, system: string): WesternHouse[] {
+  private getHouses(jd: number, geo: GeoPosition, system: string, ayanOffset: number): WesternHouse[] {
     const result = swe.swe_houses_ex(jd, this.flg, geo.latitude, geo.longitude, system);
     if ('error' in result) throw new Error(result.error);
     const cusps = (result as { house: number[] }).house;
-    return cusps.map((cusp, i) => ({
-      houseNumber: i + 1,
-      cusp,
-      sign: SIGN_NAMES[Math.floor(cusp / 30) % 12],
-      degreeInSign: cusp % 30,
-    }));
+    return cusps.map((rawCusp, i) => {
+      const cusp = (rawCusp - ayanOffset + 360) % 360;
+      return {
+        houseNumber: i + 1,
+        cusp,
+        sign: SIGN_NAMES[Math.floor(cusp / 30) % 12],
+        degreeInSign: cusp % 30,
+      };
+    });
   }
 
-  private getPlanet(jd: number, idx: number, houses: WesternHouse[]): WesternPlanet {
+  private getPlanet(jd: number, idx: number, houses: WesternHouse[], ayanOffset: number): WesternPlanet {
     const pos = swe.swe_calc_ut(jd, idx, this.flg) as {
       longitude: number;
       longitudeSpeed: number;
     };
     const name = PLANET_ORDER.find(p => p.idx === idx)?.name ?? 'Unknown';
-    const signIdx = Math.floor(pos.longitude / 30) % 12;
+    const lon = (pos.longitude - ayanOffset + 360) % 360;
+    const signIdx = Math.floor(lon / 30) % 12;
     return {
       name,
-      longitude: pos.longitude,
+      longitude: lon,
       sign: SIGN_NAMES[signIdx],
-      degreeInSign: pos.longitude % 30,
+      degreeInSign: lon % 30,
       retrograde: pos.longitudeSpeed < 0,
       speed: pos.longitudeSpeed,
-      house: this.houseOf(pos.longitude, houses),
+      house: this.houseOf(lon, houses),
     };
   }
 
-  private getNode(jd: number, houses: WesternHouse[], isKetu: boolean): WesternPlanet {
+  private getNode(jd: number, houses: WesternHouse[], isKetu: boolean, ayanOffset: number): WesternPlanet {
     const pos = swe.swe_calc_ut(jd, swe.SE_TRUE_NODE, this.flg) as { longitude: number };
-    const lon = isKetu ? (pos.longitude + 180) % 360 : pos.longitude;
+    const tropical = isKetu ? (pos.longitude + 180) % 360 : pos.longitude;
+    const lon = (tropical - ayanOffset + 360) % 360;
     const signIdx = Math.floor(lon / 30) % 12;
     return {
       name: isKetu ? 'Ketu' : 'Rahu',

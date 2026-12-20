@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { EphemerisService, GeoPosition } from './ephemeris.service';
 import { ChartService, NatalChartInput } from './chart.service';
+import { AstrologyConfigService } from './astrology-config.service';
 
 // ── Panchang types ──────────────────────────────────────────────────────────
 
@@ -46,6 +47,8 @@ export interface MuhurtaResult {
   duration: number; // minutes
   quality: 'auspicious' | 'neutral' | 'inauspicious';
   reasons: string[];
+  /** Number of windows evaluated (config: muhurtaWindows) */
+  windowsEvaluated: number;
 }
 
 // Ashtakoota koota weights
@@ -94,14 +97,16 @@ export class VedicService {
   constructor(
     private readonly ephemeris: EphemerisService,
     private readonly chartService: ChartService,
+    private readonly config: AstrologyConfigService,
   ) {}
 
   // ── Panchang ──────────────────────────────────────────────────────────────
 
   getPanchang(
     year: number, month: number, day: number,
-    geo: GeoPosition = { latitude: 20.5937, longitude: 78.9629 },
+    geo?: GeoPosition,
   ): PanchangResult {
+    const position = geo ?? this.config.get('defaultGeo');
     const jd = this.ephemeris.toJulianDay(year, month, day, 12);
     const ayanamsa = this.ephemeris.getAyanamsa(jd);
 
@@ -134,8 +139,8 @@ export class VedicService {
     const varName = varNames[weekday];
 
     // Sunrise/sunset (simplified - use UTC offset for location)
-    const sunrise = `${String(Math.floor((6 + geo.longitude / 15) % 24)).padStart(2, '0')}:00`;
-    const sunset = `${String(Math.floor((18 + geo.longitude / 15) % 24)).padStart(2, '0')}:00`;
+    const sunrise = `${String(Math.floor((6 + position.longitude / 15) % 24)).padStart(2, '0')}:00`;
+    const sunset = `${String(Math.floor((18 + position.longitude / 15) % 24)).padStart(2, '0')}:00`;
     const moonrise = `${String(Math.floor((18 + moonPos.siderealLongitude / 15) % 24)).padStart(2, '0')}:00`;
     const moonset = `${String(Math.floor((6 + moonPos.siderealLongitude / 15) % 24)).padStart(2, '0')}:00`;
 
@@ -460,48 +465,68 @@ export class VedicService {
   findMuhurta(
     purpose: string,
     year: number, month: number, day: number,
-    geo: GeoPosition = { latitude: 20.5937, longitude: 78.9629 },
+    geo?: GeoPosition,
   ): MuhurtaResult {
-    // Simplified: check Moon's position and aspects for auspicious timing
-    const jd = this.ephemeris.toJulianDay(year, month, day, 12);
-    const ayanamsa = this.ephemeris.getAyanamsa(jd);
+    const position = geo ?? this.config.get('defaultGeo');
+    const windows = this.config.get('muhurtaWindows');
+    // Evaluate the Moon across `windows` evenly spaced points of the day
+    // (config-driven) and keep the most auspicious one.
+    const jdNoon = this.ephemeris.toJulianDay(year, month, day, 12);
+    const ayanamsa = this.ephemeris.getAyanamsa(jdNoon);
 
-    const moonPos = this.ephemeris.getPlanetPosition(jd, 1, ayanamsa);
-    const moonNak = this.ephemeris.getNakshatra(moonPos.siderealLongitude);
-
-    // Check for auspicious nakshatras (simplified: good nakshatras for starting)
     const goodNakshatras = ['Ashwini', 'Mrigashira', 'Punarvasu', 'Pushya', 'Hasta',
       'Swati', 'Vishakha', 'Anuradha', 'Shravana', 'Shatabhisha', 'PurvaBhadrapada', 'Revati'];
 
-    const isAuspicious = goodNakshatras.includes(moonNak.name);
-    const quality = isAuspicious ? 'auspicious' : 'neutral';
+    let best: MuhurtaResult | null = null;
+    for (let w = 0; w < windows; w++) {
+      // Evenly spaced hour windows across the day.
+      const hour = (24 * w) / windows;
+      const jd = this.ephemeris.toJulianDay(year, month, day, hour);
+      const moonPos = this.ephemeris.getPlanetPosition(jd, 1, ayanamsa);
+      const moonNak = this.ephemeris.getNakshatra(moonPos.siderealLongitude);
+      const isAuspicious = goodNakshatras.includes(moonNak.name);
 
-    const reasons: string[] = [];
-    if (isAuspicious) {
-      reasons.push(`Moon in ${moonNak.name} nakshatra - favorable for ${purpose}`);
-    } else {
-      reasons.push(`Moon in ${moonNak.name} nakshatra - neutral timing`);
+      const sunPos = this.ephemeris.getPlanetPosition(jd, 0, ayanamsa);
+      const moonSunDiff = (moonPos.siderealLongitude - sunPos.siderealLongitude + 360) % 360;
+      const tithiNum = Math.floor(moonSunDiff / 12) + 1;
+      const avoidTithis = [3, 4, 5, 6, 7, 8, 9, 14];
+      const rikta = avoidTithis.includes(tithiNum);
+
+      let quality: MuhurtaResult['quality'] = 'neutral';
+      if (isAuspicious && !rikta) quality = 'auspicious';
+      else if (rikta) quality = 'inauspicious';
+
+      const reasons: string[] = [];
+      if (isAuspicious) {
+        reasons.push(`Moon in ${moonNak.name} nakshatra - favorable for ${purpose}`);
+      } else {
+        reasons.push(`Moon in ${moonNak.name} nakshatra - neutral timing`);
+      }
+      if (rikta) {
+        reasons.push(`Tithi ${tithiNum} - avoid for new beginnings`);
+      } else {
+        reasons.push(`Tithi ${tithiNum} - acceptable`);
+      }
+
+      const candidate: MuhurtaResult = {
+        name: `${purpose} Muhurta`,
+        purpose,
+        date: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+        time: `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 60)).padStart(2, '0')}`,
+        duration: 48, // Standard muhurta duration
+        quality,
+        reasons,
+        windowsEvaluated: windows,
+      };
+
+      // Rank: auspicious > neutral > inauspicious; first best wins.
+      const rank = (q: MuhurtaResult['quality']) =>
+        q === 'auspicious' ? 2 : q === 'neutral' ? 1 : 0;
+      if (!best || rank(candidate.quality) > rank(best.quality)) {
+        best = candidate;
+      }
     }
 
-    // Check tithi (avoid Rikta tithis: 3, 4, 5, 6, 7, 8, 9, 14)
-    const sunPos = this.ephemeris.getPlanetPosition(jd, 0, ayanamsa);
-    const moonSunDiff = (moonPos.siderealLongitude - sunPos.siderealLongitude + 360) % 360;
-    const tithiNum = Math.floor(moonSunDiff / 12) + 1;
-    const avoidTithis = [3, 4, 5, 6, 7, 8, 9, 14];
-    if (avoidTithis.includes(tithiNum)) {
-      reasons.push(`Tithi ${tithiNum} - avoid for new beginnings`);
-    } else {
-      reasons.push(`Tithi ${tithiNum} - acceptable`);
-    }
-
-    return {
-      name: `${purpose} Muhurta`,
-      purpose,
-      date: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
-      time: '12:00', // Simplified: noon
-      duration: 48, // Standard muhurta duration
-      quality,
-      reasons,
-    };
+    return best!;
   }
 }

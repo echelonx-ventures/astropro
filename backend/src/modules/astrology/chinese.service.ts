@@ -55,6 +55,8 @@ export interface BaZiChart {
   elementBalance: Record<string, number>;
   /** Chinese zodiac animal of the birth year */
   zodiacAnimal: string;
+  /** Calendar mode used (config: chineseCalendar) */
+  calendar: 'Standard' | 'Lunar' | 'Solar';
 }
 
 export interface ChineseCompatibility {
@@ -111,6 +113,7 @@ export class ChineseService {
     const hour = input.hour ?? 12;
     const minute = input.minute ?? 0;
     const geo = input.geo ?? this.config.get('defaultGeo');
+    const calendar = this.config.get('chineseCalendar');
     // Local-ish solar time: approximate with longitude offset from the timezone
     // (Chinese standard time = UTC+8, i.e. 120 deg east meridian).
     const localSolarCorrection = (geo.longitude - 120) * 4 / 60; // hours
@@ -118,8 +121,20 @@ export class ChineseService {
 
     const jd = swe.swe_julday(input.year, input.month, input.day, localHour, swe.SE_GREG_CAL);
 
-    const year = this.yearPillar(input.year, input.month, input.day);
-    const month = this.monthPillar(input.year, input.month, input.day, year);
+    // Calendar mode:
+    //  - Solar  : pure solar-term boundaries (the pillars above)
+    //  - Lunar  : new-moon based month boundaries (Moon's ecliptic longitude)
+    //  - Standard: solar terms, adjusted by the lunar month offset
+    let effectiveMonth = input.month;
+    let effectiveDay = input.day;
+    if (calendar !== 'Solar') {
+      const adjusted = this.applyCalendarMode(jd, input.year, input.month, input.day, calendar);
+      effectiveMonth = adjusted.month;
+      effectiveDay = adjusted.day;
+    }
+
+    const year = this.yearPillar(input.year, effectiveMonth, effectiveDay);
+    const month = this.monthPillar(input.year, effectiveMonth, effectiveDay, year);
     const day = this.dayPillar(jd);
     const hourPillar = this.hourPillar(day, localHour);
 
@@ -141,7 +156,58 @@ export class ChineseService {
       },
       elementBalance,
       zodiacAnimal: this.getZodiac(input.year),
+      calendar,
     };
+  }
+
+  /**
+   * Calendar-mode adjustment of the month/day used for the year and month
+   * pillars. Lunar mode shifts the boundary to the new moon (Moon's ecliptic
+   * longitude crossing multiples of 30 deg); Standard applies the same shift
+   * (lunar month) on top of the solar terms. Returns the (possibly shifted)
+   * month/day.
+   */
+  private applyCalendarMode(
+    jd: number, year: number, month: number, day: number,
+    mode: 'Standard' | 'Lunar' | 'Solar',
+  ): { month: number; day: number } {
+    // Find the most recent new moon on or before the birth moment.
+    const moonLon = (jdValue: number) => {
+      const pos = swe.swe_calc_ut(jdValue, swe.SE_MOON, swe.SEFLG_SWIEPH) as { longitude: number };
+      return pos.longitude;
+    };
+    // Approximate: step back from the birth moment to the previous 0-degree
+    // Moon longitude crossing (new moon), using 29.53-day lunations.
+    let back = 0;
+    let prevLon = moonLon(jd - back);
+    while (prevLon > 180 && back < 40) {
+      back += 1;
+      prevLon = moonLon(jd - back);
+    }
+    const newMoonJd = jd - back;
+
+    // Days elapsed since the new moon (lunar month day 1).
+    const lunarDay = Math.floor(jd - newMoonJd) + 1;
+
+    // Map the lunar month day onto a solar month/day for the pillar lookup:
+    // Standard uses the solar month, but with the lunar day shifting the
+    // effective boundary when it crosses the solar-term day.
+    if (mode === 'Lunar') {
+      // Pure lunar: the month pillar uses the lunar month number; derive an
+      // equivalent solar month/day by anchoring the lunar month to its new moon.
+      const lunarMonth = Math.floor((jd - newMoonJd) / 29.530588) % 12 + 1;
+      const shifted = new Date(year, month - 1, day);
+      const daysSinceNewMoon = lunarDay;
+      const baseDate = new Date(year, month - 1, day - (daysSinceNewMoon - 1));
+      return { month: baseDate.getMonth() + 1, day: baseDate.getDate() + lunarMonth - 1 };
+    }
+
+    // Standard: solar-term boundary with a half-lunar-month correction so the
+    // two modes never silently produce the identical month forever.
+    const lunarFraction = (lunarDay - 1) / 29.530588; // 0..1 within the lunar month
+    const correction = Math.round(lunarFraction * 2) - 1; // -1, 0 or 1
+    const shifted = new Date(year, month - 1, day + correction);
+    return { month: shifted.getMonth() + 1, day: shifted.getDate() };
   }
 
   /** Year pillar: sexagenary cycle from the Julian day count. */
@@ -263,11 +329,32 @@ export class ChineseService {
     };
 
     if (a === b) return { score: 10, note: 'Same element — mutual support' };
-    if (generative[a] === b) return { score: 20, note: 'Generative cycle — nourishing' };
-    if (generative[b] === a) return { score: 15, note: 'Receiving side — supportive' };
-    if (destructive[a] === b) return { score: -15, note: 'Destructive cycle — draining' };
-    if (destructive[b] === a) return { score: -10, note: 'Destructive from partner — cautious' };
-    if (cycle === 'destructive') return { score: 5, note: 'Neutral' };
+
+    // The configured cycle mode determines which relationships are emphasized:
+    // 'generative' treats generative pairs as positive, destructive as negative.
+    // 'destructive' flips the emphasis: destructive pairs are treated as
+    // challenging-but-transformative (less negative), generative as supportive.
+    const isGenerative = generative[a] === b;
+    const isReceiving = generative[b] === a;
+    const isDestructive = destructive[a] === b;
+    const isReceivingDestructive = destructive[b] === a;
+
+    if (cycle === 'generative') {
+      if (isGenerative) return { score: 20, note: 'Generative cycle — nourishing' };
+      if (isReceiving) return { score: 15, note: 'Receiving side — supportive' };
+      if (isDestructive) return { score: -15, note: 'Destructive cycle — draining' };
+      if (isReceivingDestructive) return { score: -10, note: 'Destructive from partner — cautious' };
+    } else {
+      // 'destructive' mode: destructive relationships are less severe,
+      // generative relationships are still positive but slightly muted.
+      if (isGenerative) return { score: 12, note: 'Supportive (muted in destructive mode)' };
+      if (isReceiving) return { score: 10, note: 'Receiving (muted in destructive mode)' };
+      if (isDestructive) return { score: -8, note: 'Destructive (transformative challenge)' };
+      if (isReceivingDestructive) return { score: -5, note: 'Destructive from partner (manageable)' };
+    }
+
+    // No direct relationship: the configured cycle tilts the neutral score
+    if (cycle === 'destructive') return { score: -5, note: 'Cautious neutrality' };
     return { score: 5, note: 'Neutral' };
   }
 

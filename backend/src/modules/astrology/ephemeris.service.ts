@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as swe from 'swisseph';
+import { AstrologyConfigService } from './astrology-config.service';
 
 // ── Type definitions ──────────────────────────────────────────────────────────
 
@@ -88,6 +89,30 @@ export const VEDIC_SIGNS = [
   'Tula', 'Vrishchika', 'Dhanu', 'Makara', 'Kumbha', 'Meena',
 ] as const;
 
+/**
+ * Constellation zodiac labels (modern IAU constellation the tropical sign
+ * sector covers). Used when zodiacSystem = 'Constellation'.
+ */
+export const CONSTELLATION_SIGNS = [
+  'Aries Constellation', 'Taurus Constellation', 'Gemini Constellation', 'Cancer Constellation',
+  'Leo Constellation', 'Virgo Constellation', 'Libra Constellation', 'Scorpio Constellation',
+  'Sagittarius Constellation', 'Capricorn Constellation', 'Aquarius Constellation', 'Pisces Constellation',
+] as const;
+
+/**
+ * Swiss Ephemeris sidereal-mode bit flags. The SE_SID* constants are not
+ * exposed by the swisseph JS binding (all undefined), so the numeric bits are
+ * used directly. 0 = tropical / default Lahiri.
+ */
+const SIDEREAL_MODES: Record<string, number> = {
+  Lahiri: 0, // default sidereal mode (Lahiri/Chitrapaksha)
+  Raman: 1,
+  Fagan: 3,
+  // 'Kochi' maps to the Krishna mode; the binding has no dedicated Kochi mode.
+  Kochi: 11,
+  None: 0, // 'None' means tropical: handled by a 0 ayanamsa, not a sidereal mode
+};
+
 export const NAKSHATRAS: { name: string; lord: string; padaDegrees: number }[] = [
   { name: 'Ashwini',     lord: 'Ketu',    padaDegrees: 0       },
   { name: 'Bharani',     lord: 'Venus',   padaDegrees: 13.333  },
@@ -140,7 +165,7 @@ export class EphemerisService {
   private readonly logger = new Logger(EphemerisService.name);
   private readonly flg = swe.SEFLG_SWIEPH | swe.SEFLG_SPEED;
 
-  constructor() {
+  constructor(private readonly config: AstrologyConfigService) {
     try {
       swe.swe_set_ephe_path('');
       this.logger.log('Swiss Ephemeris initialised');
@@ -161,9 +186,24 @@ export class EphemerisService {
     return new Date(r.year, r.month - 1, r.day, Math.floor(r.hour), (r.hour % 1) * 60);
   }
 
-  // ── Ayanamsa (Lahiri) ───────────────────────────────────────────────────────
+  // ── Ayanamsa (configurable) ─────────────────────────────────────────────────
+
+  /**
+   * Apply the configured sidereal mode to the ephemeris library. 'None' keeps
+   * tropical (treat as 0). Returns the mode bit used.
+   */
+  private setSiderealMode(): number {
+    const mode = SIDEREAL_MODES[this.config.get('ayanamsa')] ?? 0;
+    try {
+      (swe.swe_set_sid_mode as (m: number, t0: number) => void)(mode, 0);
+    } catch {
+      // Older binding without sidereal support: stay tropical.
+    }
+    return mode;
+  }
 
   getAyanamsa(jd: number): number {
+    if (this.config.get('ayanamsa') === 'None') return 0;
     return swe.swe_get_ayanamsa_ut(jd);
   }
 
@@ -206,9 +246,14 @@ export class EphemerisService {
 
   // ── Ascendant & Houses ──────────────────────────────────────────────────────
 
+  /** Configured Swiss Ephemeris house-system flag. */
+  private houseFlag(): string {
+    return this.config.get('houseSystem');
+  }
+
   getAscendant(jd: number, geo: GeoPosition, ayanamsa: number): AscendantData {
-    // Use swe_houses for Placidus
-    const result = swe.swe_houses_ex(jd, this.flg, geo.latitude, geo.longitude, 'P');
+    // Use the configured house system (default Placidus).
+    const result = swe.swe_houses_ex(jd, this.flg, geo.latitude, geo.longitude, this.houseFlag());
     if ('error' in result) throw new Error(result.error);
     const houses = result as { house: number[]; ascendant: number; mc: number };
     const asc = houses.house[0]; // 1st house cusp = Ascendant
@@ -223,7 +268,7 @@ export class EphemerisService {
   }
 
   getHouses(jd: number, geo: GeoPosition, ayanamsa: number): ChartHouse[] {
-    const result = swe.swe_houses_ex(jd, this.flg, geo.latitude, geo.longitude, 'P');
+    const result = swe.swe_houses_ex(jd, this.flg, geo.latitude, geo.longitude, this.houseFlag());
     if ('error' in result) throw new Error(result.error);
     const houses = result as { house: number[] };
     return houses.house.map((cusp, i) => ({
@@ -241,7 +286,10 @@ export class EphemerisService {
 
   getSignName(longitude: number, vedic = true): string {
     const idx = this.getSignIndex(longitude);
-    return vedic ? VEDIC_SIGNS[idx] : ZODIAC_SIGNS[idx];
+    if (vedic) return VEDIC_SIGNS[idx];
+    return this.config.get('zodiacSystem') === 'Constellation'
+      ? CONSTELLATION_SIGNS[idx]
+      : ZODIAC_SIGNS[idx];
   }
 
   getNakshatra(siderealLongitude: number): NakshatraInfo {
@@ -259,10 +307,13 @@ export class EphemerisService {
   computeFullEphemeris(
     year: number, month: number, day: number,
     hour: number = 12, minute: number = 0,
-    geo: GeoPosition = { latitude: 20.5937, longitude: 78.9629 }, // default: India centre
+    geo?: GeoPosition,
   ): EphemerisResult {
+    // Default geo comes from the configuration (India centre by default).
+    const position: GeoPosition = geo ?? this.config.get('defaultGeo');
     const decHour = hour + minute / 60;
     const jd = this.toJulianDay(year, month, day, decHour);
+    this.setSiderealMode();
     const ayanamsa = this.getAyanamsa(jd);
 
     const planets: PlanetPosition[] = [];
@@ -272,8 +323,8 @@ export class EphemerisService {
     planets.push(this.getNodePosition(jd, ayanamsa, false));
     planets.push(this.getNodePosition(jd, ayanamsa, true));
 
-    const asc = this.getAscendant(jd, geo, ayanamsa);
-    const houses = this.getHouses(jd, geo, ayanamsa);
+    const asc = this.getAscendant(jd, position, ayanamsa);
+    const houses = this.getHouses(jd, position, ayanamsa);
 
     const sunSl = planets[0].siderealLongitude;
     const moonSl = planets[1].siderealLongitude;
