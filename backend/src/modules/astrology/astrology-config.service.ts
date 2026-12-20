@@ -41,6 +41,8 @@ export interface AstrologySettings {
   chineseElementCycle: 'generative' | 'destructive';
   /** Physiognomy school of face reading */
   physiognomySchool: 'Samudrika' | 'Chinese' | 'Western';
+  /** Palmistry school of palm reading */
+  palmistrySchool: 'Hast Rekha' | 'Chinese' | 'Western';
   /** Default geo for charts without explicit location (India centre) */
   defaultGeo: { latitude: number; longitude: number };
   /** Maximum number of horoscope entries returned */
@@ -76,6 +78,7 @@ export class AstrologyConfigService {
     chineseCalendar: 'Standard',
     chineseElementCycle: 'generative',
     physiognomySchool: 'Samudrika',
+    palmistrySchool: 'Hast Rekha',
     defaultGeo: { latitude: 20.5937, longitude: 78.9629 },
     horoscopeLimit: 7,
     muhurtaWindows: 8,

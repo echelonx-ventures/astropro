@@ -440,6 +440,15 @@ export interface PhysiognomyReading {
   school: string;
 }
 
+export interface PalmistryReading {
+  handShape: string;
+  traitScores: Record<string, number>;
+  summary: string;
+  strengths: string[];
+  cautions: string[];
+  school: string;
+}
+
 export interface AstrologyConfig {
   version: number;
   settings: Record<string, unknown>;

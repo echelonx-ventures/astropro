@@ -10,6 +10,7 @@ import { WesternService } from './western.service';
 import { ChineseService } from './chinese.service';
 import { TarotService } from './tarot.service';
 import { PhysiognomyService } from './physiognomy.service';
+import { PalmistryService } from './palmistry.service';
 import { AstrologyConfigService } from './astrology-config.service';
 import { AstrologyController } from './astrology.controller';
 import { AiModule } from '../ai/ai.module';
@@ -29,6 +30,7 @@ import { AiModule } from '../ai/ai.module';
     ChineseService,
     TarotService,
     PhysiognomyService,
+    PalmistryService,
     AstrologyConfigService,
   ],
   exports: [
@@ -43,6 +45,7 @@ import { AiModule } from '../ai/ai.module';
     ChineseService,
     TarotService,
     PhysiognomyService,
+    PalmistryService,
     AstrologyConfigService,
   ],
 })

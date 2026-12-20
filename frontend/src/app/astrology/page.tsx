@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { astrologyApi, faceReadingPhoto, type BirthInput } from '@/lib/api/astrology';
-import type { WesternChart, BaZiChart, TarotReading, PhysiognomyReading } from '@/lib/api/types';
+import { astrologyApi, faceReadingPhoto, palmReadingPhoto, type BirthInput } from '@/lib/api/astrology';
+import type { WesternChart, BaZiChart, TarotReading, PhysiognomyReading, PalmistryReading } from '@/lib/api/types';
 import { NorthIndianChart, SouthIndianChart, WesternChartWheel } from '@/components/charts';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -30,6 +30,8 @@ export default function AstrologyPage() {
   const [tarotQuestion, setTarotQuestion] = useState('');
   const [face, setFace] = useState<PhysiognomyReading | null>(null);
   const [faceExtracted, setFaceExtracted] = useState<string | null>(null);
+  const [palm, setPalm] = useState<PalmistryReading | null>(null);
+  const [palmExtracted, setPalmExtracted] = useState<string | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -157,6 +159,25 @@ export default function AstrologyPage() {
     }
   };
 
+  const analyzePalmFile = async (file: File) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const jpeg = await fileToJpeg(file);
+      const result = await palmReadingPhoto(jpeg, 'palm.jpg');
+      setPalm(result.reading);
+      setPalmExtracted(
+        Object.entries(result.extracted)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(', '),
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Palm photo reading failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const startCamera = async () => {
     setError(null);
     try {
@@ -203,6 +224,28 @@ export default function AstrologyPage() {
     stopCamera();
   };
 
+  const capturePalmFrame = async () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) {
+      setError('Camera is not ready yet');
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0);
+    canvas.toBlob(
+      async (blob) => {
+        if (blob) await analyzePalmFile(new File([blob], 'camera.jpg', { type: 'image/jpeg' }));
+      },
+      'image/jpeg',
+      0.9,
+    );
+    stopCamera();
+  };
+
   const readFace = async () => {
     setLoading(true);
     setError(null);
@@ -220,6 +263,28 @@ export default function AstrologyPage() {
       setFace(reading);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Face reading failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const readPalm = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const reading = await astrologyApi.palmReading({
+        handShape: 'earth',
+        palmThickness: 'medium',
+        fingerLength: 'long',
+        thumbFlexibility: 'strong',
+        lifeLine: 'long-deep',
+        headLine: 'straight',
+        heartLine: 'curved',
+        fateLine: 'clear',
+      });
+      setPalm(reading);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Palm reading failed');
     } finally {
       setLoading(false);
     }
@@ -292,6 +357,7 @@ export default function AstrologyPage() {
           <TabsTrigger value="bazi">BaZi (Chinese)</TabsTrigger>
           <TabsTrigger value="tarot">Tarot</TabsTrigger>
           <TabsTrigger value="face">Face Reading</TabsTrigger>
+          <TabsTrigger value="palm">Palm Reading</TabsTrigger>
         </TabsList>
 
         <TabsContent value="charts" className="space-y-4">
@@ -481,6 +547,78 @@ export default function AstrologyPage() {
                 </div>
                 <div className="text-xs">
                   <span className="font-semibold">Cautions:</span> {face.cautions.join(' ')}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </TabsContent>
+
+        <TabsContent value="palm" className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            <label className="inline-flex cursor-pointer">
+              <input
+                type="file"
+                accept="image/*,video/*"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) void analyzePalmFile(file);
+                }}
+              />
+              <span className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-4 text-sm font-medium hover:bg-accent">
+                {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Upload palm image or video
+              </span>
+            </label>
+            {cameraActive ? (
+              <Button onClick={capturePalmFrame} disabled={loading}>
+                Capture frame
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={startCamera}>
+                Use camera
+              </Button>
+            )}
+            {cameraActive && (
+              <Button variant="outline" onClick={stopCamera}>
+                Stop camera
+              </Button>
+            )}
+            <Button onClick={readPalm} disabled={loading}>
+              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Read Palm (sample features)
+            </Button>
+          </div>
+          {cameraActive && (
+            <video ref={videoRef} autoPlay playsInline muted className="max-h-72 w-full rounded-md border" />
+          )}
+          {palmExtracted && (
+            <p className="text-xs text-muted-foreground">Detected features — {palmExtracted}</p>
+          )}
+          {palm && (
+            <Card>
+              <CardContent className="space-y-3 pt-4">
+                <p className="text-sm">{palm.summary}</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {Object.entries(palm.traitScores).map(([trait, score]) => (
+                    <div key={trait} className="flex items-center gap-2">
+                      <span className="w-32 text-xs capitalize">{trait}</span>
+                      <div className="h-2 flex-1 rounded bg-stone-100">
+                        <div
+                          className="h-2 rounded bg-primary"
+                          style={{ width: `${score}%` }}
+                        />
+                      </div>
+                      <span className="w-8 text-right text-xs">{score}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="text-xs">
+                  <span className="font-semibold">Strengths:</span> {palm.strengths.join(' ')}
+                </div>
+                <div className="text-xs">
+                  <span className="font-semibold">Cautions:</span> {palm.cautions.join(' ')}
                 </div>
               </CardContent>
             </Card>

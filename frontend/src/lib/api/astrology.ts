@@ -1,5 +1,5 @@
 import { api } from './client';
-import type { WesternChart, BaZiChart, TarotReading, TarotDeck, PhysiognomyReading, ChineseCompatibility, AstrologyConfig } from './types';
+import type { WesternChart, BaZiChart, TarotReading, TarotDeck, PhysiognomyReading, PalmistryReading, ChineseCompatibility, AstrologyConfig } from './types';
 
 export interface BirthInput {
   year: number;
@@ -25,6 +25,22 @@ export interface FaceFeatures {
 export interface FacePhotoResult {
   extracted: FaceFeatures;
   reading: PhysiognomyReading;
+}
+
+export interface PalmFeatures {
+  handShape: string;
+  palmThickness: string;
+  fingerLength: string;
+  thumbFlexibility: string;
+  lifeLine: string;
+  headLine: string;
+  heartLine: string;
+  fateLine: string;
+}
+
+export interface PalmPhotoResult {
+  extracted: PalmFeatures;
+  reading: PalmistryReading;
 }
 
 export const astrologyApi = {
@@ -63,6 +79,10 @@ export const astrologyApi = {
     return api.post('/astrology/face-reading', features);
   },
 
+  async palmReading(features: PalmFeatures): Promise<PalmistryReading> {
+    return api.post('/astrology/palm-reading', features);
+  },
+
   async config(): Promise<AstrologyConfig> {
     return api.get('/astrology/config');
   },
@@ -74,17 +94,30 @@ export const astrologyApi = {
  * multipart boundary itself; no Content-Type header is forced.
  */
 export async function faceReadingPhoto(file: Blob, filename = 'photo.jpg'): Promise<FacePhotoResult> {
+  return uploadPhoto<FacePhotoResult>('/astrology/face-reading/photo', file, filename);
+}
+
+/**
+ * Uploads a palm photo (or a still frame extracted from a video) for AI
+ * palm reading.
+ */
+export async function palmReadingPhoto(file: Blob, filename = 'palm.jpg'): Promise<PalmPhotoResult> {
+  return uploadPhoto<PalmPhotoResult>('/astrology/palm-reading/photo', file, filename);
+}
+
+/** Shared multipart upload: raw fetch with FormData, unwraps the {data} envelope. */
+async function uploadPhoto<T>(path: string, file: Blob, filename: string): Promise<T> {
   const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
   const form = new FormData();
   form.append('file', file, filename);
 
-  const response = await fetch(`${API_URL}/astrology/face-reading/photo`, {
+  const response = await fetch(`${API_URL}${path}`, {
     method: 'POST',
     body: form,
     credentials: 'include',
   });
 
-  let data: { data?: FacePhotoResult; message?: string } | null = null;
+  let data: { data?: T; message?: string } | null = null;
   try {
     data = await response.json();
   } catch {
@@ -97,5 +130,5 @@ export async function faceReadingPhoto(file: Blob, filename = 'photo.jpg'): Prom
     throw new Error(message);
   }
 
-  return (data as { data: FacePhotoResult }).data;
+  return (data as { data: T }).data;
 }

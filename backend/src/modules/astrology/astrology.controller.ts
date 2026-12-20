@@ -11,6 +11,7 @@ import { WesternService, WesternChartInput } from './western.service';
 import { ChineseService, BaZiInput } from './chinese.service';
 import { TarotService, TarotSpread } from './tarot.service';
 import { PhysiognomyService, PhysiognomyInput } from './physiognomy.service';
+import { PalmistryService, PalmistryInput } from './palmistry.service';
 import { AstrologyConfigService } from './astrology-config.service';
 import { AiProviderService } from '../ai/ai-provider.service';
 
@@ -27,6 +28,7 @@ export class AstrologyController {
     private readonly chineseService: ChineseService,
     private readonly tarotService: TarotService,
     private readonly physiognomyService: PhysiognomyService,
+    private readonly palmistryService: PalmistryService,
     private readonly configService: AstrologyConfigService,
     private readonly aiProviderService: AiProviderService,
   ) {}
@@ -244,6 +246,34 @@ export class AstrologyController {
       file.mimetype,
     );
     const reading = this.physiognomyService.readFeatures(features);
+    return { extracted: features, reading };
+  }
+
+  @Public()
+  @Post('palm-reading')
+  palmReading(@Body() features: PalmistryInput) {
+    return this.palmistryService.readFeatures(features);
+  }
+
+  @Public()
+  @Post('palm-reading/photo')
+  @UseInterceptors(FileInterceptor('file'))
+  async palmReadingPhoto(
+    @UploadedFile() file: { buffer: Buffer; mimetype: string; originalname: string },
+  ) {
+    if (!file) {
+      throw new BadRequestException('An image file is required (field: file)');
+    }
+    // Accept any image format (jpeg, png, webp, gif, bmp, avif...);
+    // reject everything else with a clear 400.
+    if (!file.mimetype.startsWith('image/')) {
+      throw new BadRequestException('Only image files are accepted');
+    }
+    const features = await this.aiProviderService.analyzePalmPhoto(
+      file.buffer.toString('base64'),
+      file.mimetype,
+    );
+    const reading = this.palmistryService.readFeatures(features);
     return { extracted: features, reading };
   }
 

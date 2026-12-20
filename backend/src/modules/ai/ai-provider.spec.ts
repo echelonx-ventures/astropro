@@ -139,3 +139,97 @@ describe('AiProviderService (vision face analysis)', () => {
     await expect(service.analyzeFacePhoto('abc')).rejects.toThrow();
   });
 });
+
+describe('AiProviderService (vision palm analysis)', () => {
+  let service: AiProviderService;
+  const fetchMock = jest.fn();
+
+  const configMock = {
+    get: jest.fn((key: string) => {
+      const values: Record<string, unknown> = {
+        'ai.openaiApiKey': 'test-key',
+        'ai.openaiModel': 'gpt-4o-mini',
+        'ai.openrouterApiKey': '',
+        'ai.openrouterModel': '',
+        'ai.temperature': 0.1,
+      };
+      return values[key];
+    }),
+  };
+
+  beforeAll(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        AiProviderService,
+        { provide: ConfigService, useValue: configMock },
+      ],
+    }).compile();
+    service = module.get<AiProviderService>(AiProviderService);
+  });
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    (global as any).fetch = fetchMock;
+  });
+
+  afterAll(() => {
+    delete (global as any).fetch;
+  });
+
+  const validPalmResponse = {
+    handShape: 'earth',
+    palmThickness: 'medium',
+    fingerLength: 'medium',
+    thumbFlexibility: 'medium',
+    lifeLine: 'long-deep',
+    headLine: 'straight',
+    heartLine: 'curved',
+    fateLine: 'clear',
+  };
+
+  function mockProviderJson(content: unknown) {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: JSON.stringify(content) } }],
+      }),
+    });
+  }
+
+  it('extracts palm features from a base64 image', async () => {
+    mockProviderJson(validPalmResponse);
+    const result = await service.analyzePalmPhoto(Buffer.from('fake-image').toString('base64'));
+    expect(result.handShape).toBe('earth');
+    expect(result.fateLine).toBe('clear');
+  });
+
+  it('sends the image with its mime as a data URL to the provider', async () => {
+    mockProviderJson(validPalmResponse);
+    const b64 = Buffer.from('fake-image').toString('base64');
+    await service.analyzePalmPhoto(b64, 'image/webp');
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.messages[1].content[1].image_url.url).toContain('data:image/webp;base64,');
+    expect(body.messages[1].content[1].image_url.url).toContain(b64.slice(0, 20));
+  });
+
+  it('rejects an empty image buffer', async () => {
+    await expect(service.analyzePalmPhoto('')).rejects.toThrow(BadRequestException);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects when the model returns an invalid hand shape', async () => {
+    mockProviderJson({ ...validPalmResponse, handShape: 'triangle' });
+    await expect(service.analyzePalmPhoto('abc')).rejects.toThrow(BadRequestException);
+  });
+
+  it('rejects when the model returns an out-of-set life line', async () => {
+    mockProviderJson({ ...validPalmResponse, lifeLine: 'sparkly' });
+    await expect(service.analyzePalmPhoto('abc')).rejects.toThrow(BadRequestException);
+  });
+
+  it('rejects when the model reports no palm in the image', async () => {
+    mockProviderJson({ error: 'no_palm' });
+    await expect(service.analyzePalmPhoto('abc')).rejects.toThrow(BadRequestException);
+  });
+});

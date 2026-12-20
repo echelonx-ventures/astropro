@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { PhysiognomyInput } from '../astrology/physiognomy.service';
+import type { PalmistryInput } from '../astrology/palmistry.service';
 
 /**
  * AiProviderService — vision analysis for facial features.
@@ -54,6 +55,18 @@ export class AiProviderService {
     skinTone: ['fair', 'golden', 'wheatish', 'brown', 'dark'],
   };
 
+  /** Allowed values must stay in sync with PalmistryService. */
+  private static readonly PALM_ALLOWED = {
+    handShape: ['earth', 'air', 'water', 'fire', 'square', 'long'],
+    palmThickness: ['thin', 'medium', 'thick'],
+    fingerLength: ['short', 'medium', 'long', 'very-long'],
+    thumbFlexibility: ['weak', 'medium', 'strong'],
+    lifeLine: ['long-deep', 'short-shallow', 'curved', 'straight', 'chained', 'broken'],
+    headLine: ['long-deep', 'short-shallow', 'curved', 'straight', 'chained', 'broken'],
+    heartLine: ['long-deep', 'short-shallow', 'curved', 'straight', 'chained', 'broken'],
+    fateLine: ['clear', 'faint', 'broken', 'absent', 'branching'],
+  };
+
   /**
    * Extract facial features from a base64-encoded photo.
    * @param base64Image image content, base64 (jpeg, png, webp or gif)
@@ -66,6 +79,43 @@ export class AiProviderService {
 
     const features = await this.requestFeatures(base64Image, mime);
     return this.validate(features);
+  }
+
+  /**
+   * Extract palm features from a base64 photo.
+   * @param base64Image image content, base64 (jpeg, png, webp or gif)
+   * @param mime        image mime type used in the data URL
+   */
+  async analyzePalmPhoto(base64Image: string, mime = 'image/jpeg'): Promise<PalmistryInput> {
+    if (!base64Image || base64Image.trim().length === 0) {
+      throw new BadRequestException('Image is required');
+    }
+
+    const systemPrompt = [
+      'You are a palm-reading assistant used for Hast Rekha Shastra (Vedic palmistry).',
+      'Look at the photo and classify the palm features. Answer with STRICT JSON only,',
+      'no markdown fences, no commentary, using exactly these keys and allowed values:',
+      JSON.stringify(AiProviderService.PALM_ALLOWED),
+    ].join(' ');
+
+    const userContent = [
+      {
+        type: 'text',
+        text: 'Classify the palm features of this photo. If no hand or palm is clearly visible, answer with {"error":"no_palm"}.',
+      },
+      {
+        type: 'image_url',
+        image_url: { url: `data:${mime};base64,${base64Image}` },
+      },
+    ];
+
+    const record = await this.requestJson(userContent, systemPrompt);
+    if (record.error) {
+      throw new BadRequestException(
+        'No palm could be detected in the image. Use a clear, open-palm photo.',
+      );
+    }
+    return this.validatePalm(record);
   }
 
   private async requestFeatures(base64Image: string, mime = 'image/jpeg'): Promise<Record<string, unknown>> {
@@ -87,6 +137,16 @@ export class AiProviderService {
       },
     ];
 
+    const record = await this.requestJson(userContent, systemPrompt);
+    if (record.error) {
+      throw new BadRequestException(
+        'No face could be detected in the image. Use a clear, front-facing photo.',
+      );
+    }
+    return record;
+  }
+
+  private async requestJson(userContent: unknown[], systemPrompt: string): Promise<Record<string, unknown>> {
     const temperature = this.config.get<number>('ai.temperature') ?? 0.1;
 
     const provider = this.provider;
@@ -110,7 +170,7 @@ export class AiProviderService {
     }
 
     throw new ServiceUnavailableException(
-      'No AI provider is configured. Set OPENROUTER_API_KEY or OPENAI_API_KEY to enable face-photo analysis.',
+      'No AI provider is configured. Set OPENROUTER_API_KEY or OPENAI_API_KEY to enable photo analysis.',
     );
   }
 
@@ -161,12 +221,6 @@ export class AiProviderService {
     }
 
     const record = parsed as Record<string, unknown>;
-    if (record.error) {
-      throw new BadRequestException(
-        'No face could be detected in the image. Use a clear, front-facing photo.',
-      );
-    }
-
     return record;
   }
 
@@ -190,5 +244,27 @@ export class AiProviderService {
     }
 
     return out as unknown as PhysiognomyInput;
+  }
+
+  /** Validate extracted palm features against the same sets PalmistryService uses. */
+  private validatePalm(features: Record<string, unknown>): PalmistryInput {
+    const keys = Object.keys(AiProviderService.PALM_ALLOWED) as (keyof typeof AiProviderService.PALM_ALLOWED)[];
+    const out = {} as Record<string, string>;
+
+    for (const key of keys) {
+      const value = features[key];
+      const allowed = AiProviderService.PALM_ALLOWED[key] as readonly string[];
+      if (typeof value !== 'string' || !allowed.includes(value)) {
+        this.logger.warn(
+          `AI returned an out-of-set palm value for ${key}: ${JSON.stringify(value)}`,
+        );
+        throw new BadRequestException(
+          `The AI model returned an invalid value for ${key}. Try a clearer, open-palm photo.`,
+        );
+      }
+      out[key] = value;
+    }
+
+    return out as unknown as PalmistryInput;
   }
 }

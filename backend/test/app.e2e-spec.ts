@@ -160,6 +160,16 @@ describe('App (e2e)', () => {
       earSize: 'medium',
       skinTone: 'golden',
     }),
+    analyzePalmPhoto: jest.fn().mockResolvedValue({
+      handShape: 'earth',
+      palmThickness: 'medium',
+      fingerLength: 'medium',
+      thumbFlexibility: 'medium',
+      lifeLine: 'long-deep',
+      headLine: 'straight',
+      heartLine: 'curved',
+      fateLine: 'clear',
+    }),
   };
 
   // Mock QueueModule providers that have dependencies
@@ -480,6 +490,88 @@ describe('App (e2e)', () => {
     it('POST /api/v1/astrology/face-reading/photo rejects a non-image file with 400', () => {
       return request(app.getHttpServer())
         .post('/api/v1/astrology/face-reading/photo')
+        .attach('file', Buffer.from('not an image'), 'notes.txt')
+        .expect(400);
+    });
+
+    it('POST /api/v1/astrology/palm-reading reads palm features', () => {
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/palm-reading')
+        .send({
+          handShape: 'earth',
+          palmThickness: 'medium',
+          fingerLength: 'medium',
+          thumbFlexibility: 'medium',
+          lifeLine: 'long-deep',
+          headLine: 'straight',
+          heartLine: 'curved',
+          fateLine: 'clear',
+        })
+        .expect(201)
+        .expect((res) => {
+          expect(res.body.handShape).toBe('earth');
+          expect(Object.keys(res.body.traitScores).length).toBe(10);
+        });
+    });
+
+    it('POST /api/v1/astrology/palm-reading rejects an invalid palm feature with 400', () => {
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/palm-reading')
+        .send({
+          handShape: 'earth',
+          palmThickness: 'medium',
+          fingerLength: 'medium',
+          thumbFlexibility: 'medium',
+          lifeLine: 'sparkly',
+          headLine: 'straight',
+          heartLine: 'curved',
+          fateLine: 'clear',
+        })
+        .expect(400);
+    });
+
+    it('POST /api/v1/astrology/palm-reading/photo rejects a missing file with 400', () => {
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/palm-reading/photo')
+        .expect(400);
+    });
+
+    it('POST /api/v1/astrology/palm-reading/photo reads a palm from an uploaded image', () => {
+      // 1x1 PNG — the provider is mocked, so no AI call is made.
+      const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      );
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/palm-reading/photo')
+        .attach('file', png, 'palm.png')
+        .expect(201)
+        .expect((res) => {
+          expect(res.body.extracted.handShape).toBe('earth');
+          expect(res.body.reading.traitScores).toBeDefined();
+        });
+    });
+
+    it('POST /api/v1/astrology/palm-reading/photo accepts webp and gif images', () => {
+      const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      );
+      return Promise.all([
+        request(app.getHttpServer())
+          .post('/api/v1/astrology/palm-reading/photo')
+          .attach('file', png, 'palm.webp')
+          .expect(201),
+        request(app.getHttpServer())
+          .post('/api/v1/astrology/palm-reading/photo')
+          .attach('file', png, 'palm.gif')
+          .expect(201),
+      ]);
+    });
+
+    it('POST /api/v1/astrology/palm-reading/photo rejects a non-image file with 400', () => {
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/palm-reading/photo')
         .attach('file', Buffer.from('not an image'), 'notes.txt')
         .expect(400);
     });

@@ -11,6 +11,7 @@ import { WesternService } from './western.service';
 import { ChineseService } from './chinese.service';
 import { TarotService } from './tarot.service';
 import { PhysiognomyService } from './physiognomy.service';
+import { PalmistryService } from './palmistry.service';
 import { AstrologyConfigService } from './astrology-config.service';
 
 describe('Astrology Module', () => {
@@ -387,6 +388,7 @@ describe('Astrology Module', () => {
 
   describe('Input validation edge cases', () => {
     let physiognomy: PhysiognomyService;
+    let palmistry: PalmistryService;
     let tarot: TarotService;
     let chinese: ChineseService;
 
@@ -396,12 +398,14 @@ describe('Astrology Module', () => {
           EphemerisService,
           ChartService,
           PhysiognomyService,
+          PalmistryService,
           TarotService,
           ChineseService,
           AstrologyConfigService,
         ],
       }).compile();
       physiognomy = module.get<PhysiognomyService>(PhysiognomyService);
+      palmistry = module.get<PalmistryService>(PalmistryService);
       tarot = module.get<TarotService>(TarotService);
       chinese = module.get<ChineseService>(ChineseService);
     });
@@ -447,6 +451,84 @@ describe('Astrology Module', () => {
       expect(() =>
         chinese.computeBaZi({ year: 1800, month: 1, day: 1 }),
       ).toThrow(BadRequestException);
+    });
+
+    it('palmistry readFeatures rejects invalid palm shape with BadRequestException', () => {
+      expect(() =>
+        palmistry.readFeatures({
+          handShape: 'triangle' as any,
+          palmThickness: 'medium',
+          fingerLength: 'medium',
+          thumbFlexibility: 'medium',
+          lifeLine: 'long-deep',
+          headLine: 'long-deep',
+          heartLine: 'curved',
+          fateLine: 'clear',
+        }),
+      ).toThrow(BadRequestException);
+    });
+  });
+
+  describe('PalmistryService', () => {
+    let palmistry: PalmistryService;
+    const validFeatures = {
+      handShape: 'square' as const,
+      palmThickness: 'medium' as const,
+      fingerLength: 'medium' as const,
+      thumbFlexibility: 'medium' as const,
+      lifeLine: 'long-deep' as const,
+      headLine: 'long-deep' as const,
+      heartLine: 'curved' as const,
+      fateLine: 'clear' as const,
+    };
+
+    beforeAll(async () => {
+      const module: TestingModule = await Test.createTestingModule({
+        providers: [PalmistryService, AstrologyConfigService],
+      }).compile();
+      palmistry = module.get<PalmistryService>(PalmistryService);
+    });
+
+    it('should be defined', () => {
+      expect(palmistry).toBeDefined();
+    });
+
+    it('should return a reading with all ten trait scores for valid features', () => {
+      const reading = palmistry.readFeatures(validFeatures);
+      expect(reading.handShape).toBe('square');
+      expect(Object.keys(reading.traitScores).length).toBe(10);
+      for (const score of Object.values(reading.traitScores)) {
+        expect(score).toBeGreaterThanOrEqual(0);
+        expect(score).toBeLessThanOrEqual(100);
+      }
+      expect(reading.summary).toContain('square');
+      expect(reading.strengths.length).toBe(3);
+      expect(reading.cautions.length).toBe(3);
+    });
+
+    it('should be deterministic: identical features give identical readings', () => {
+      const a = palmistry.readFeatures(validFeatures);
+      const b = palmistry.readFeatures(validFeatures);
+      expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+    });
+
+    it('should accept any configured hand shape', () => {
+      for (const shape of ['earth', 'air', 'water', 'fire', 'square', 'long'] as const) {
+        const reading = palmistry.readFeatures({ ...validFeatures, handShape: shape });
+        expect(reading.handShape).toBe(shape);
+      }
+    });
+
+    it('should reject an invalid life line', () => {
+      expect(() =>
+        palmistry.readFeatures({ ...validFeatures, lifeLine: 'sparkly' as any }),
+      ).toThrow(BadRequestException);
+    });
+
+    it('should reject a missing feature', () => {
+      const partial: Record<string, unknown> = { ...validFeatures };
+      delete partial.fateLine;
+      expect(() => palmistry.readFeatures(partial as any)).toThrow(BadRequestException);
     });
   });
 });
