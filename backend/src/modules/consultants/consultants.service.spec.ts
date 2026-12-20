@@ -16,7 +16,7 @@ describe('ConsultantsService.createReview', () => {
   let service: ConsultantsService;
 
   const mockPrisma = {
-    consultant: { findUnique: jest.fn(), update: jest.fn() },
+    consultant: { findUnique: jest.fn(), update: jest.fn(), findMany: jest.fn(), count: jest.fn() },
     appointment: { findFirst: jest.fn() },
     review: { findUnique: jest.fn(), create: jest.fn(), findMany: jest.fn(), count: jest.fn(), aggregate: jest.fn() },
     platformSetting: { findUnique: jest.fn(), upsert: jest.fn() },
@@ -249,5 +249,65 @@ describe('ConsultantsService review listing honours feature flag', () => {
     expect(result.items).toEqual([]);
     expect(result.pagination.total).toBe(0);
     expect(mockPrisma.review.findMany).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * findAll is the public directory listing. Prisma requires orderBy to be an
+ * array of relation inputs (ConsultantOrderByWithRelationInput[]); passing a
+ * bare object throws "Invalid value provided" and the endpoint 500s.
+ */
+describe('ConsultantsService.findAll', () => {
+  let service: ConsultantsService;
+
+  const mockPrisma = {
+    consultant: { findMany: jest.fn(), count: jest.fn() },
+    appointment: { findFirst: jest.fn() },
+    review: { findUnique: jest.fn(), create: jest.fn(), findMany: jest.fn(), count: jest.fn(), aggregate: jest.fn() },
+    platformSetting: { findUnique: jest.fn(), upsert: jest.fn() },
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        ConsultantsService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: PlatformSettingsService, useValue: { getBoolean: jest.fn().mockResolvedValue(true) } },
+        { provide: NotificationsService, useValue: { queueNotification: jest.fn() } },
+      ],
+    }).compile();
+    service = module.get(ConsultantsService);
+    mockPrisma.consultant.findMany.mockResolvedValue([]);
+    mockPrisma.consultant.count.mockResolvedValue(0);
+  });
+
+  const baseParams = { page: 1, limit: 12 };
+
+  it('passes orderBy as an array for the default sort', async () => {
+    await service.findAll(baseParams);
+    const args = mockPrisma.consultant.findMany.mock.calls[0][0];
+    expect(Array.isArray(args.orderBy)).toBe(true);
+    expect(args.orderBy).toEqual([{ ratingAvg: 'desc' }, { ratingCount: 'desc' }]);
+  });
+
+  it('passes orderBy as an array when sorting by price', async () => {
+    await service.findAll({ ...baseParams, sortBy: 'price', sortOrder: 'asc' });
+    const args = mockPrisma.consultant.findMany.mock.calls[0][0];
+    expect(Array.isArray(args.orderBy)).toBe(true);
+    expect(args.orderBy).toEqual([{ consultationFee: 'asc' }]);
+  });
+
+  it('passes orderBy as an array when sorting by experience', async () => {
+    await service.findAll({ ...baseParams, sortBy: 'experience', sortOrder: 'desc' });
+    const args = mockPrisma.consultant.findMany.mock.calls[0][0];
+    expect(Array.isArray(args.orderBy)).toBe(true);
+    expect(args.orderBy).toEqual([{ yearsOfExperience: 'desc' }]);
+  });
+
+  it('returns empty items and pagination when no consultants match', async () => {
+    const result = await service.findAll(baseParams);
+    expect(result.items).toEqual([]);
+    expect(result.pagination.total).toBe(0);
   });
 });

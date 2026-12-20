@@ -192,14 +192,14 @@ export default function ConsultantsDirectory() {
                     <div>
                       <Label className="font-medium mb-2 block">Minimum Rating</Label>
                       <Select
-                        value={filters.minRating?.toString() || ''}
-                        onValueChange={(value) => handleFilterChange('minRating', value ? parseFloat(value) : undefined)}
+                        value={filters.minRating?.toString() || 'any'}
+                        onValueChange={(value) => handleFilterChange('minRating', value === 'any' ? undefined : parseFloat(value))}
                       >
                         <SelectTrigger>
                           <SelectValue placeholder="Any rating" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="">Any rating</SelectItem>
+                          <SelectItem value="any">Any rating</SelectItem>
                           <SelectItem value="4.5">4.5+</SelectItem>
                           <SelectItem value="4.0">4.0+</SelectItem>
                           <SelectItem value="3.5">3.5+</SelectItem>
@@ -211,14 +211,14 @@ export default function ConsultantsDirectory() {
                     <div>
                       <Label className="font-medium mb-2 block">Max Price/Min</Label>
                       <Select
-                        value={filters.maxPrice?.toString() || ''}
-                        onValueChange={(value) => handleFilterChange('maxPrice', value ? parseFloat(value) : undefined)}
+                        value={filters.maxPrice?.toString() || 'any'}
+                        onValueChange={(value) => handleFilterChange('maxPrice', value === 'any' ? undefined : parseFloat(value))}
                       >
                         <SelectTrigger>
                           <SelectValue placeholder="Any price" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="">Any price</SelectItem>
+                          <SelectItem value="any">Any price</SelectItem>
                           <SelectItem value="50">$50/min</SelectItem>
                           <SelectItem value="100">$100/min</SelectItem>
                           <SelectItem value="200">$200/min</SelectItem>
@@ -230,14 +230,14 @@ export default function ConsultantsDirectory() {
                     <div>
                       <Label className="font-medium mb-2 block">Availability</Label>
                       <Select
-                        value={filters.available?.toString() || ''}
+                        value={filters.available?.toString() || 'any'}
                         onValueChange={(value) => handleFilterChange('available', value === 'true' ? true : value === 'false' ? false : undefined)}
                       >
                         <SelectTrigger>
                           <SelectValue placeholder="All" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="">All</SelectItem>
+                          <SelectItem value="any">All</SelectItem>
                           <SelectItem value="true">Available now</SelectItem>
                           <SelectItem value="false">Not available</SelectItem>
                         </SelectContent>

@@ -47,13 +47,13 @@ export class ConsultantsService {
       ];
     }
 
-    const orderBy: any = {};
+    const orderBy: any[] = [];
     const sortField = sortBy === 'price' ? 'consultationFee' : sortBy === 'experience' ? 'yearsOfExperience' : 'ratingAvg';
     if (sortField === 'ratingAvg') {
-      orderBy.ratingAvg = sortOrder;
-      orderBy.ratingCount = 'desc';
+      orderBy.push({ ratingAvg: sortOrder });
+      orderBy.push({ ratingCount: 'desc' });
     } else {
-      orderBy[sortField] = sortOrder;
+      orderBy.push({ [sortField]: sortOrder });
     }
 
     const [items, total] = await Promise.all([
