@@ -22,7 +22,28 @@ const nextConfig: NextConfig = {
     },
   },
   async headers() {
-    const isDev = process.env.NODE_ENV === 'development';
+    // All CSP extra sources are configurable via env vars (CLI / .env),
+    // comma- or space-separated. Empty/undefined values add nothing.
+    const extraOrigins = (value?: string) =>
+      (value || '')
+        .split(/[,\s]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+    const scriptSrc = [
+      "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://checkout.razorpay.com",
+      ...extraOrigins(process.env.NEXT_PUBLIC_CSP_SCRIPT_SRC),
+    ].join(' ');
+
+    const frameSrc = [
+      "frame-src 'self' https://api.razorpay.com",
+      ...extraOrigins(process.env.NEXT_PUBLIC_CSP_FRAME_SRC),
+    ].join(' ');
+
+    const connectSrc = [
+      "connect-src 'self' ws://localhost:* wss://* https://api.razorpay.com",
+      ...extraOrigins(process.env.NEXT_PUBLIC_CSP_CONNECT_SRC),
+    ].join(' ');
     return [
       {
         source: '/:path*',
@@ -56,15 +77,12 @@ const nextConfig: NextConfig = {
             key: 'Content-Security-Policy',
             value: [
               "default-src 'self'",
-              "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://checkout.razorpay.com" +
-              (isDev ? " https://js.stripe.com https://www.paypal.com" : ""),
+              scriptSrc,
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: blob: https://*.s3.amazonaws.com https://lh3.googleusercontent.com",
               "font-src 'self'",
-              "connect-src 'self' ws://localhost:* wss://* https://api.razorpay.com" +
-              (isDev ? " http://localhost:3001 http://127.0.0.1:3001" : ""),
-              "frame-src 'self' https://api.razorpay.com" +
-              (isDev ? " https://js.stripe.com" : ""),
+              connectSrc,
+              frameSrc,
               "object-src 'none'",
               "base-uri 'self'",
               "form-action 'self'",
