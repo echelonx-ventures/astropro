@@ -11,6 +11,7 @@ import {
   HttpStatus,
   Res,
 } from '@nestjs/common';
+import { QueryConsultantsDto } from './dto/query-consultants.dto';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { ConsultantsService } from './consultants.service';
 import { AvailabilityService } from './availability/availability.service';
@@ -132,29 +133,18 @@ export class ConsultantsController {
   @Public()
   @Get()
   @ApiOperation({ summary: 'List all verified consultants' })
-  async findAll(
-    @Query('page') page = '1',
-    @Query('limit') limit = '20',
-    @Query('domain') domain?: string,
-    @Query('minRating') minRating?: string,
-    @Query('maxPrice') maxPrice?: string,
-    @Query('specialty') specialty?: string,
-    @Query('available') available?: string,
-    @Query('search') search?: string,
-    @Query('sortBy') sortBy = 'ratingAvg',
-    @Query('sortOrder') sortOrder: 'asc' | 'desc' = 'desc',
-  ) {
+  async findAll(@Query() query: QueryConsultantsDto) {
     const result = await this.consultantsService.findAll({
-      page: parseInt(page),
-      limit: parseInt(limit),
-      domain,
-      minRating: minRating ? parseFloat(minRating) : undefined,
-      maxPrice: maxPrice ? parseFloat(maxPrice) : undefined,
-      specialty,
-      available: available === 'true' ? true : available === 'false' ? false : undefined,
-      search,
-      sortBy,
-      sortOrder,
+      page: query.page ?? 1,
+      limit: query.limit ?? 20,
+      domain: query.domain,
+      minRating: query.minRating,
+      maxPrice: query.maxPrice,
+      specialty: query.specialty,
+      available: query.available,
+      search: query.search,
+      sortBy: query.sortBy,
+      sortOrder: query.sortOrder,
     });
     return { data: result };
   }
