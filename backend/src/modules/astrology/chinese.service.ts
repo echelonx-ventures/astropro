@@ -281,7 +281,13 @@ export class ChineseService {
     if (typeof input.day !== 'number' || input.day < 1 || input.day > 31) {
       throw new BadRequestException('Day is required and must be 1-31');
     }
-    if (input.hour !== undefined && (input.hour < 0 || input.hour > 23)) {
+    const daysInMonth = new Date(input.year, input.month, 0).getDate();
+    if (input.day > daysInMonth) {
+      throw new BadRequestException(
+        `Day is invalid for ${input.year}-${input.month}: that month has ${daysInMonth} days`,
+      );
+    }
+    if (Number.isNaN(input.hour) || (input.hour !== undefined && (input.hour < 0 || input.hour > 23))) {
       throw new BadRequestException('Hour must be 0-23');
     }
     if (input.geo) {
