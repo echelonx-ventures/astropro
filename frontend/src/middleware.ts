@@ -10,6 +10,7 @@ const PUBLIC_ROUTES = [
   '/register',
   '/forgot-password',
   '/reset-password',
+  '/astrology',
 ];
 
 const ADMIN_ROUTES = ['/admin'];

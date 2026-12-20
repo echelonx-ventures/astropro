@@ -7,9 +7,9 @@ export interface NatalChartInput {
   year: number;
   month: number; // 1..12
   day: number;   // 1..31
-  hour: number;  // 0..23
+  hour?: number; // 0..23 (default: 12)
   minute?: number; // 0..59
-  geo: GeoPosition;
+  geo?: GeoPosition; // default: New Delhi
   houseSystem?: 'P' | 'K' | 'W'; // Placidus (default), Koch, Whole
 }
 
@@ -153,23 +153,25 @@ export class ChartService {
   constructor(private readonly ephemeris: EphemerisService) {}
 
   private validateInput(input: NatalChartInput): void {
-    if (input.year < 1900 || input.year > 2100) {
-      throw new BadRequestException('Year must be between 1900 and 2100');
+    if (typeof input.year !== 'number' || input.year < 1900 || input.year > 2100) {
+      throw new BadRequestException('Year is required and must be between 1900 and 2100');
     }
-    if (input.month < 1 || input.month > 12) {
-      throw new BadRequestException('Month must be 1-12');
+    if (typeof input.month !== 'number' || input.month < 1 || input.month > 12) {
+      throw new BadRequestException('Month is required and must be 1-12');
     }
-    if (input.day < 1 || input.day > 31) {
-      throw new BadRequestException('Day must be 1-31');
+    if (typeof input.day !== 'number' || input.day < 1 || input.day > 31) {
+      throw new BadRequestException('Day is required and must be 1-31');
     }
-    if (input.hour < 0 || input.hour > 23) {
+    if (input.hour !== undefined && (input.hour < 0 || input.hour > 23)) {
       throw new BadRequestException('Hour must be 0-23');
     }
-    if (input.geo.latitude < -90 || input.geo.latitude > 90) {
-      throw new BadRequestException('Latitude must be -90 to 90');
-    }
-    if (input.geo.longitude < -180 || input.geo.longitude > 180) {
-      throw new BadRequestException('Longitude must be -180 to 180');
+    if (input.geo) {
+      if (input.geo.latitude < -90 || input.geo.latitude > 90) {
+        throw new BadRequestException('Latitude must be -90 to 90');
+      }
+      if (input.geo.longitude < -180 || input.geo.longitude > 180) {
+        throw new BadRequestException('Longitude must be -180 to 180');
+      }
     }
   }
 
@@ -488,13 +490,16 @@ export class ChartService {
   computeBirthChart(input: NatalChartInput): BirthChartResult {
     this.validateInput(input);
 
+    const hour = input.hour ?? 12;
+    const geo = input.geo ?? { latitude: 28.6139, longitude: 77.209 }; // New Delhi default
+
     const eph = this.ephemeris.computeFullEphemeris(
       input.year,
       input.month,
       input.day,
-      input.hour,
+      hour,
       input.minute ?? 0,
-      input.geo,
+      geo,
     );
 
     const ascendantSiderealLong = eph.ascendant.siderealAscendant;
@@ -504,7 +509,7 @@ export class ChartService {
     const moonPlanet = chartPlanets.find(p => p.name === 'Moon');
     if (!moonPlanet) throw new BadRequestException('Moon not found in chart');
     const moonSiderealLong = moonPlanet.siderealLongitude;
-    const birthDate = new Date(input.year, input.month - 1, input.day, input.hour, input.minute ?? 0);
+    const birthDate = new Date(input.year, input.month - 1, input.day, hour, input.minute ?? 0);
 
     // Vimshottari dasha with full antardashas
     const vimshottari = this.computeVimshottariDasha(moonSiderealLong, birthDate);

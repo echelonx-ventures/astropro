@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { BadRequestException } from '@nestjs/common';
 import { EphemerisService } from './ephemeris.service';
 import { ChartService, NatalChartInput } from './chart.service';
 import { VedicService } from './vedic.service';
@@ -6,6 +7,11 @@ import { HoroscopeService } from './horoscope.service';
 import { PredictiveService } from './predictive.service';
 import { RelationalService } from './relational.service';
 import { RemedialService } from './remedial.service';
+import { WesternService } from './western.service';
+import { ChineseService } from './chinese.service';
+import { TarotService } from './tarot.service';
+import { PhysiognomyService } from './physiognomy.service';
+import { AstrologyConfigService } from './astrology-config.service';
 
 describe('Astrology Module', () => {
   let ephemeris: EphemerisService;
@@ -374,6 +380,73 @@ describe('Astrology Module', () => {
       const rahuHour = rh + rm / 60;
       expect(rahuHour).toBeGreaterThanOrEqual(5);
       expect(rahuHour).toBeLessThanOrEqual(19);
+    });
+  });
+
+  // ── Validation edge cases (e2e-driven): bad input must be a 4xx, not a crash ──
+
+  describe('Input validation edge cases', () => {
+    let physiognomy: PhysiognomyService;
+    let tarot: TarotService;
+    let chinese: ChineseService;
+
+    beforeAll(async () => {
+      const module: TestingModule = await Test.createTestingModule({
+        providers: [
+          EphemerisService,
+          ChartService,
+          PhysiognomyService,
+          TarotService,
+          ChineseService,
+          AstrologyConfigService,
+        ],
+      }).compile();
+      physiognomy = module.get<PhysiognomyService>(PhysiognomyService);
+      tarot = module.get<TarotService>(TarotService);
+      chinese = module.get<ChineseService>(ChineseService);
+    });
+
+    it('computeBirthChart rejects out-of-range year with BadRequestException', () => {
+      expect(() =>
+        chartService.computeBirthChart({ ...testInput, year: 1800 }),
+      ).toThrow(BadRequestException);
+    });
+
+    it('computeBirthChart rejects out-of-range month with BadRequestException', () => {
+      expect(() =>
+        chartService.computeBirthChart({ ...testInput, month: 13 }),
+      ).toThrow(BadRequestException);
+    });
+
+    it('computeBirthChart rejects out-of-range geo latitude with BadRequestException', () => {
+      expect(() =>
+        chartService.computeBirthChart({ ...testInput, geo: { latitude: 95, longitude: 77.2 } }),
+      ).toThrow(BadRequestException);
+    });
+
+    it('physiognomy readFeatures rejects invalid feature with BadRequestException', () => {
+      expect(() =>
+        physiognomy.readFeatures({
+          faceShape: 'triangle' as any,
+          foreheadHeight: 'medium',
+          eyeShape: 'almond',
+          noseShape: 'straight',
+          lipShape: 'full',
+          chinShape: 'rounded',
+          earSize: 'medium',
+          skinTone: 'golden',
+        }),
+      ).toThrow(BadRequestException);
+    });
+
+    it('tarot drawSpread rejects unknown spread with BadRequestException', () => {
+      expect(() => tarot.drawSpread('unknown-spread' as any, 'seed')).toThrow(BadRequestException);
+    });
+
+    it('chinese computeBaZi rejects out-of-range year with BadRequestException', () => {
+      expect(() =>
+        chinese.computeBaZi({ year: 1800, month: 1, day: 1 }),
+      ).toThrow(BadRequestException);
     });
   });
 });

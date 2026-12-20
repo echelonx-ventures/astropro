@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, BadRequestException } from '@nestjs/common';
 import * as swe from 'swisseph';
 import { AstrologyConfigService } from './astrology-config.service';
 
@@ -106,6 +106,8 @@ export class ChineseService {
   }
 
   computeBaZi(input: BaZiInput): BaZiChart {
+    this.validateInput(input);
+
     const hour = input.hour ?? 12;
     const minute = input.minute ?? 0;
     const geo = input.geo ?? this.config.get('defaultGeo');
@@ -267,5 +269,28 @@ export class ChineseService {
     if (destructive[b] === a) return { score: -10, note: 'Destructive from partner — cautious' };
     if (cycle === 'destructive') return { score: 5, note: 'Neutral' };
     return { score: 5, note: 'Neutral' };
+  }
+
+  private validateInput(input: BaZiInput): void {
+    if (typeof input.year !== 'number' || input.year < 1900 || input.year > 2100) {
+      throw new BadRequestException('Year is required and must be between 1900 and 2100');
+    }
+    if (typeof input.month !== 'number' || input.month < 1 || input.month > 12) {
+      throw new BadRequestException('Month is required and must be 1-12');
+    }
+    if (typeof input.day !== 'number' || input.day < 1 || input.day > 31) {
+      throw new BadRequestException('Day is required and must be 1-31');
+    }
+    if (input.hour !== undefined && (input.hour < 0 || input.hour > 23)) {
+      throw new BadRequestException('Hour must be 0-23');
+    }
+    if (input.geo) {
+      if (input.geo.latitude < -90 || input.geo.latitude > 90) {
+        throw new BadRequestException('Latitude must be -90 to 90');
+      }
+      if (input.geo.longitude < -180 || input.geo.longitude > 180) {
+        throw new BadRequestException('Longitude must be -180 to 180');
+      }
+    }
   }
 }

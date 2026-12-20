@@ -22,6 +22,7 @@ const nextConfig: NextConfig = {
     },
   },
   async headers() {
+    const isDev = process.env.NODE_ENV === 'development';
     return [
       {
         source: '/:path*',
@@ -55,11 +56,13 @@ const nextConfig: NextConfig = {
             key: 'Content-Security-Policy',
             value: [
               "default-src 'self'",
-              "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://checkout.razorpay.com",
+              "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://checkout.razorpay.com" +
+              (isDev ? " https://js.stripe.com https://www.paypal.com" : ""),
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: https://*.s3.amazonaws.com https://lh3.googleusercontent.com",
               "font-src 'self'",
-              "connect-src 'self' ws://localhost:* wss://* https://api.razorpay.com",
+              "connect-src 'self' ws://localhost:* wss://* https://api.razorpay.com" +
+              (isDev ? " http://localhost:3001 http://127.0.0.1:3001" : ""),
               "frame-src 'self' https://api.razorpay.com",
               "object-src 'none'",
               "base-uri 'self'",

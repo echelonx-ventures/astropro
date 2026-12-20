@@ -1,4 +1,5 @@
-import { Controller, Post, Body, Get, Query } from '@nestjs/common';
+import { Controller, Post, Body, Get, Query, UploadedFile, UseInterceptors, BadRequestException } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Public } from '../../common/decorators/public.decorator';
 import { ChartService, NatalChartInput } from './chart.service';
 import { VedicService } from './vedic.service';
@@ -11,6 +12,7 @@ import { ChineseService, BaZiInput } from './chinese.service';
 import { TarotService, TarotSpread } from './tarot.service';
 import { PhysiognomyService, PhysiognomyInput } from './physiognomy.service';
 import { AstrologyConfigService } from './astrology-config.service';
+import { AiProviderService } from '../ai/ai-provider.service';
 
 @Controller('astrology')
 export class AstrologyController {
@@ -26,6 +28,7 @@ export class AstrologyController {
     private readonly tarotService: TarotService,
     private readonly physiognomyService: PhysiognomyService,
     private readonly configService: AstrologyConfigService,
+    private readonly aiProviderService: AiProviderService,
   ) {}
 
   @Public()
@@ -220,6 +223,25 @@ export class AstrologyController {
   @Post('face-reading')
   faceReading(@Body() features: PhysiognomyInput) {
     return this.physiognomyService.readFeatures(features);
+  }
+
+  @Public()
+  @Post('face-reading/photo')
+  @UseInterceptors(FileInterceptor('file'))
+  async faceReadingPhoto(
+    @UploadedFile() file: { buffer: Buffer; mimetype: string; originalname: string },
+  ) {
+    if (!file) {
+      throw new BadRequestException('An image file is required (field: file, jpeg or png)');
+    }
+    if (!/^image\/(jpeg|png)$/.test(file.mimetype)) {
+      throw new BadRequestException('Only JPEG and PNG images are accepted');
+    }
+    const features = await this.aiProviderService.analyzeFacePhoto(
+      file.buffer.toString('base64'),
+    );
+    const reading = this.physiognomyService.readFeatures(features);
+    return { extracted: features, reading };
   }
 
   // ── Configuration ──────────────────────────────────────────────────────────

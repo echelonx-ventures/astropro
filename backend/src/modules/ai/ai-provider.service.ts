@@ -1,0 +1,193 @@
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { PhysiognomyInput } from '../astrology/physiognomy.service';
+
+/**
+ * AiProviderService — vision analysis for facial features.
+ *
+ * Takes a base64 photo and asks the configured AI provider (OpenAI or
+ * OpenRouter, same keys as the chat module) to extract the eight facial
+ * features the PhysiognomyService consumes:
+ *
+ *   faceShape, foreheadHeight, eyeShape, noseShape,
+ *   lipShape, chinShape, earSize, skinTone
+ *
+ * The model is instructed to answer with strict JSON only; the response is
+ * parsed, validated against the same allowed sets the PhysiognomyService
+ * uses, and any deviation throws BadRequestException.
+ *
+ * Fully env-driven: with no provider key configured the endpoint still
+ * answers (with a clear error) so the rest of the app never breaks.
+ */
+@Injectable()
+export class AiProviderService {
+  private readonly logger = new Logger(AiProviderService.name);
+
+  constructor(private readonly config: ConfigService) {}
+
+  private get provider(): 'openrouter' | 'openai' | null {
+    if (this.config.get<string>('ai.openrouterApiKey')) return 'openrouter';
+    if (this.config.get<string>('ai.openaiApiKey')) return 'openai';
+    return null;
+  }
+
+  private get model(): string {
+    return this.provider === 'openrouter'
+      ? this.config.get<string>('ai.openrouterModel')!
+      : this.config.get<string>('ai.openaiModel')!;
+  }
+
+  /** Allowed values must stay in sync with PhysiognomyService. */
+  private static readonly ALLOWED = {
+    faceShape: ['oval', 'round', 'square', 'oblong', 'heart', 'diamond'],
+    foreheadHeight: ['low', 'medium', 'high', 'very-high'],
+    eyeShape: ['almond', 'round', 'deep-set', 'prominent', 'upturned', 'downturned'],
+    noseShape: ['straight', 'snub', 'aquiline', 'bulbous', 'broad', 'thin'],
+    lipShape: ['full', 'thin', 'medium', 'wide', 'downward', 'upward'],
+    chinShape: ['pointed', 'rounded', 'square', 'weak', 'double', 'prominent'],
+    earSize: ['small', 'medium', 'large'],
+    skinTone: ['fair', 'golden', 'wheatish', 'brown', 'dark'],
+  };
+
+  /**
+   * Extract facial features from a base64-encoded photo.
+   * @param base64Image image content, base64 (JPEG or PNG)
+   */
+  async analyzeFacePhoto(base64Image: string): Promise<PhysiognomyInput> {
+    if (!base64Image || base64Image.trim().length === 0) {
+      throw new BadRequestException('Image is required');
+    }
+
+    const features = await this.requestFeatures(base64Image);
+    return this.validate(features);
+  }
+
+  private async requestFeatures(base64Image: string): Promise<Record<string, unknown>> {
+    const systemPrompt = [
+      'You are a face-reading assistant used for Samudrika Shaastra (Vedic physiognomy).',
+      'Look at the photo and classify the facial features. Answer with STRICT JSON only,',
+      'no markdown fences, no commentary, using exactly these keys and allowed values:',
+      JSON.stringify(AiProviderService.ALLOWED),
+    ].join(' ');
+
+    const userContent = [
+      {
+        type: 'text',
+        text: 'Classify the facial features of this photo. If no face is clearly visible, answer with {"error":"no_face"}.',
+      },
+      {
+        type: 'image_url',
+        image_url: { url: `data:image/jpeg;base64,${base64Image}` },
+      },
+    ];
+
+    const temperature = this.config.get<number>('ai.temperature') ?? 0.1;
+
+    const provider = this.provider;
+    if (provider === 'openrouter') {
+      return this.callProvider(
+        'https://openrouter.ai/api/v1/chat/completions',
+        this.config.get<string>('ai.openrouterApiKey')!,
+        userContent,
+        systemPrompt,
+        temperature,
+      );
+    }
+    if (provider === 'openai') {
+      return this.callProvider(
+        'https://api.openai.com/v1/chat/completions',
+        this.config.get<string>('ai.openaiApiKey')!,
+        userContent,
+        systemPrompt,
+        temperature,
+      );
+    }
+
+    throw new ServiceUnavailableException(
+      'No AI provider is configured. Set OPENROUTER_API_KEY or OPENAI_API_KEY to enable face-photo analysis.',
+    );
+  }
+
+  private async callProvider(
+    url: string,
+    apiKey: string,
+    userContent: unknown[],
+    systemPrompt: string,
+    temperature: number,
+  ): Promise<Record<string, unknown>> {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: this.model,
+        temperature,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userContent },
+        ],
+      }),
+    });
+
+    if (!res.ok) {
+      throw new ServiceUnavailableException(`AI provider error: ${res.status}`);
+    }
+
+    const json = (await res.json()) as any;
+    const content: string = json.choices?.[0]?.message?.content ?? '';
+
+    // Strip markdown fences if the model wrapped the JSON anyway.
+    const stripped = content.replace(/```(?:json)?/gi, '').trim();
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(stripped);
+    } catch {
+      throw new BadRequestException(
+        'The AI model did not return valid feature JSON. Try a clearer, front-facing photo.',
+      );
+    }
+
+    if (typeof parsed !== 'object' || parsed === null) {
+      throw new BadRequestException('Invalid AI response: expected a JSON object');
+    }
+
+    const record = parsed as Record<string, unknown>;
+    if (record.error) {
+      throw new BadRequestException(
+        'No face could be detected in the image. Use a clear, front-facing photo.',
+      );
+    }
+
+    return record;
+  }
+
+  /** Validate extracted features against the same sets PhysiognomyService uses. */
+  private validate(features: Record<string, unknown>): PhysiognomyInput {
+    const keys = Object.keys(AiProviderService.ALLOWED) as (keyof typeof AiProviderService.ALLOWED)[];
+    const out = {} as Record<string, string>;
+
+    for (const key of keys) {
+      const value = features[key];
+      const allowed = AiProviderService.ALLOWED[key] as readonly string[];
+      if (typeof value !== 'string' || !allowed.includes(value)) {
+        this.logger.warn(
+          `AI returned an out-of-set value for ${key}: ${JSON.stringify(value)}`,
+        );
+        throw new BadRequestException(
+          `The AI model returned an invalid value for ${key}. Try a clearer, front-facing photo.`,
+        );
+      }
+      out[key] = value;
+    }
+
+    return out as unknown as PhysiognomyInput;
+  }
+}

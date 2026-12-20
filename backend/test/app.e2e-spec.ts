@@ -23,6 +23,8 @@ import { TemplateService } from '../src/modules/notifications/templates/template
 import { ElasticsearchService } from '../src/modules/elasticsearch/elasticsearch.service';
 import { SearchIndexingProcessor } from '../src/modules/elasticsearch/search-indexing.processor';
 import { CryptoService } from '../src/common/crypto/crypto.service';
+import { AiService } from '../src/modules/ai/ai.service';
+import { AiProviderService } from '../src/modules/ai/ai-provider.service';
 
 /**
  * Deterministic e2e smoke test.
@@ -138,6 +140,28 @@ describe('App (e2e)', () => {
 
   const mockSearchIndexingProcessor = { process: jest.fn().mockResolvedValue({ indexed: 0 }) };
 
+  const mockAiService = {
+    createSession: jest.fn(),
+    listSessions: jest.fn(),
+    getSession: jest.fn(),
+    sendMessage: jest.fn(),
+    archiveSession: jest.fn(),
+    generateResponse: jest.fn(),
+  };
+
+  const mockAiProviderService = {
+    analyzeFacePhoto: jest.fn().mockResolvedValue({
+      faceShape: 'oval',
+      foreheadHeight: 'medium',
+      eyeShape: 'almond',
+      noseShape: 'straight',
+      lipShape: 'full',
+      chinShape: 'rounded',
+      earSize: 'medium',
+      skinTone: 'golden',
+    }),
+  };
+
   // Mock QueueModule providers that have dependencies
   const mockNotificationsServiceForQueue = {
     create: jest.fn().mockResolvedValue({}),
@@ -220,6 +244,10 @@ describe('App (e2e)', () => {
       .useValue(mockSearchIndexingProcessor)
       .overrideProvider(CryptoService)
       .useValue({ encrypt: jest.fn().mockImplementation((v) => v), decrypt: jest.fn().mockImplementation((v) => v), key: Buffer.alloc(32) })
+      .overrideProvider(AiService)
+      .useValue(mockAiService)
+      .overrideProvider(AiProviderService)
+      .useValue(mockAiProviderService)
       .overrideProvider(ThrottlerStorage)
       .useValue({
         increment: jest.fn().mockResolvedValue({ totalHits: 1, timeToExpire: 60000, isBlocked: false }),
@@ -313,6 +341,140 @@ describe('App (e2e)', () => {
         .post('/api/v1/auth/oauth/link')
         .send({ provider: 'google', providerId: '123', accessToken: 'token' })
         .expect(401);
+    });
+  });
+
+  // Astrology engine routes (all @Public — no auth required)
+  describe('Astrology Endpoints', () => {
+    const birth = { year: 1990, month: 1, day: 1, hour: 12, minute: 0 };
+
+    it('GET /api/v1/astrology/health returns ok', () => {
+      return request(app.getHttpServer())
+        .get('/api/v1/astrology/health')
+        .expect(200)
+        .expect((res) => expect(res.body).toEqual({ status: 'ok', module: 'astrology' }));
+    });
+
+    it('POST /api/v1/astrology/natal-chart computes a Vedic chart', () => {
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/natal-chart')
+        .send(birth)
+        .expect(201)
+        .expect((res) => {
+          expect(res.body).toBeDefined();
+        });
+    });
+
+    it('POST /api/v1/astrology/natal-chart rejects an empty body with 400', () => {
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/natal-chart')
+        .send({})
+        .expect(400);
+    });
+
+    it('POST /api/v1/astrology/western-chart computes a tropical chart', () => {
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/western-chart')
+        .send(birth)
+        .expect(201)
+        .expect((res) => {
+          expect(res.body.sunSign).toBeDefined();
+          expect(res.body.houses.length).toBe(12);
+        });
+    });
+
+    it('POST /api/v1/astrology/bazi computes four pillars', () => {
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/bazi')
+        .send(birth)
+        .expect(201)
+        .expect((res) => {
+          expect(res.body.year.stem).toBeDefined();
+          expect(res.body.dayMaster.element).toBeDefined();
+        });
+    });
+
+    it('POST /api/v1/astrology/tarot-draw is deterministic for a seed', async () => {
+      const first = await request(app.getHttpServer())
+        .post('/api/v1/astrology/tarot-draw')
+        .send({ spread: 'three-card', seed: 'e2e-seed' })
+        .expect(201);
+      const second = await request(app.getHttpServer())
+        .post('/api/v1/astrology/tarot-draw')
+        .send({ spread: 'three-card', seed: 'e2e-seed' })
+        .expect(201);
+      expect(first.body.cards.map((c: any) => c.card.name)).toEqual(
+        second.body.cards.map((c: any) => c.card.name),
+      );
+    });
+
+    it('POST /api/v1/astrology/tarot-draw rejects an unknown spread with 400', () => {
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/tarot-draw')
+        .send({ spread: 'no-such-spread', seed: 'x' })
+        .expect(400);
+    });
+
+    it('POST /api/v1/astrology/face-reading rejects an invalid face shape with 400', () => {
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/face-reading')
+        .send({
+          faceShape: 'triangle',
+          foreheadHeight: 'medium',
+          eyeShape: 'almond',
+          noseShape: 'straight',
+          lipShape: 'full',
+          chinShape: 'rounded',
+          earSize: 'medium',
+          skinTone: 'golden',
+        })
+        .expect(400);
+    });
+
+    it('GET /api/v1/astrology/tarot-deck returns 78 cards', () => {
+      return request(app.getHttpServer())
+        .get('/api/v1/astrology/tarot-deck')
+        .expect(200)
+        .expect((res) => expect(res.body.cards.length).toBe(78));
+    });
+
+    it('POST /api/v1/astrology/face-reading/photo rejects a missing file with 400', () => {
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/face-reading/photo')
+        .expect(400);
+    });
+
+    it('POST /api/v1/astrology/face-reading/photo reads a face from an uploaded image', () => {
+      // 1x1 PNG — the provider is mocked, so no AI call is made.
+      const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      );
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/face-reading/photo')
+        .attach('file', png, 'face.png')
+        .expect(201)
+        .expect((res) => {
+          expect(res.body.extracted.faceShape).toBe('oval');
+          expect(res.body.reading.traitScores).toBeDefined();
+        });
+    });
+
+    it('POST /api/v1/astrology/face-reading/photo rejects a non-image file with 400', () => {
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/face-reading/photo')
+        .attach('file', Buffer.from('not an image'), 'notes.txt')
+        .expect(400);
+    });
+
+    it('GET /api/v1/astrology/config returns defaults', () => {
+      return request(app.getHttpServer())
+        .get('/api/v1/astrology/config')
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.settings.ayanamsa).toBe('Lahiri');
+          expect(res.body.version).toBeGreaterThanOrEqual(1);
+        });
     });
   });
 });

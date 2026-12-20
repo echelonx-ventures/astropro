@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, BadRequestException } from '@nestjs/common';
 import { AstrologyConfigService } from './astrology-config.service';
 
 /**
@@ -211,7 +211,7 @@ export class PhysiognomyService {
     ];
     for (const [name, value, allowed] of checks) {
       if (!allowed.includes(value as string)) {
-        throw new Error(
+        throw new BadRequestException(
           `Invalid ${name} '${value}'. Allowed: ${allowed.join(', ')}.`,
         );
       }

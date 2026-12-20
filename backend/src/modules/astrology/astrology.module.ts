@@ -12,8 +12,10 @@ import { TarotService } from './tarot.service';
 import { PhysiognomyService } from './physiognomy.service';
 import { AstrologyConfigService } from './astrology-config.service';
 import { AstrologyController } from './astrology.controller';
+import { AiModule } from '../ai/ai.module';
 
 @Module({
+  imports: [AiModule],
   controllers: [AstrologyController],
   providers: [
     EphemerisService,

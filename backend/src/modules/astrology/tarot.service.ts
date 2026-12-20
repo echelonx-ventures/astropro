@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, BadRequestException } from '@nestjs/common';
 import { AstrologyConfigService } from './astrology-config.service';
 
 /**
@@ -197,7 +197,7 @@ export class TarotService {
           'Environment', 'Outcome',
         ];
       default:
-        throw new Error(`Unknown tarot spread: ${spread}`);
+        throw new BadRequestException(`Unknown tarot spread: ${spread}`);
     }
   }
 
