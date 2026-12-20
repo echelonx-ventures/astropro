@@ -1,0 +1,7 @@
+{"at": "2026-12-20T05:48:14Z", "step": 1, "action": "navigate", "url": "http://localhost:3005/astrology", "status": 200}
+{"at": "2026-12-20T05:48:16Z", "step": 2, "action": "click", "ref": "e12", "selector": null, "url": "http://localhost:3005/astrology"}
+{"at": "2026-12-20T05:48:18Z", "step": 3, "action": "click", "ref": "e18", "selector": null, "url": "http://localhost:3005/astrology"}
+{"at": "2026-12-20T05:48:47Z", "step": 4, "action": "navigate", "url": "http://localhost:3005/astrology", "status": 200}
+{"at": "2026-12-20T05:48:50Z", "step": 5, "action": "click", "ref": "e12", "selector": null, "url": "http://localhost:3005/astrology"}
+{"at": "2026-12-20T05:48:51Z", "step": 6, "action": "click", "ref": "e18", "selector": null, "url": "http://localhost:3005/astrology"}
+{"at": "2026-12-20T05:48:53Z", "step": 7, "action": "upload", "files": [".euron/cache/test-palm.png"], "host": "localhost"}

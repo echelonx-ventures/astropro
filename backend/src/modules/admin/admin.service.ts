@@ -4,6 +4,8 @@ import { AppointmentStatus, PaymentStatus, UserStatus, UserRole, VerificationSta
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 /**
  * Admin analytics and management.
@@ -18,6 +20,8 @@ export class AdminService {
     private prisma: PrismaService,
     private jwtService: JwtService,
     private configService: ConfigService,
+    private platformSettings: PlatformSettingsService,
+    private notifications: NotificationsService,
   ) {}
 
   /** High-level platform counters. */
@@ -1028,7 +1032,7 @@ export class AdminService {
       },
       include: {
         consultant: {
-          select: { id: true, user: { select: { email: true, firstName: true, lastName: true } } },
+          select: { id: true, userId: true, user: { select: { email: true, firstName: true, lastName: true } } },
         },
       },
     });
@@ -1043,6 +1047,21 @@ export class AdminService {
         metadata: { amount: payout.amount.toString(), consultantId: payout.consultantId },
       },
     });
+
+    // Notify the consultant that the funds were transferred; a queue
+    // failure must never fail the fulfilment itself.
+    if (updated.consultant?.userId) {
+      this.notifications
+        .queueNotification(
+          updated.consultant.userId,
+          'PAYOUT_COMPLETED',
+          'Payout completed',
+          `Your payout ${payout.payoutReference} for ${payout.amount.toString()} ${payout.currency} has been transferred.`,
+          { payoutId, amount: payout.amount.toString(), currency: payout.currency },
+          ['in_app', 'email'],
+        )
+        .catch(() => undefined);
+    }
 
     return updated;
   }
@@ -1464,6 +1483,7 @@ export class AdminService {
         isPublic: isPublic === 'true',
       },
     });
+    this.platformSettings.invalidate();
     return setting;
   }
 
@@ -1482,6 +1502,7 @@ export class AdminService {
         isPublic: isPublic !== undefined ? isPublic === 'true' : setting.isPublic,
       },
     });
+    this.platformSettings.invalidate();
     return updated;
   }
 
@@ -1492,6 +1513,7 @@ export class AdminService {
       throw new NotFoundException(`Setting '${key}' not found`);
     }
     await this.prisma.platformSetting.delete({ where: { key } });
+    this.platformSettings.invalidate();
     return { deleted: true, key };
   }
 
@@ -1520,6 +1542,8 @@ export class AdminService {
       { key: 'feature.enable_documents', value: true, description: 'Enable document upload/sharing', isPublic: true },
       { key: 'feature.enable_referrals', value: true, description: 'Enable referral program', isPublic: true },
       { key: 'feature.enable_reviews', value: true, description: 'Enable consultant reviews', isPublic: true },
+      { key: 'feature.enable_messaging', value: true, description: 'Enable user↔consultant messaging', isPublic: true },
+      { key: 'messaging.max_message_length', value: 2000, description: 'Maximum message length in characters', isPublic: true },
       { key: 'feature.maintenance_mode', value: false, description: 'Platform maintenance mode', isPublic: true },
 
       // Payment gateway configs
@@ -1567,6 +1591,16 @@ export class AdminService {
       { key: 'appointment.cancellation_window_hours', value: 24, description: 'Cancellation window in hours before appointment', isPublic: true },
       { key: 'appointment.reminder_24h_enabled', value: true, description: 'Enable 24-hour appointment reminders', isPublic: false },
       { key: 'appointment.reminder_1h_enabled', value: true, description: 'Enable 1-hour appointment reminders', isPublic: false },
+
+      // Referral program
+      { key: 'referral.code_prefix', value: 'ASTRO', description: 'Prefix for generated referral codes', isPublic: true },
+      { key: 'referral.max_uses', value: 100, description: 'Maximum uses per referral code', isPublic: true },
+      { key: 'referral.code_valid_days', value: 365, description: 'Referral code validity in days', isPublic: true },
+      { key: 'referral.reward_usd', value: 10, description: 'Reward paid per successful referral in USD', isPublic: false },
+
+      // Meeting provider
+      { key: 'meeting.provider', value: 'daily', description: 'Meeting provider (daily, agora)', isPublic: false },
+      { key: 'meeting.default_duration_minutes', value: 30, description: 'Default meeting duration in minutes', isPublic: true },
 
       // Security
       { key: 'security.max_login_attempts', value: 5, description: 'Max failed login attempts before lockout', isPublic: false },

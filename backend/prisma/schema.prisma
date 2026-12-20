@@ -331,6 +331,8 @@ model User {
   notifications       Notification[]
   chatSessions        AiChatSession[]
   reviews             Review[]
+  conversations       Conversation[]
+  messages            Message[]
   consents            Consent[]
   auditLogs           AuditLog[]
   kycRecords          KycRecord[]
@@ -446,6 +448,7 @@ model Consultant {
   invoices        Invoice[]
   subscriptions   Subscription[]
   payouts         ConsultantPayout[]
+  conversations   Conversation[]
 
   @@index([domain])
   @@index([verificationStatus])
@@ -558,6 +561,7 @@ model Appointment {
   cancelledByUser User?   @relation("CancelledBy", fields: [cancelledBy], references: [id])
   rescheduledFromAppointment Appointment? @relation("RescheduledFrom", fields: [rescheduledFrom], references: [id])
   rescheduledTo   Appointment[] @relation("RescheduledFrom")
+  conversations   Conversation[]
 
   @@index([consultantId, scheduledAt])
   @@index([userId, scheduledAt])
@@ -860,6 +864,43 @@ model PlatformSetting {
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   @@map("platform_settings")
+}
+
+// Conversations are user <-> consultant threads about a booking.
+// Only the two participants (the user and the consultant's owner user) can
+// read or post messages.
+model Conversation {
+  id            String      @id @default(uuid())
+  userId        String      @map("user_id")
+  consultantId  String      @map("consultant_id")
+  appointmentId String?     @map("appointment_id")
+  lastMessageAt DateTime    @default(now()) @map("last_message_at")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  consultant    Consultant   @relation(fields: [consultantId], references: [id], onDelete: Cascade)
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  messages      Message[]
+
+  @@index([userId, lastMessageAt])
+  @@index([consultantId, lastMessageAt])
+  @@map("conversations")
+}
+
+model Message {
+  id             String    @id @default(uuid())
+  conversationId String    @map("conversation_id")
+  senderId       String    @map("sender_id")
+  body           String
+  readAt         DateTime? @map("read_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
 }
 
 model ReferralCode {

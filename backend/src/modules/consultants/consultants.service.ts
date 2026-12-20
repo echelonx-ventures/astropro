@@ -1,10 +1,16 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { ConsultantDomain, AppointmentStatus, PaymentStatus } from '@prisma/client';
 
 @Injectable()
 export class ConsultantsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private platformSettings: PlatformSettingsService,
+    private notifications: NotificationsService,
+  ) {}
 
   async findAll(params: {
     page: number;
@@ -525,6 +531,117 @@ export class ConsultantsService {
   }
 
   /**
+   * Create a review for a consultant.
+   *
+   * Rules (all configurable / enforced):
+   * - feature.enable_reviews platform setting must be true.
+   * - The appointment must exist, belong to this user + consultant and be
+   *   COMPLETED (only finished consultations can be reviewed).
+   * - One review per appointment (Review.appointmentId is @unique).
+   * - Rating must be an integer 1..5.
+   * After creation the consultant's ratingAvg/ratingCount are recomputed
+   * from all published reviews, and the consultant is notified in-app.
+   */
+  async createReview(
+    consultantId: string,
+    userId: string,
+    dto: { appointmentId: string; rating: number; title?: string; comment?: string },
+  ) {
+    if (!(await this.platformSettings.getBoolean('feature.enable_reviews', true))) {
+      throw new BadRequestException('Reviews are currently disabled');
+    }
+
+    if (
+      !Number.isInteger(dto.rating) ||
+      dto.rating < 1 ||
+      dto.rating > 5
+    ) {
+      throw new BadRequestException('Rating must be an integer between 1 and 5');
+    }
+
+    const consultant = await this.prisma.consultant.findUnique({
+      where: { id: consultantId },
+    });
+    if (!consultant) {
+      throw new NotFoundException('Consultant not found');
+    }
+
+    // The appointment must be one of this user's COMPLETED appointments
+    // with this consultant.
+    const appointment = await this.prisma.appointment.findFirst({
+      where: {
+        id: dto.appointmentId,
+        userId,
+        consultantId,
+        status: AppointmentStatus.COMPLETED,
+      },
+    });
+    if (!appointment) {
+      // Distinguish "does not exist / not yours" from "not completed yet".
+      const anyAppointment = await this.prisma.appointment.findFirst({
+        where: { id: dto.appointmentId, userId, consultantId },
+      });
+      if (!anyAppointment) {
+        throw new NotFoundException('Appointment not found');
+      }
+      throw new BadRequestException(
+        `You can only review completed appointments (this one is ${anyAppointment.status.toLowerCase()})`,
+      );
+    }
+
+    const existing = await this.prisma.review.findUnique({
+      where: { appointmentId: dto.appointmentId },
+    });
+    if (existing) {
+      throw new BadRequestException('You have already reviewed this appointment');
+    }
+
+    const review = await this.prisma.review.create({
+      data: {
+        consultantId,
+        userId,
+        appointmentId: dto.appointmentId,
+        rating: dto.rating,
+        title: dto.title,
+        comment: dto.comment,
+        isVerified: true,
+        status: 'published',
+      },
+    });
+
+    // Recompute the consultant's aggregate rating from published reviews.
+    const aggregate = await this.prisma.review.aggregate({
+      where: { consultantId, status: 'published' },
+      _avg: { rating: true },
+      _count: true,
+    });
+    const ratingAvg = aggregate._avg.rating
+      ? Math.round(aggregate._avg.rating * 100) / 100
+      : 0;
+    await this.prisma.consultant.update({
+      where: { id: consultantId },
+      data: {
+        ratingAvg,
+        ratingCount: aggregate._count,
+      },
+    });
+
+    // Notify the consultant in-app; a queue failure must not fail the review.
+    this.notifications
+      .queueNotification(
+        consultant.userId,
+        'REVIEW_CREATED',
+        'New review received',
+        `You received a ${dto.rating}-star review.`,
+        { consultantId, reviewId: review.id, rating: dto.rating },
+        ['in_app'],
+      )
+      .catch(() => undefined);
+
+    return review;
+  }
+
+  /**
    * Get consultant reviews
    */
   async getConsultantReviews(
@@ -533,6 +650,13 @@ export class ConsultantsService {
   ) {
     const { page, limit } = params;
     const skip = (page - 1) * limit;
+
+    if (!(await this.platformSettings.getBoolean('feature.enable_reviews', true))) {
+      return {
+        items: [],
+        pagination: { page, limit, total: 0, totalPages: 0 },
+      };
+    }
 
     const [items, total] = await Promise.all([
       this.prisma.review.findMany({

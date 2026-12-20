@@ -12,6 +12,7 @@ import { CacheModule } from './common/cache/cache.module';
 import { VersioningModule } from './common/versioning/versioning.module';
 import { LoggingModule } from './common/logging/logging.module';
 import { MonitoringModule } from './common/monitoring/monitoring.module';
+import { PlatformSettingsModule } from './modules/platform-settings/platform-settings.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { ConsultantsModule } from './modules/consultants/consultants.module';
@@ -21,6 +22,7 @@ import { DocumentsModule } from './modules/documents/documents.module';
 import { AiModule } from './modules/ai/ai.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { AdminModule } from './modules/admin/admin.module';
+import { MessagingModule } from './modules/messaging/messaging.module';
 import { WebsocketsModule } from './modules/websockets/websockets.module';
 import { ElasticsearchModule } from './modules/elasticsearch/elasticsearch.module';
 import { QueueModule } from './queue/queue.module';
@@ -83,6 +85,7 @@ import {
     VersioningModule,
     LoggingModule,
     MonitoringModule,
+    PlatformSettingsModule,
 
     // Domain Modules
     AuthModule,
@@ -94,6 +97,7 @@ import {
     AiModule,
     NotificationsModule,
     AdminModule,
+    MessagingModule,
     WebsocketsModule,
     ElasticsearchModule,
     QueueModule,

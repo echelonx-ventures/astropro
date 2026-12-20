@@ -35,7 +35,17 @@ describe('Astrology Module', () => {
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [EphemerisService, ChartService, VedicService, HoroscopeService, PredictiveService, RelationalService, RemedialService],
+      providers: [
+        // Real config service with its built-in defaults (no DB, no file restore)
+        AstrologyConfigService,
+        EphemerisService,
+        ChartService,
+        VedicService,
+        HoroscopeService,
+        PredictiveService,
+        RelationalService,
+        RemedialService,
+      ],
     }).compile();
 
     ephemeris = module.get<EphemerisService>(EphemerisService);

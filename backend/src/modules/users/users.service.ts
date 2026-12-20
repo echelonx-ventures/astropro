@@ -5,11 +5,15 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 
 @Injectable()
 export class UsersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private platformSettings: PlatformSettingsService,
+  ) {}
 
   async findById(id: string) {
     const user = await this.prisma.user.findUnique({
@@ -172,15 +176,19 @@ export class UsersService {
     });
 
     if (!referralCode) {
-      // Generate a unique referral code
-      const code = this.generateReferralCode(userId);
+      // Generate a unique referral code. Prefix, expiry and max uses are all
+      // platform settings (referral.code_prefix, referral.code_valid_days,
+      // referral.max_uses) — nothing hard-coded.
+      const code = await this.generateReferralCode(userId);
+      const maxUses = await this.platformSettings.getNumber('referral.max_uses', 100);
+      const validDays = await this.platformSettings.getNumber('referral.code_valid_days', 365);
       referralCode = await this.prisma.referralCode.create({
         data: {
           userId,
           code,
           usageCount: 0,
-          maxUses: 100, // Default max uses
-          expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000), // 1 year
+          maxUses,
+          expiresAt: new Date(Date.now() + validDays * 24 * 60 * 60 * 1000),
         },
       });
     }
@@ -209,10 +217,11 @@ export class UsersService {
   }
 
   /**
-   * Generate a unique referral code
+   * Generate a unique referral code. The prefix comes from the
+   * referral.code_prefix platform setting.
    */
-  private generateReferralCode(userId: string): string {
-    const prefix = 'ASTRO';
+  private async generateReferralCode(userId: string): Promise<string> {
+    const prefix = await this.platformSettings.getString('referral.code_prefix', 'ASTRO');
     const randomPart = Math.random().toString(36).substring(2, 8).toUpperCase();
     return `${prefix}-${randomPart}`;
   }
@@ -285,11 +294,12 @@ export class UsersService {
     });
 
     if (!referralCode) {
+      const maxUses = await this.platformSettings.getNumber('referral.max_uses', 100);
       return {
         code: null,
         usageCount: 0,
-        maxUses: 100,
-        remainingUses: 100,
+        maxUses,
+        remainingUses: maxUses,
         referredUsers: [],
         totalEarned: 0,
       };
@@ -309,13 +319,16 @@ export class UsersService {
       orderBy: { createdAt: 'desc' },
     });
 
+    const rewardUsd = await this.platformSettings.getNumber('referral.reward_usd', 10);
+    const maxUsesFallback = await this.platformSettings.getNumber('referral.max_uses', 100);
+
     return {
       code: referralCode.code,
       usageCount: referralCode.usageCount,
-      maxUses: referralCode.maxUses ?? 100,
-      remainingUses: (referralCode.maxUses ?? 100) - referralCode.usageCount,
+      maxUses: referralCode.maxUses ?? maxUsesFallback,
+      remainingUses: (referralCode.maxUses ?? maxUsesFallback) - referralCode.usageCount,
       referredUsers,
-      totalEarned: referredUsers.length * 10, // $10 per referral (placeholder logic)
+      totalEarned: referredUsers.length * rewardUsd,
     };
   }
 }

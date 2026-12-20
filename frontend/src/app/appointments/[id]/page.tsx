@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { appointmentsApi } from '@/lib/api';
+import { appointmentsApi, consultantsApi } from '@/lib/api';
 import type { Appointment } from '@/lib/api/types';
 import { paymentsApi } from '@/lib/api';
 import {
@@ -59,6 +59,11 @@ export default function AppointmentDetail() {
   const [paying, setPaying] = useState(false);
   const [showPaymentDialog, setShowPaymentDialog] = useState(false);
   const [selectedGateway, setSelectedGateway] = useState<'STRIPE' | 'RAZORPAY' | 'PAYPAL'>('STRIPE');
+  const [showReviewDialog, setShowReviewDialog] = useState(false);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewTitle, setReviewTitle] = useState('');
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   useEffect(() => {
     fetchAppointment();
@@ -242,6 +247,33 @@ export default function AppointmentDetail() {
       fetchAppointment();
     } catch (error) {
       toast({ title: 'Error', description: 'Payment confirmation failed', variant: 'destructive' });
+    }
+  };
+
+  const handleReview = async () => {
+    if (!appointment || reviewRating < 1 || reviewRating > 5) return;
+    try {
+      setSubmittingReview(true);
+      await consultantsApi.createReview(appointment.consultantId, {
+        appointmentId,
+        rating: reviewRating,
+        title: reviewTitle.trim() || undefined,
+        comment: reviewComment.trim() || undefined,
+      });
+      toast({ title: 'Success', description: 'Review submitted. Thank you!' });
+      setShowReviewDialog(false);
+      setReviewRating(5);
+      setReviewTitle('');
+      setReviewComment('');
+    } catch (error: unknown) {
+      const err = error as { data?: { message?: string } };
+      toast({
+        title: 'Error',
+        description: err.data?.message || 'Failed to submit review',
+        variant: 'destructive',
+      });
+    } finally {
+      setSubmittingReview(false);
     }
   };
 
@@ -528,7 +560,11 @@ export default function AppointmentDetail() {
                   )}
 
                   {appointment.status === 'COMPLETED' && (
-                    <Button variant="outline" className="w-full">
+                    <Button
+                      variant="outline"
+                      className="w-full"
+                      onClick={() => setShowReviewDialog(true)}
+                    >
                       <Star className="h-4 w-4 mr-2" />
                       Leave Review
                     </Button>
@@ -714,6 +750,71 @@ export default function AppointmentDetail() {
               </Button>
               <Button onClick={handlePayment} disabled={paying}>
                 {paying ? 'Processing...' : 'Proceed to Payment'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {showReviewDialog && appointment && (
+        <Dialog open={showReviewDialog} onOpenChange={setShowReviewDialog}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Leave a Review</DialogTitle>
+              <DialogDescription>
+                Share your experience with {appointment.consultant?.displayName || 'the consultant'}.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label>Rating</Label>
+                <div className="flex gap-1">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setReviewRating(star)}
+                      className="p-1"
+                      aria-label={`${star} star${star > 1 ? 's' : ''}`}
+                    >
+                      <Star
+                        className={`h-7 w-7 ${
+                          star <= reviewRating
+                            ? 'fill-yellow-400 text-yellow-400'
+                            : 'text-muted-foreground'
+                        }`}
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="review-title">Title (optional)</Label>
+                <Input
+                  id="review-title"
+                  value={reviewTitle}
+                  onChange={(e) => setReviewTitle(e.target.value)}
+                  maxLength={120}
+                  placeholder="Sum up your experience"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="review-comment">Comment (optional)</Label>
+                <Textarea
+                  id="review-comment"
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                  maxLength={2000}
+                  placeholder="What went well? What could be better?"
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowReviewDialog(false)}>
+                Cancel
+              </Button>
+              <Button onClick={handleReview} disabled={submittingReview}>
+                {submittingReview ? 'Submitting...' : 'Submit Review'}
               </Button>
             </DialogFooter>
           </DialogContent>

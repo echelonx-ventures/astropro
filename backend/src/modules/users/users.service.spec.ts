@@ -1,0 +1,123 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { UsersService } from './users.service';
+import { PrismaService } from '../../database/prisma.service';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
+
+/**
+ * Referral-program tunables must come from platform settings, not hard-coded
+ * constants: referral.code_prefix, referral.max_uses, referral.code_valid_days
+ * and referral.reward_usd.
+ */
+describe('UsersService referral configurability', () => {
+  let service: UsersService;
+
+  const mockPrisma = {
+    user: { findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn() },
+    referralCode: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
+    $transaction: jest.fn(),
+  };
+
+  const settingsValues: Record<string, unknown> = {};
+  const mockSettings = {
+    getNumber: jest.fn(async (key: string, fallback: number) =>
+      typeof settingsValues[key] === 'number' ? settingsValues[key] : fallback,
+    ),
+    getString: jest.fn(async (key: string, fallback: string) =>
+      typeof settingsValues[key] === 'string' ? (settingsValues[key] as string) : fallback,
+    ),
+    getBoolean: jest.fn(async (_key: string, fallback: boolean) => fallback),
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    for (const k of Object.keys(settingsValues)) delete settingsValues[k];
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        UsersService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: PlatformSettingsService, useValue: mockSettings },
+      ],
+    }).compile();
+    service = module.get(UsersService);
+  });
+
+  it('creates a referral code with the configured prefix', async () => {
+    settingsValues['referral.code_prefix'] = 'STAR';
+    mockPrisma.referralCode.findUnique.mockResolvedValue(null);
+    mockPrisma.referralCode.create.mockResolvedValue({ id: 'rc-1', code: 'STAR-ABC123' });
+
+    const code = await service.getOrCreateReferralCode('user-1');
+
+    expect(mockPrisma.referralCode.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ code: expect.stringMatching(/^STAR-/) }),
+      }),
+    );
+    expect(code).toBeDefined();
+  });
+
+  it('uses the configured max uses when creating a code', async () => {
+    settingsValues['referral.max_uses'] = 25;
+    mockPrisma.referralCode.findUnique.mockResolvedValue(null);
+    mockPrisma.referralCode.create.mockResolvedValue({ id: 'rc-2' });
+
+    await service.getOrCreateReferralCode('user-2');
+
+    expect(mockPrisma.referralCode.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ maxUses: 25 }),
+      }),
+    );
+  });
+
+  it('honours the configured code validity in days', async () => {
+    settingsValues['referral.code_valid_days'] = 30;
+    mockPrisma.referralCode.findUnique.mockResolvedValue(null);
+    mockPrisma.referralCode.create.mockResolvedValue({ id: 'rc-3' });
+
+    await service.getOrCreateReferralCode('user-3');
+
+    const call = mockPrisma.referralCode.create.mock.calls[0][0];
+    const created = call.data.expiresAt as Date;
+    const days = (created.getTime() - Date.now()) / (24 * 60 * 60 * 1000);
+    expect(days).toBeGreaterThan(29);
+    expect(days).toBeLessThanOrEqual(30);
+  });
+
+  it('falls back to built-in defaults when no settings exist', async () => {
+    mockPrisma.referralCode.findUnique.mockResolvedValue(null);
+    mockPrisma.referralCode.create.mockResolvedValue({ id: 'rc-4' });
+
+    await service.getOrCreateReferralCode('user-4');
+
+    expect(mockPrisma.referralCode.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          maxUses: 100,
+          code: expect.stringMatching(/^ASTRO-/),
+        }),
+      }),
+    );
+  });
+
+  it('computes referral earnings with the configured reward', async () => {
+    settingsValues['referral.reward_usd'] = 15;
+    mockPrisma.referralCode.findUnique.mockResolvedValue({
+      id: 'rc-5',
+      userId: 'user-5',
+      code: 'ASTRO-XYZ',
+      usageCount: 2,
+      maxUses: 100,
+    });
+    mockPrisma.user.findMany.mockResolvedValue([
+      { id: 'u1' },
+      { id: 'u2' },
+    ]);
+
+    const stats = await service.getReferralStats('user-5');
+
+    expect(stats.totalEarned).toBe(30);
+    expect(stats.maxUses).toBe(100);
+    expect(stats.remainingUses).toBe(98);
+  });
+});

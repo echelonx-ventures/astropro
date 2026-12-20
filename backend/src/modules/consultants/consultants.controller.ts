@@ -19,6 +19,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
+import { CreateReviewDto } from './dto/create-review.dto';
 import { Response } from 'express';
 
 @ApiTags('Consultants')
@@ -98,6 +99,20 @@ export class ConsultantsController {
       limit: parseInt(limit),
     });
     return { data: result };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/reviews')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Review a consultant after a completed appointment' })
+  async createReview(
+    @Param('id') id: string,
+    @CurrentUser() user: any,
+    @Body() dto: CreateReviewDto,
+  ) {
+    const review = await this.consultantsService.createReview(id, user.id, dto);
+    return { data: review };
   }
 
   @UseGuards(JwtAuthGuard)

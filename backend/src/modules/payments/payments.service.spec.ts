@@ -6,6 +6,8 @@ import { PrismaService } from '../../database/prisma.service';
 import { PaymentGateway, PaymentMethod, PaymentStatus, PaymentType } from '@prisma/client';
 import { createHmac } from 'crypto';
 import { QueueService } from '../../queue/queue.service';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
+import { PaymentProviderRegistryService } from './providers/payment-provider-registry.service';
 
 const mockPrisma = {
   payment: {
@@ -28,6 +30,32 @@ const mockQueueService = {
   addPaymentRetry: jest.fn().mockResolvedValue(undefined),
 };
 
+/**
+ * PlatformSettingsService stub: returns NaN from getNumber (i.e. "no value
+ * configured") so every test falls back to the env config value, which is
+ * what the tests assert. Tests that exercise the DB-backed setting provide
+ * their own stub.
+ */
+const makePlatformSettings = (overrides: Record<string, number> = {}) => ({
+  getNumber: jest.fn(async (key: string, fallback: number) => overrides[key] ?? NaN),
+  getBoolean: jest.fn(async (_key: string, fallback: boolean) => fallback),
+  getString: jest.fn(async (_key: string, fallback: string) => fallback),
+});
+
+/**
+ * PaymentProviderRegistryService stub.  The registry tests itself in
+ * payment-provider-registry.service.spec.ts; here we provide a dummy
+ * that rejects everything, which exercises the service-level throws.
+ */
+const makePaymentRegistry = () => ({
+  getEnabledGateways: jest.fn().mockReturnValue([]),
+  resolveGateway: jest.fn().mockImplementation((requested?: PaymentGateway) => {
+    if (requested || true) throw new BadRequestException('No payment gateways are configured on this server');
+    throw new BadRequestException('No payment gateways are configured on this server');
+  }),
+  createGatewayIntent: jest.fn().mockRejectedValue(new BadRequestException('Payment gateway error, try again')),
+});
+
 const makeConfig = (keys: Record<string, string | number>) => ({
   get: jest.fn((path: string, def?: unknown) => keys[path] ?? def),
 });
@@ -42,6 +70,8 @@ describe('PaymentsService', () => {
         PaymentsService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: QueueService, useValue: mockQueueService },
+        { provide: PlatformSettingsService, useValue: makePlatformSettings() },
+        { provide: PaymentProviderRegistryService, useValue: makePaymentRegistry() },
         {
           provide: ConfigService,
           useValue: makeConfig({
@@ -62,6 +92,8 @@ describe('PaymentsService', () => {
         PaymentsService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: QueueService, useValue: mockQueueService },
+        { provide: PlatformSettingsService, useValue: makePlatformSettings() },
+        { provide: PaymentProviderRegistryService, useValue: makePaymentRegistry() },
         { provide: ConfigService, useValue: noKeys },
       ],
     }).compile();
@@ -87,6 +119,8 @@ describe('PaymentsService', () => {
         PaymentsService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: QueueService, useValue: mockQueueService },
+        { provide: PlatformSettingsService, useValue: makePlatformSettings() },
+        { provide: PaymentProviderRegistryService, useValue: makePaymentRegistry() },
         { provide: ConfigService, useValue: stripeKeyMissing },
       ],
     }).compile();
@@ -109,6 +143,8 @@ describe('PaymentsService', () => {
         PaymentsService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: QueueService, useValue: mockQueueService },
+        { provide: PlatformSettingsService, useValue: makePlatformSettings() },
+        { provide: PaymentProviderRegistryService, useValue: makePaymentRegistry() },
         { provide: ConfigService, useValue: noRazorpay },
       ],
     }).compile();
@@ -140,6 +176,8 @@ describe('PaymentsService', () => {
         PaymentsService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: QueueService, useValue: mockQueueService },
+        { provide: PlatformSettingsService, useValue: makePlatformSettings() },
+        { provide: PaymentProviderRegistryService, useValue: makePaymentRegistry() },
         { provide: ConfigService, useValue: keysPresent },
       ],
     }).compile();
@@ -216,7 +254,9 @@ describe('PaymentsService', () => {
 
     beforeEach(() => {
       const m = { get: jest.fn((path: string, def?: unknown) => undefined) };
-      svc = new PaymentsService(mockPrisma as never, m as never, mockQueueService as never);
+      const ps = { getNumber: jest.fn().mockResolvedValue(NaN) };
+      const pr = { getEnabledGateways: jest.fn().mockReturnValue([]), resolveGateway: jest.fn(), createGatewayIntent: jest.fn() } as never;
+      svc = new PaymentsService(mockPrisma as never, m as never, mockQueueService as never, ps as never, pr);
     });
 
     const configure = (keys: Record<string, string | number>) => {

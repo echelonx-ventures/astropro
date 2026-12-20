@@ -300,4 +300,12 @@ export const consultantsApi = {
   async reject(id: string, reason: string): Promise<Consultant> {
     return api.post(`/consultants/${id}/reject`, { reason });
   },
+
+  /** Create a review for a completed appointment with this consultant. */
+  async createReview(
+    consultantId: string,
+    data: { appointmentId: string; rating: number; title?: string; comment?: string },
+  ): Promise<{ id: string; rating: number }> {
+    return api.post(`/consultants/${consultantId}/reviews`, data);
+  },
 };

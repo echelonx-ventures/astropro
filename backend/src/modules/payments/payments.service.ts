@@ -5,6 +5,8 @@ import { Prisma, PaymentStatus, PaymentType, PaymentGateway, TaxType } from '@pr
 import { CreatePaymentIntentDto, ConfirmPaymentDto, RefundPaymentDto, ListPaymentsQueryDto } from './dto/payment.dto';
 import { randomBytes, createHmac, timingSafeEqual } from 'crypto';
 import { QueueService } from '../../queue/queue.service';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
+import { PaymentProviderRegistryService } from './providers/payment-provider-registry.service';
 
 /**
  * Payment gateway abstraction.
@@ -22,69 +24,29 @@ export class PaymentsService {
     private prisma: PrismaService,
     private config: ConfigService,
     private queueService: QueueService,
+    private platformSettings: PlatformSettingsService,
+    private paymentRegistry: PaymentProviderRegistryService,
   ) {}
 
-  private get stripeEnabled(): boolean {
-    return Boolean(this.config.get<string>('payment.stripeSecretKey'));
-  }
-
-  private get razorpayEnabled(): boolean {
-    return Boolean(this.config.get<string>('payment.razorpayKeyId'));
-  }
-
-  private get paypalEnabled(): boolean {
-    return Boolean(this.config.get<string>('payment.paypalClientId'));
-  }
-
-  private get feePercentage(): number {
+  /**
+   * Platform fee percentage. The admin-editable platform setting
+   * payment.platform_fee_percentage wins; the env config value is the
+   * fallback so existing deployments keep working.
+   */
+  private async resolveFeePercentage(): Promise<number> {
+    const fromSettings = await this.platformSettings.getNumber('payment.platform_fee_percentage', NaN);
+    if (Number.isFinite(fromSettings)) return fromSettings;
     return this.config.get<number>('payment.platformFeePercentage') ?? 0;
-  }
-
-  /** Map a payment method to the gateway that serves it. */
-  private gatewayForMethod(method: string): PaymentGateway | null {
-    switch (method) {
-      case 'STRIPE_CARD':
-      case 'STRIPE_BANK':
-        return PaymentGateway.STRIPE;
-      case 'RAZORPAY_UPI':
-      case 'RAZORPAY_CARD':
-        return PaymentGateway.RAZORPAY;
-      case 'PAYPAL':
-        return PaymentGateway.PAYPAL;
-      default:
-        return null;
-    }
-  }
-
-  /** Pick an enabled gateway; explicit request wins, else the first enabled one. */
-  private resolveGateway(requested?: PaymentGateway, method?: string): PaymentGateway {
-    const enabled: PaymentGateway[] = [];
-    if (this.stripeEnabled) enabled.push(PaymentGateway.STRIPE);
-    if (this.razorpayEnabled) enabled.push(PaymentGateway.RAZORPAY);
-    if (this.paypalEnabled) enabled.push(PaymentGateway.PAYPAL);
-
-    if (enabled.length === 0) {
-      throw new BadRequestException('No payment gateways are configured on this server');
-    }
-
-    const preferred =
-      requested ??
-      (method ? this.gatewayForMethod(method) ?? undefined : undefined) ??
-      enabled[0];
-
-    if (!enabled.includes(preferred)) {
-      throw new BadRequestException(`Gateway ${preferred} is not configured on this server`);
-    }
-    return preferred;
   }
 
   /** Create a payment (PENDING) with the platform fee split pre-computed. */
   async createPaymentIntent(userId: string, dto: CreatePaymentIntentDto) {
-    const gateway = this.resolveGateway(dto.paymentGateway, dto.paymentMethod);
+    const gateway = this.paymentRegistry.resolveGateway(dto.paymentGateway, dto.paymentMethod);
 
     const taxAmount = dto.taxRate ? dto.amount * dto.taxRate : 0;
     const gross = dto.amount + taxAmount;
-    const fee = (gross * this.feePercentage) / 100;
+    const feePercentage = await this.resolveFeePercentage();
+    const fee = (gross * feePercentage) / 100;
 
     const payment = await this.prisma.payment.create({
       data: {
@@ -108,128 +70,12 @@ export class PaymentsService {
     });
 
     // Ask the gateway to create the external object when its SDK is present.
-    const externalId = await this.createGatewayIntent(gateway, dto, payment.paymentReference);
+    const externalId = await this.paymentRegistry.createGatewayIntent(gateway, dto, payment.paymentReference);
 
     return this.prisma.payment.update({
       where: { id: payment.id },
       data: { gatewayPaymentId: externalId },
     });
-  }
-
-  private async createGatewayIntent(
-    gateway: PaymentGateway,
-    dto: CreatePaymentIntentDto,
-    reference: string,
-  ): Promise<string> {
-    if (gateway === PaymentGateway.STRIPE && this.stripeEnabled) {
-      try {
-        const Stripe = require('stripe');
-        const stripe = new Stripe(this.config.get<string>('payment.stripeSecretKey'));
-        const taxAmount = dto.taxRate ? dto.amount * dto.taxRate : 0;
-        const intent = await stripe.paymentIntents.create({
-          amount: Math.round((dto.amount + taxAmount) * 100),
-          currency: dto.currency.toLowerCase(),
-          metadata: { reference, ...flatMetadata(dto.metadata) },
-        });
-        return intent.id;
-      } catch (err) {
-        this.logger.error(`Stripe intent failed: ${(err as Error).message}`);
-        throw new BadRequestException('Payment gateway error, try again');
-      }
-    }
-
-    if (gateway === PaymentGateway.RAZORPAY && this.razorpayEnabled) {
-      try {
-        const Razorpay = require('razorpay');
-        const razorpay = new Razorpay({
-          key_id: this.config.get<string>('payment.razorpayKeyId'),
-          key_secret: this.config.get<string>('payment.razorpayKeySecret'),
-        });
-        const taxAmount = dto.taxRate ? dto.amount * dto.taxRate : 0;
-        const order = await razorpay.orders.create({
-          amount: Math.round((dto.amount + taxAmount) * 100),
-          currency: dto.currency.toUpperCase(),
-          receipt: reference,
-        });
-        return order.id;
-      } catch (err) {
-        this.logger.error(`Razorpay order failed: ${(err as Error).message}`);
-        throw new BadRequestException('Payment gateway error, try again');
-      }
-    }
-
-    if (gateway === PaymentGateway.PAYPAL && this.paypalEnabled) {
-      return this.createPayPalOrder(dto, reference);
-    }
-
-    // Gateway selected but no enabled SDK matched: this is a configuration
-    // error — a payment created without a real gateway intent can never be
-    // captured, verified by webhook or refunded in production.
-    this.logger.error(
-      `Payment gateway ${gateway} was selected but its SDK is not configured. ` +
-      'Set the corresponding secret keys for this gateway in production.',
-    );
-    throw new BadRequestException(
-      `Payment gateway (${gateway}) is not available. Please try a different payment method.`,
-    );
-  }
-
-  private async createPayPalOrder(
-    dto: CreatePaymentIntentDto,
-    reference: string,
-  ): Promise<string> {
-    try {
-      const paypal = require('@paypal/checkout-server-sdk');
-      const environment = this.config.get<string>('payment.paypalMode') === 'live'
-        ? new paypal.core.LiveEnvironment(
-            this.config.get<string>('payment.paypalClientId'),
-            this.config.get<string>('payment.paypalClientSecret'),
-          )
-        : new paypal.core.SandboxEnvironment(
-            this.config.get<string>('payment.paypalClientId'),
-            this.config.get<string>('payment.paypalClientSecret'),
-          );
-      const client = new paypal.core.PayPalHttpClient(environment);
-
-      const taxAmount = dto.taxRate ? dto.amount * dto.taxRate : 0;
-      const total = (dto.amount + taxAmount).toFixed(2);
-
-      const request = new paypal.orders.OrdersCreateRequest();
-      request.prefer('return=representation');
-      request.requestBody({
-        intent: 'CAPTURE',
-        purchase_units: [
-          {
-            reference_id: reference,
-            amount: {
-              currency_code: dto.currency.toUpperCase(),
-              value: total,
-              breakdown: {
-                item_total: {
-                  currency_code: dto.currency.toUpperCase(),
-                  value: dto.amount.toFixed(2),
-                },
-                tax_total: {
-                  currency_code: dto.currency.toUpperCase(),
-                  value: taxAmount.toFixed(2),
-                },
-              },
-            },
-            custom_id: reference,
-          },
-        ],
-        application_context: {
-          return_url: `${this.config.get<string>('app.frontendUrl')}/payments/success`,
-          cancel_url: `${this.config.get<string>('app.frontendUrl')}/payments/cancel`,
-        },
-      });
-
-      const response = await client.execute(request);
-      return response.result.id;
-    } catch (err) {
-      this.logger.error(`PayPal order failed: ${(err as Error).message}`);
-      throw new BadRequestException('Payment gateway error, try again');
-    }
   }
 
   /** Mark a test payment as completed (sandbox/development only).
@@ -472,7 +318,7 @@ export class PaymentsService {
     try {
       if (
         payment.gateway === PaymentGateway.STRIPE &&
-        this.stripeEnabled &&
+        this.paymentRegistry.getEnabledGateways().includes(PaymentGateway.STRIPE) &&
         payment.gatewayPaymentId?.startsWith('pi_')
       ) {
         const Stripe = require('stripe');
@@ -480,7 +326,7 @@ export class PaymentsService {
         await stripe.refunds.create({ payment_intent: payment.gatewayPaymentId });
       } else if (
         payment.gateway === PaymentGateway.RAZORPAY &&
-        this.razorpayEnabled &&
+        this.paymentRegistry.getEnabledGateways().includes(PaymentGateway.RAZORPAY) &&
         payment.gatewayPaymentId
       ) {
         const Razorpay = require('razorpay');
@@ -491,7 +337,7 @@ export class PaymentsService {
         await razorpay.payments.refund(payment.gatewayPaymentId);
       } else if (
         payment.gateway === PaymentGateway.PAYPAL &&
-        this.paypalEnabled &&
+        this.paymentRegistry.getEnabledGateways().includes(PaymentGateway.PAYPAL) &&
         payment.gatewayPaymentId
       ) {
         // PayPal refunds require the capture ID, which we'd need to store
@@ -550,12 +396,6 @@ export class PaymentsService {
       },
     });
   }
-}
-
-function flatMetadata(meta?: Record<string, unknown>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(meta ?? {})) out[k] = String(v);
-  return out;
 }
 
 function extractExternalId(gateway: PaymentGateway, body: Record<string, any>): string | null {

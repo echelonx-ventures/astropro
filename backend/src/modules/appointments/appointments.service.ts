@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { TimezoneService } from './timezone.service';
 import { CalendarService } from './calendar.service';
 import { CreateMeetingParams } from './meeting.provider';
@@ -12,6 +13,7 @@ export class AppointmentsService {
     private timezoneService: TimezoneService,
     private calendarService: CalendarService,
     private queueService: QueueService,
+    private platformSettings: PlatformSettingsService,
   ) {}
 
   async create(userId: string, data: {
@@ -219,7 +221,10 @@ export class AppointmentsService {
       where: { id: appointment.consultantId },
     });
 
-    const isWithinCancellationPolicy = hoursUntilAppointment >= (consultant?.cancellationPolicyHours || 24);
+    // Cancellation window: the consultant's own policy when set, otherwise
+    // the platform-wide appointment.cancellation_window_hours setting.
+    const platformWindow = await this.platformSettings.getNumber('appointment.cancellation_window_hours', 24);
+    const isWithinCancellationPolicy = hoursUntilAppointment >= (consultant?.cancellationPolicyHours ?? platformWindow);
 
     // TODO(payments): when requestRefund is true and
     // isWithinCancellationPolicy holds, execute the refund through the
@@ -257,7 +262,10 @@ export class AppointmentsService {
       where: { id: appointment.consultantId },
     });
 
-    const duration = consultant?.appointmentDurationMinutes || 30;
+    // Duration: the consultant's own default when set, otherwise the
+    // platform-wide appointment.min_duration_minutes setting.
+    const platformDuration = await this.platformSettings.getNumber('appointment.min_duration_minutes', 15);
+    const duration = consultant?.appointmentDurationMinutes ?? platformDuration;
     const endsAt = new Date(newScheduledAt.getTime() + duration * 60000);
 
     // Check for conflicts

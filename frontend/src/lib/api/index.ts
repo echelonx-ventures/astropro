@@ -9,3 +9,4 @@ export { aiApi } from './ai';
 export { notificationsApi } from './notifications';
 export { adminApi } from './admin';
 export { astrologyApi } from './astrology';
+export { messagingApi } from './messaging';

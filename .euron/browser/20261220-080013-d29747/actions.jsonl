@@ -1,0 +1,9 @@
+{"at": "2026-12-20T02:30:17Z", "step": 1, "action": "navigate", "url": "http://localhost:3005/astrology", "status": 200}
+{"at": "2026-12-20T02:30:20Z", "step": 2, "action": "click", "ref": "e11", "selector": null, "url": "http://localhost:3005/astrology"}
+{"at": "2026-12-20T02:30:43Z", "step": 3, "action": "upload", "error": "upload_refused"}
+{"at": "2026-12-20T02:30:50Z", "step": 4, "action": "upload", "files": [".euron/face-test.png"], "host": "localhost"}
+{"at": "2026-12-20T02:31:15Z", "step": 5, "action": "navigate", "url": "http://localhost:3005/astrology", "status": 200}
+{"at": "2026-12-20T02:31:18Z", "step": 6, "action": "click", "ref": "e11", "selector": null, "url": "http://localhost:3005/astrology"}
+{"at": "2026-12-20T02:31:21Z", "step": 7, "action": "upload", "files": [".euron/face-test.png"], "host": "localhost"}
+{"at": "2026-12-20T02:31:30Z", "step": 8, "action": "click", "ref": "e16", "selector": null, "url": "http://localhost:3005/astrology"}
+{"at": "2026-12-20T02:31:32Z", "step": 9, "action": "click", "ref": "e17", "selector": null, "url": "http://localhost:3005/astrology"}
