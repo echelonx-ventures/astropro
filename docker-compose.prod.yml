@@ -20,7 +20,9 @@ services:
   postgres:
     image: postgres:16-alpine
     ports: !override []
-    volumes: !override []
+    # Data stays on the postgres_data named volume from docker-compose.yml.
+    # (Never reset volumes here: that would lose the database whenever the
+    # container is recreated.)
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     restart: unless-stopped
@@ -28,8 +30,9 @@ services:
   redis:
     image: redis:7-alpine
     ports: !override []
-    volumes: !override []
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}"]
+    # Data stays on the redis_data named volume (queued jobs, delayed
+    # appointment reminders, token blacklist). appendonly makes it durable.
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}", "--appendonly", "yes"]
     restart: unless-stopped
 
   migrate:
@@ -40,7 +43,7 @@ services:
     volumes: !override []
     environment:
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/consultancy_platform?schema=public
-    command: sh -c "npm ci --omit=dev && npx prisma migrate deploy"
+    command: ["npx", "prisma", "migrate", "deploy"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -51,10 +54,19 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     ports: !override []
-    volumes:
+    # !override: otherwise the dev bind mount ./backend:/app from
+    # docker-compose.yml is merged in and hides the built app.
+    volumes: !override
       - documents_data:/data/documents
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+        reservations:
+          memory: 256M
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3001/api/v1/health/ready"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/api/v1/health/ready"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -66,6 +78,12 @@ services:
       # Application
       APP_URL: ${APP_URL:?APP_URL is required}
       APP_SECRET: ${APP_SECRET:?APP_SECRET is required}
+      # Encrypts stored secrets (2FA, provider credentials). The API refuses to
+      # start without it; changing it makes existing encrypted values unreadable.
+      CRYPTO_MASTER_KEY: ${CRYPTO_MASTER_KEY:?CRYPTO_MASTER_KEY is required}
+      # Public web-app URL for emailed links (password reset) and OAuth redirects
+      FRONTEND_URL: ${NEXT_PUBLIC_APP_URL:?NEXT_PUBLIC_APP_URL is required}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
 
       # Database (internal compose network — Postgres runs without TLS here;
       # sslmode=require would fail against a non-TLS postgres:16-alpine)
@@ -86,9 +104,10 @@ services:
       JWT_ACCESS_EXPIRATION: ${JWT_ACCESS_EXPIRATION:-15m}
       JWT_REFRESH_EXPIRATION: ${JWT_REFRESH_EXPIRATION:-30d}
 
-      # OAuth
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?GOOGLE_CLIENT_ID is required}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?GOOGLE_CLIENT_SECRET is required}
+      # OAuth (optional: Google sign-in is offered only when both are set and
+      # the frontend is built with NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED=true)
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
 
       # Storage (AWS S3)
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
@@ -100,7 +119,8 @@ services:
       # Documents (local disk fallback — persisted on a named volume;
       # with S3 configured the disk copy is just a local cache)
       DOCUMENTS_STORAGE_PATH: ${DOCUMENTS_STORAGE_PATH:-/data/documents}
-      DOCUMENTS_ENCRYPTION_KEY: ${DOCUMENTS_ENCRYPTION_KEY}
+      # Required: production refuses to store documents on disk unencrypted.
+      DOCUMENTS_ENCRYPTION_KEY: ${DOCUMENTS_ENCRYPTION_KEY:?DOCUMENTS_ENCRYPTION_KEY is required}
       DOCUMENTS_MAX_FILE_SIZE: ${DOCUMENTS_MAX_FILE_SIZE:-52428800}
       DOCUMENTS_ALLOWED_MIME_TYPES: ${DOCUMENTS_ALLOWED_MIME_TYPES:-application/pdf,image/jpeg,image/png,text/plain}
 
@@ -122,6 +142,7 @@ services:
       # Payments (Razorpay)
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID}
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET}
 
       # Payments (PayPal)
       PAYPAL_CLIENT_ID: ${PAYPAL_CLIENT_ID}
@@ -173,14 +194,26 @@ services:
       context: ./backend
       dockerfile: Dockerfile
       target: worker
-    volumes: !override []
+    volumes: !override
+      - documents_data:/data/documents
     environment:
       NODE_ENV: production
       PORT: 3001
+      # No HTTP server: only BullMQ job processing (reminders, notifications,
+      # payment retries, document jobs).
+      WORKER_MODE: "true"
+      # Scheduled jobs run once, in the API process.
+      BACKUP_VERIFICATION_ENABLED: "false"
 
       # Application
       APP_URL: ${APP_URL:?APP_URL is required}
       APP_SECRET: ${APP_SECRET:?APP_SECRET is required}
+      # Encrypts stored secrets (2FA, provider credentials). The API refuses to
+      # start without it; changing it makes existing encrypted values unreadable.
+      CRYPTO_MASTER_KEY: ${CRYPTO_MASTER_KEY:?CRYPTO_MASTER_KEY is required}
+      # Public web-app URL for emailed links (password reset) and OAuth redirects
+      FRONTEND_URL: ${NEXT_PUBLIC_APP_URL:?NEXT_PUBLIC_APP_URL is required}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
 
       # Database
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/consultancy_platform?schema=public
@@ -200,9 +233,10 @@ services:
       JWT_ACCESS_EXPIRATION: ${JWT_ACCESS_EXPIRATION:-15m}
       JWT_REFRESH_EXPIRATION: ${JWT_REFRESH_EXPIRATION:-30d}
 
-      # OAuth
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?GOOGLE_CLIENT_ID is required}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?GOOGLE_CLIENT_SECRET is required}
+      # OAuth (optional: Google sign-in is offered only when both are set and
+      # the frontend is built with NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED=true)
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
 
       # Storage (AWS S3)
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
@@ -213,7 +247,8 @@ services:
 
       # Documents
       DOCUMENTS_STORAGE_PATH: ${DOCUMENTS_STORAGE_PATH:-/data/documents}
-      DOCUMENTS_ENCRYPTION_KEY: ${DOCUMENTS_ENCRYPTION_KEY}
+      # Required: production refuses to store documents on disk unencrypted.
+      DOCUMENTS_ENCRYPTION_KEY: ${DOCUMENTS_ENCRYPTION_KEY:?DOCUMENTS_ENCRYPTION_KEY is required}
       DOCUMENTS_MAX_FILE_SIZE: ${DOCUMENTS_MAX_FILE_SIZE:-52428800}
       DOCUMENTS_ALLOWED_MIME_TYPES: ${DOCUMENTS_ALLOWED_MIME_TYPES:-application/pdf,image/jpeg,image/png,text/plain}
 
@@ -235,6 +270,7 @@ services:
       # Payments (Razorpay)
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID}
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET}
 
       # Payments (PayPal)
       PAYPAL_CLIENT_ID: ${PAYPAL_CLIENT_ID}
@@ -278,10 +314,10 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "node", "-e", "const { QueueModule } = require('./dist/queue/queue.module'); console.log('Worker module loaded');"]
+      test: ["CMD", "node", "-e", "require('./dist/queue/queue.module.js')"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -301,10 +337,24 @@ services:
         NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY}
         NEXT_PUBLIC_RAZORPAY_KEY_ID: ${NEXT_PUBLIC_RAZORPAY_KEY_ID}
         NEXT_PUBLIC_PAYPAL_CLIENT_ID: ${NEXT_PUBLIC_PAYPAL_CLIENT_ID}
+        NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED: ${NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED:-false}
+        NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
+        NEXT_PUBLIC_S3_HOST: ${NEXT_PUBLIC_S3_HOST:-}
+        # Content-Security-Policy additions. Defaults cover Stripe.js (loaded
+        # on every page) and Daily.co video meetings (MEETING_PROVIDER=daily);
+        # frame origins also get camera/microphone permission.
+        NEXT_PUBLIC_CSP_SCRIPT_SRC: ${NEXT_PUBLIC_CSP_SCRIPT_SRC:-https://js.stripe.com}
+        NEXT_PUBLIC_CSP_FRAME_SRC: ${NEXT_PUBLIC_CSP_FRAME_SRC:-https://js.stripe.com https://hooks.stripe.com https://*.daily.co}
+        NEXT_PUBLIC_CSP_CONNECT_SRC: ${NEXT_PUBLIC_CSP_CONNECT_SRC:-https://api.stripe.com}
     ports: !override []
     volumes: !override []
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -316,13 +366,6 @@ services:
       NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:?NEXT_PUBLIC_APP_URL is required}
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?NEXT_PUBLIC_API_URL is required}
       NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:?NEXT_PUBLIC_WS_URL is required}
-
-      # NextAuth
-      NEXTAUTH_URL: ${NEXTAUTH_URL:?NEXTAUTH_URL is required}
-      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?NEXTAUTH_SECRET is required}
-
-      # Google OAuth
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?GOOGLE_CLIENT_ID is required}
 
       # Payments (Publishable keys only)
       NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY}

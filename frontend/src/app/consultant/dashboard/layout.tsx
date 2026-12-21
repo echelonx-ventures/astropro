@@ -16,7 +16,6 @@ import {
   X,
   ChevronLeft,
   User,
-  BarChart2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -30,8 +29,7 @@ const navigation = [
   { name: 'Appointments', href: '/consultant/appointments', icon: Calendar },
   { name: 'Earnings', href: '/consultant/earnings', icon: DollarSign },
   { name: 'Reviews', href: '/consultant/reviews', icon: Star },
-  { name: 'Analytics', href: '/consultant/analytics', icon: BarChart2 },
-  { name: 'Settings', href: '/consultant/settings', icon: Settings },
+  { name: 'Settings', href: '/settings', icon: Settings },
 ];
 
 export default function ConsultantDashboardLayout({
@@ -117,7 +115,7 @@ export default function ConsultantDashboardLayout({
           {/* User Profile */}
           <div className={cn('p-4', isCollapsed && 'items-center')}>
             <Link
-              href="/consultant/settings/profile"
+              href="/settings"
               className={cn('flex items-center gap-3', isCollapsed && 'justify-center')}
             >
               <Avatar className="h-10 w-10">

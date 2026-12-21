@@ -111,7 +111,7 @@ describe('api client 401 handling', () => {
     try {
       await expect(api.get('/users/me')).rejects.toThrow(/Unauthorized|Invalid refresh token/);
       expect(mock.calls).toHaveLength(2);
-      expect(hrefSpy).toHaveBeenCalledWith('/login?callbackUrl=%2Fusers%2Fme');
+      expect(hrefSpy).toHaveBeenCalledWith('/login?callbackUrl=%2Fusers%2Fme&reauth=1');
     } finally {
       mock.restore();
     }
@@ -165,6 +165,18 @@ describe('api client 401 handling', () => {
       await api.delete('/documents/1');
       expect(mock.calls[0].init.credentials).toBe('include');
       expect(mock.calls[0].init.method).toBe('DELETE');
+    } finally {
+      mock.restore();
+    }
+  });
+
+  it('surfaces a failed login (401) to the form without refreshing or redirecting', async () => {
+    const mock = installFetchMock([{ ok: false, status: 401, body: { message: 'Invalid credentials' } }]);
+
+    try {
+      await expect(api.post('/auth/login', { email: 'a@b.c', password: 'x' })).rejects.toThrow('Invalid credentials');
+      expect(mock.calls).toHaveLength(1);
+      expect(hrefSpy).not.toHaveBeenCalled();
     } finally {
       mock.restore();
     }

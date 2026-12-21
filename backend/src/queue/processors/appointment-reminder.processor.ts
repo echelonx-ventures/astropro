@@ -1,8 +1,9 @@
 import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common';
-import { QueueService, AppointmentReminderJob } from '../queue.service';
+import { AppointmentReminderJob } from '../queue.service';
 import { NotificationsService } from '../../modules/notifications/notifications.service';
+import { PrismaService } from '../../database/prisma.service';
 
 @Processor('appointment-reminders')
 @Injectable()
@@ -12,57 +13,57 @@ export class AppointmentReminderProcessor extends WorkerHost {
   constructor(
     @Inject(forwardRef(() => NotificationsService))
     private notificationsService: NotificationsService,
+    private prisma: PrismaService,
   ) {
     super();
   }
 
   async process(job: Job<AppointmentReminderJob>): Promise<void> {
-    const { appointmentId, type, userId, consultantId, scheduledAt, meetingUrl } = job.data;
+    const { appointmentId, type, userId, scheduledAt, meetingUrl } = job.data;
 
     this.logger.log(`Processing ${type} reminder for appointment ${appointmentId}`);
 
-    try {
-      // Send reminder to user
-      await this.notificationsService.create({
-        userId,
-        type: `appointment_reminder_${type}`,
-        title: type === '24h' ? 'Appointment Tomorrow' : 'Appointment in 1 Hour',
-        body: type === '24h'
-          ? `Your appointment is scheduled for tomorrow. ${meetingUrl ? 'Join via the meeting link.' : ''}`
-          : `Your appointment starts in 1 hour. ${meetingUrl ? 'Click to join now.' : ''}`,
-        data: {
-          appointmentId,
-          scheduledAt,
-          meetingUrl,
-          reminderType: type,
-        },
-        channels: ['email', 'push'],
-        isRead: false,
-      });
-
-      // Send reminder to consultant
-      await this.notificationsService.create({
-        userId: consultantId,
-        type: `appointment_reminder_${type}_consultant`,
-        title: type === '24h' ? 'Appointment Tomorrow' : 'Appointment in 1 Hour',
-        body: type === '24h'
-          ? `You have an appointment scheduled for tomorrow.`
-          : `Your appointment starts in 1 hour.`,
-        data: {
-          appointmentId,
-          scheduledAt,
-          meetingUrl,
-          reminderType: type,
-        },
-        channels: ['email', 'push'],
-        isRead: false,
-      });
-
-      this.logger.log(`Successfully sent ${type} reminders for appointment ${appointmentId}`);
-    } catch (error) {
-      this.logger.error(`Failed to send ${type} reminder for appointment ${appointmentId}`, error);
-      throw error;
+    // The job carries the consultant *profile* id; notifications are keyed by
+    // user id. Also skip reminders for appointments cancelled since queueing.
+    const appointment = await this.prisma.appointment.findUnique({
+      where: { id: appointmentId },
+      select: { status: true, consultant: { select: { userId: true } } },
+    });
+    if (!appointment) {
+      this.logger.warn(`Appointment ${appointmentId} no longer exists; reminder skipped`);
+      return;
     }
+    if (['CANCELLED', 'NO_SHOW', 'COMPLETED'].includes(appointment.status)) {
+      this.logger.log(`Appointment ${appointmentId} is ${appointment.status}; reminder skipped`);
+      return;
+    }
+
+    const title = type === '24h' ? 'Appointment Tomorrow' : 'Appointment in 1 Hour';
+    const data = { appointmentId, scheduledAt, meetingUrl, reminderType: type };
+
+    await this.notificationsService.dispatch({
+      userId,
+      type: `appointment_reminder_${type}`,
+      title,
+      body: type === '24h'
+        ? `Your appointment is scheduled for tomorrow. ${meetingUrl ? 'Join via the meeting link.' : ''}`.trim()
+        : `Your appointment starts in 1 hour. ${meetingUrl ? 'Click to join now.' : ''}`.trim(),
+      data,
+      channels: ['in_app', 'email'],
+    });
+
+    await this.notificationsService.dispatch({
+      userId: appointment.consultant.userId,
+      type: `appointment_reminder_${type}_consultant`,
+      title,
+      body: type === '24h'
+        ? 'You have an appointment scheduled for tomorrow.'
+        : 'Your appointment starts in 1 hour.',
+      data,
+      channels: ['in_app', 'email'],
+    });
+
+    this.logger.log(`Sent ${type} reminders for appointment ${appointmentId}`);
   }
 
   @OnWorkerEvent('completed')
@@ -72,6 +73,6 @@ export class AppointmentReminderProcessor extends WorkerHost {
 
   @OnWorkerEvent('failed')
   onFailed(job: Job<AppointmentReminderJob>, error: Error) {
-    this.logger.error(`Reminder job failed for appointment ${job.data.appointmentId}`, error);
+    this.logger.error(`Reminder job failed for appointment ${job.data.appointmentId}: ${error.message}`);
   }
 }

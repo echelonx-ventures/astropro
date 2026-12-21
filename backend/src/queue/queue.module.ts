@@ -2,6 +2,7 @@ import { Module, Global } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { QueueService } from './queue.service';
+import { bullConnectionFromEnv } from './redis-connection';
 
 @Global()
 @Module({
@@ -9,16 +10,8 @@ import { QueueService } from './queue.service';
     BullModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
-        const redisTls = configService.get<string>('REDIS_TLS');
-        const tlsConfig = redisTls === 'true' ? {} : undefined;
-
         return {
-          connection: {
-            host: configService.get<string>('REDIS_HOST') || 'localhost',
-            port: parseInt(configService.get<string>('REDIS_PORT') || '6379', 10),
-            password: configService.get<string>('REDIS_PASSWORD') || undefined,
-            tls: tlsConfig,
-          },
+          connection: bullConnectionFromEnv((key) => configService.get<string>(key)),
           defaultJobOptions: {
             attempts: 3,
             backoff: {
@@ -42,7 +35,8 @@ import { QueueService } from './queue.service';
   ],
   providers: [
     QueueService,
-    // Processors moved to individual modules to avoid circular dependencies
+    // Job processors live in QueueProcessorsModule (they depend on domain
+    // modules, which themselves import this module).
   ],
   exports: [QueueService],
 })

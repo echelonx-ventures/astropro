@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { Public } from './common/decorators/public.decorator';
 import { PrismaService } from './database/prisma.service';
 import { RedisService } from './redis/redis.service';
@@ -44,6 +44,11 @@ export class HealthController {
     };
   }
 
+  /**
+   * Readiness probe used by the Docker/compose healthchecks and load
+   * balancers. Must answer with a non-2xx status when a dependency is down,
+   * otherwise `wget`/probes treat a broken instance as healthy.
+   */
   @Public()
   @Get('ready')
   async readinessCheck() {
@@ -52,7 +57,7 @@ export class HealthController {
       await this.redis.ping();
       return { status: 'ready' };
     } catch {
-      return { status: 'not_ready' };
+      throw new ServiceUnavailableException({ status: 'not_ready' });
     }
   }
 }

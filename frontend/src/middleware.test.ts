@@ -65,12 +65,22 @@ describe('middleware route guards', () => {
     }
   });
 
-  it('redirects authenticated users away from /login and /register to /user', () => {
+  it('redirects authenticated users away from /login and /register to the role router', () => {
     for (const path of ['/login', '/register']) {
       const res = middleware(makeRequest(path, authCookie));
       expect(res.status).toBe(307);
-      expect(res.headers.get('location')).toContain('/user');
+      expect(res.headers.get('location')).toContain('/auth/callback');
     }
+  });
+
+  it('shows the login page when the app flagged the session as dead (no redirect loop)', () => {
+    const res = middleware(makeRequest('/login?reauth=1&callbackUrl=%2Fuser', authCookie));
+    expect(res.status).toBe(200);
+  });
+
+  it('treats a refresh-token cookie alone as a session (access token expired)', () => {
+    const res = middleware(makeRequest('/appointments', { refresh_token: 'r' }));
+    expect(res.status).toBe(200);
   });
 
   it('allows 2FA and OAuth callback routes for unauthenticated users', () => {

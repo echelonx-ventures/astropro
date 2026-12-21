@@ -143,4 +143,66 @@ describe('NotificationsService', () => {
       }),
     );
   });
+
+  describe('dispatch (queue processor delivery)', () => {
+    it('persists the notification and records a result per channel', async () => {
+      const { notificationId, results } = await service.dispatch({
+        userId: 'user-1',
+        type: 'appointment_reminder_1h',
+        title: 'Appointment in 1 Hour',
+        body: 'Your appointment starts in 1 hour.',
+        data: { appointmentId: 'apt-1' },
+        channels: ['in_app', 'email', 'sms'],
+      });
+
+      expect(notificationId).toBe('notif-1');
+      expect(results.map((r) => [r.channel, r.ok])).toEqual([
+        ['in_app', true],
+        ['email', true],
+        ['sms', true],
+      ]);
+      expect(mockPrisma.notification.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: NotificationStatus.SENT,
+            metadata: expect.objectContaining({ appointmentId: 'apt-1' }),
+          }),
+        }),
+      );
+    });
+
+    it('records a failure instead of throwing when the user has no phone for SMS', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({ id: 'user-1', email: 'user@example.com', phone: null });
+
+      const { results } = await service.dispatch({
+        userId: 'user-1',
+        type: 'BOOKING-CONFIRMATION',
+        title: 'Booked',
+        body: 'Booked',
+        channels: ['sms'],
+      });
+
+      expect(results).toEqual([{ channel: 'sms', ok: false, error: 'User has no phone number' }]);
+      expect(mockPrisma.notification.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ status: NotificationStatus.FAILED }) }),
+      );
+    });
+
+    it('does not store templated email HTML or template data (e.g. reset tokens) on the row', async () => {
+      await service.dispatch({
+        userId: 'user-1',
+        type: 'PASSWORD-RESET',
+        title: 'Reset your password',
+        body: '<p>secret link</p>',
+        data: { isHtml: true, template: 'password-reset', templateData: { resetUrl: 'https://x/reset?token=abc' } },
+        channels: ['email'],
+      });
+
+      const created = mockPrisma.notification.create.mock.calls[0][0].data;
+      expect(created.message).toBe('Reset your password');
+      expect(JSON.stringify(created.metadata)).not.toContain('token=abc');
+      const updated = mockPrisma.notification.update.mock.calls[0][0].data;
+      expect(JSON.stringify(updated.metadata)).not.toContain('token=abc');
+    });
+  });
 });

@@ -20,7 +20,7 @@ interface User {
   email: string;
   firstName: string;
   lastName: string;
-  role: 'SUPER_ADMIN' | 'CONSULTANT' | 'USER';
+  role: 'SUPER_ADMIN' | 'ADMIN' | 'CONSULTANT' | 'USER';
   status: 'ACTIVE' | 'SUSPENDED' | 'DELETED';
   avatarUrl: string | null;
   timezone: string;
@@ -62,12 +62,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const fetchUser = useCallback(async () => {
     try {
-      const response = await fetch(`${API_URL}/users/me`, {
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      });
+      const getMe = () =>
+        fetch(`${API_URL}/users/me`, {
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        });
+
+      let response = await getMe();
+
+      // The access token lives 15 minutes; the refresh cookie keeps the
+      // session for 30 days. Renew once before treating the user as signed out.
+      if (response.status === 401) {
+        const refreshed = await fetch(`${API_URL}/auth/refresh`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+        });
+        if (refreshed.ok) response = await getMe();
+      }
 
       if (response.ok) {
         const data = await response.json();

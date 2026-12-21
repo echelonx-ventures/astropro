@@ -110,16 +110,10 @@ export class DocumentProcessor extends WorkerHost {
   }
 
   private async virusScan(documentId: string, filePath: string): Promise<void> {
-    this.logger.log(`Running virus scan for document ${documentId}`);
-
-    // Integrate with ClamAV or cloud scanning service
-    // const isClean = await this.virusScanner.scan(filePath);
-
-    // if (!isClean) {
-    //   throw new Error('Virus detected in document');
-    // }
-
-    await this.documentsService.update(documentId, { virusScanned: true, virusScannedAt: new Date() });
+    // No scanner (ClamAV, cloud AV) is integrated yet. Do NOT set
+    // virusScanned=true here: that flag must only mean a scan actually ran
+    // and found the file clean. Integrate a scanner, then set it on success.
+    this.logger.warn(`No virus scanner configured; document ${documentId} left unscanned`);
   }
 
   @OnWorkerEvent('completed')

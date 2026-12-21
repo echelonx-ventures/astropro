@@ -289,7 +289,9 @@ export class AuthService {
         expiryHours: 1,
       },
     ).catch((err) => {
-      this.configService.get('NODE_ENV') !== 'production' && console.error('Password reset email failed:', err);
+      // Logged in every environment (a silent failure here locks users out);
+      // only the user id is logged, never the email address or the token.
+      console.error(`Password reset email could not be queued for user ${user.id}: ${(err as Error).message}`);
     });
   }
 

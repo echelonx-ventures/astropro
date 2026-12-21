@@ -1,36 +1,44 @@
 # Backend Dockerfile - Production
-# NOTE: the "migrate-deps" target below is used by the one-shot migrate
-# service in docker-compose.prod.yml (see its `target: migrate-deps`).
-FROM node:22-alpine AS builder
+#
+# Targets:
+#   production   (default) API server
+#   worker       background job processor (run with WORKER_MODE=true)
+#   migrate-deps one-shot "prisma migrate deploy" (docker-compose.prod.yml)
+
+# All dependencies, exactly as pinned by package-lock.json (dev deps are
+# needed to build, and the Prisma CLI is a dev dependency).
+FROM node:22-alpine AS deps
 
 WORKDIR /app
 
-# Install ALL dependencies (dev deps are needed to build)
+# Toolchain for native modules (swisseph, bcrypt) compiled by node-gyp. Only
+# this build stage has it; runtime stages copy the compiled node_modules.
+# py3-setuptools provides `distutils`, which Python 3.12 removed and the
+# node-gyp 8 pulled in by swisseph still imports.
+RUN apk add --no-cache python3 py3-setuptools make g++
+
 COPY package*.json ./
 COPY prisma/ ./prisma/
 RUN npm ci && npm cache clean --force
 
-# Copy source and build
+# Build the API and the seed script, then drop dev dependencies.
+FROM deps AS builder
+
 COPY tsconfig.json nest-cli.json ./
 COPY src/ ./src/
-RUN npx prisma generate && npm run build
+RUN npx prisma generate \
+ && npm run build \
+ && npx tsc prisma/seed.ts --outDir dist/seed --module commonjs --target ES2021 \
+      --esModuleInterop --skipLibCheck
 
-# Drop dev dependencies from the built app
 RUN npm prune --omit=dev
 
-# Separate stage holding the Prisma CLI for migrations. The runtime image
-# stays slim (prisma CLI is a devDependency and would be pruned otherwise),
-# while the one-shot "migrate" compose service can run:
-#   command: sh -c "npm ci --omit=dev && npx prisma migrate deploy"
-# Only prisma/schema.prisma is needed (the CLI reads the datamodel, not the
-# generated client artifacts from the builder stage).
-FROM node:22-alpine AS migrate-deps
+# Migrations: uses the lockfile-pinned Prisma CLI from `deps`, so deploys never
+# download an unpinned (possibly incompatible) Prisma version at runtime.
+FROM deps AS migrate-deps
 
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci --omit=dev && npm cache clean --force
-COPY prisma/schema.prisma ./prisma/schema.prisma
-COPY prisma/migrations ./prisma/migrations
+ENV NODE_ENV=production
+CMD ["npx", "prisma", "migrate", "deploy"]
 
 # Production stage (API server)
 FROM node:22-alpine AS production
@@ -43,32 +51,33 @@ ENV NODE_ENV=production
 RUN addgroup -g 1001 -S nodejs && \
     adduser -S nestjs -u 1001
 
-# Copy built application
+# Copy built application (dist/seed/seed.js creates the first super admin:
+# see README "Production deployment").
 COPY --from=builder --chown=nestjs:nodejs /app/dist ./dist
 COPY --from=builder --chown=nestjs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nestjs:nodejs /app/package.json ./
 COPY --from=builder --chown=nestjs:nodejs /app/prisma ./prisma
 
-# Local document upload fallback directory (writable by the non-root user).
-# With S3 configured this is unused; DOCUMENTS_STORAGE_PATH can point
-# elsewhere (e.g. a mounted volume).
-RUN mkdir -p /app/uploads && chown nestjs:nodejs /app/uploads
+# Local document storage (used when S3 is not configured). The compose file
+# mounts a named volume at /data/documents.
+RUN mkdir -p /app/uploads /data/documents && chown nestjs:nodejs /app/uploads /data/documents
 
 USER nestjs
 
 EXPOSE 3001
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3001/api/v1/health/ready || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3001/api/v1/health/ready || exit 1
 
 CMD ["node", "dist/main.js"]
 
-# Worker stage (background job processor)
+# Worker stage (background job processor, no HTTP server)
 FROM node:22-alpine AS worker
 
 WORKDIR /app
 
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    WORKER_MODE=true
 
 # Create non-root user
 RUN addgroup -g 1001 -S nodejs && \
@@ -80,13 +89,13 @@ COPY --from=builder --chown=nestjs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nestjs:nodejs /app/package.json ./
 COPY --from=builder --chown=nestjs:nodejs /app/prisma ./prisma
 
-# Local document upload fallback directory
-RUN mkdir -p /app/uploads && chown nestjs:nodejs /app/uploads
+RUN mkdir -p /app/uploads /data/documents && chown nestjs:nodejs /app/uploads /data/documents
 
 USER nestjs
 
-# Worker healthcheck - checks if the process is running and can connect to Redis
+# The worker has no HTTP port; Docker restarts it if the process exits. The
+# check confirms the built app is present and loadable.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
-  CMD node -e "require('./dist/queue/queue.module.js').QueueModule" && wget --no-verbose --tries=1 --spider http://localhost:3001/api/v1/health/ready || exit 1
+  CMD node -e "require('./dist/queue/queue.module.js')" || exit 1
 
 CMD ["node", "dist/main.js"]

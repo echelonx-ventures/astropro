@@ -391,7 +391,8 @@ export default function SettingsPage() {
                     </div>
                     <Button
                       variant="outline"
-                      onClick={() => window.location.href = `${process.env.NEXT_PUBLIC_API_URL?.replace('/api/v1', '')}/auth/oauth/google`}
+                      disabled={process.env.NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED !== 'true'}
+                      onClick={() => window.location.href = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1'}/auth/oauth/google`}
                     >
                       Connect
                     </Button>

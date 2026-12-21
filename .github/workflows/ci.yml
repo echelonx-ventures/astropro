@@ -91,6 +91,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Unit tests
+        run: npm test
+
       - name: Build
         run: npm run build
 
@@ -101,14 +107,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build backend image
-        run: docker build -t astropro-backend:ci backend/
+      - name: Build backend images (api, worker, migrate)
+        run: |
+          docker build -t astropro-backend:ci backend/
+          docker build --target worker -t astropro-worker:ci backend/
+          docker build --target migrate-deps -t astropro-migrate:ci backend/
 
       - name: Build frontend image
         run: docker build -t astropro-frontend:ci frontend/
 
+      # Renders the merged base + prod stack with the committed template, so a
+      # variable the stack requires but .env.example lacks fails the build.
       - name: Validate prod compose
         run: |
-          POSTGRES_PASSWORD=ci-test NEXT_PUBLIC_APP_URL=http://localhost:3000 \
-          NEXT_PUBLIC_API_URL=http://localhost:3001 \
-          docker compose -f docker-compose.prod.yml config --quiet
+          docker compose --env-file .env.example \
+            -f docker-compose.yml -f docker-compose.prod.yml config --quiet

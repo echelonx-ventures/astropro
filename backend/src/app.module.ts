@@ -26,6 +26,7 @@ import { MessagingModule } from './modules/messaging/messaging.module';
 import { WebsocketsModule } from './modules/websockets/websockets.module';
 import { ElasticsearchModule } from './modules/elasticsearch/elasticsearch.module';
 import { QueueModule } from './queue/queue.module';
+import { QueueProcessorsModule } from './queue/queue-processors.module';
 import { ComplianceModule } from './modules/compliance/compliance.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { BackupModule } from './modules/backup/backup.module';
@@ -101,6 +102,7 @@ import {
     WebsocketsModule,
     ElasticsearchModule,
     QueueModule,
+    QueueProcessorsModule,
     ComplianceModule,
     AnalyticsModule,
     BackupModule,

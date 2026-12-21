@@ -2,8 +2,8 @@ import { api } from './client';
 import type { LoginResponse, RegisterData, ForgotPasswordDto, ResetPasswordDto, TwoFactorSetupResponse, VerifyTwoFactorDto, User } from './types';
 
 export const authApi = {
-  async login(email: string, password: string): Promise<LoginResponse> {
-    return api.post('/auth/login', { email, password });
+  async login(email: string, password: string, twoFactorCode?: string): Promise<LoginResponse> {
+    return api.post('/auth/login', twoFactorCode ? { email, password, twoFactorCode } : { email, password });
   },
 
   async register(data: RegisterData): Promise<LoginResponse> {

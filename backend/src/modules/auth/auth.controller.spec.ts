@@ -91,6 +91,16 @@ describe('AuthController token handling', () => {
       expect(mockAuthService.refreshTokens).not.toHaveBeenCalled();
     });
 
+    it('should clear stale session cookies when the refresh token is rejected', async () => {
+      mockAuthService.refreshTokens.mockRejectedValueOnce(new UnauthorizedException('Invalid refresh token'));
+
+      const res = makeRes();
+      await expect(
+        controller.refresh(undefined as never, { cookies: { refresh_token: 'revoked' }, ip: '1.2.3.4' } as never, res),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(res.cleared).toEqual(['access_token', 'refresh_token']);
+    });
+
     it('should reject an empty-string cookie as missing', async () => {
       await expect(
         controller.refresh(undefined as never, { cookies: { refresh_token: '' }, ip: '1.2.3.4' } as never, makeRes()),

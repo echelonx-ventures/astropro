@@ -338,14 +338,11 @@ describe('App (e2e)', () => {
       return request(app.getHttpServer())
         .get('/api/v1/auth/oauth/google')
         .expect((res) => {
-          // In test env without Google config, returns 200 with message
-          // In prod with config, returns 302 redirect to Google
-          expect([200, 302]).toContain(res.status);
-          if (res.status === 302) {
-            expect(res.headers.location).toMatch(/accounts\.google\.com/);
-          } else {
-            expect(res.body.message).toBe('Redirecting to Google...');
-          }
+          // Configured: 302 to Google. Not configured (test env): 302 back to
+          // the web app's login page with error=oauth_unavailable.
+          expect(res.status).toBe(302);
+          if (/accounts\.google\.com/.test(res.headers.location)) return;
+          expect(res.headers.location).toMatch(/\/login\?error=oauth_unavailable$/);
         });
     });
 
@@ -353,8 +350,10 @@ describe('App (e2e)', () => {
       return request(app.getHttpServer())
         .get('/api/v1/auth/oauth/google/callback')
         .expect((res) => {
-          // Should redirect to frontend with error or return error
-          expect([302, 400, 500]).toContain(res.status);
+          // A failed or unconfigured sign-in redirects back to the login page
+          // instead of showing the browser a JSON error.
+          expect(res.status).toBe(302);
+          expect(res.headers.location).toMatch(/\/login\?error=oauth_(failed|unavailable)$|accounts\.google\.com/);
         });
     });
 

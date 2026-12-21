@@ -1,6 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import type { Express } from 'express';
-import { ValidationPipe } from '@nestjs/common';
+import { ValidationPipe, type LogLevel } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
@@ -32,9 +32,23 @@ function initSentry(dsn: string, environment: string): void {
   }
 }
 
+/**
+ * Nest log levels from LOG_LEVEL (error | warn | info | debug | verbose).
+ * Defaults to `info` in production so debug output (which can include user
+ * ids, emails and payloads) is not written to production logs.
+ */
+function logLevels(): LogLevel[] {
+  const order: LogLevel[] = ['error', 'warn', 'log', 'debug', 'verbose'];
+  const requested = (process.env.LOG_LEVEL || (process.env.NODE_ENV === 'production' ? 'info' : 'verbose'))
+    .toLowerCase()
+    .replace('info', 'log') as LogLevel;
+  const idx = order.indexOf(requested);
+  return order.slice(0, idx === -1 ? 3 : idx + 1);
+}
+
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
-    logger: ['error', 'warn', 'log', 'debug', 'verbose'],
+    logger: logLevels(),
     rawBody: true, // required for payment webhook signature verification
   });
 
@@ -49,9 +63,11 @@ async function bootstrap() {
   // Swagger. In `docker-compose.prod.yml` the worker service sets this flag.
   if (workerMode) {
     app.enableShutdownHooks();
-    // The NestJS app starts without calling app.listen(), which means the
-    // HTTP adapter never binds. QueueModule processors (registered in
-    // AppModule) run on BullMQ's Redis-based polling — no port needed.
+    // app.listen() normally runs the lifecycle hooks; without it they must be
+    // triggered explicitly or the BullMQ workers (created in onModuleInit by
+    // @nestjs/bullmq) never start and the worker does nothing.
+    // The HTTP adapter is never bound — no port needed.
+    await app.init();
     console.log(`
   ╔══════════════════════════════════════════════════════════╗
   ║  Consultancy Platform Worker                             ║
@@ -62,10 +78,10 @@ async function bootstrap() {
     return; // ← skips everything below: no HTTP, no middleware, no Swagger
   }
 
-  const corsOrigins = configService.get<string>('CORS_ORIGINS', 'http://localhost:3000').split(',');
+  const corsOrigins = configService.get<string[]>('app.corsOrigins', ['http://localhost:3000']);
 
   // Sentry (only when DSN is configured)
-  initSentry(configService.get<string>('sentry.dsn', ''), nodeEnv ?? 'development');
+  initSentry(configService.get<string>('app.sentryDsn', ''), nodeEnv ?? 'development');
 
   // Security
   app.use(helmet({
@@ -132,17 +148,21 @@ async function bootstrap() {
   app.useGlobalInterceptors(new TransformInterceptor());
   app.useGlobalInterceptors(new TimeoutInterceptor());
 
-  // Swagger API docs at /api/docs
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('Consultancy Platform API')
-    .setDescription('Production API for consultancy bookings, payments and documents')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
-  const swaggerDoc = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('api/docs', app, swaggerDoc, {
-    swaggerOptions: { persistAuthorization: true },
-  });
+  // Swagger API docs at /api/docs. Off by default in production (it maps the
+  // whole API surface, admin routes included); opt in with SWAGGER_ENABLED=true.
+  const swaggerEnabled = configService.get<string>('SWAGGER_ENABLED', nodeEnv === 'production' ? 'false' : 'true') === 'true';
+  if (swaggerEnabled) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('Consultancy Platform API')
+      .setDescription('Production API for consultancy bookings, payments and documents')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+    const swaggerDoc = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('api/docs', app, swaggerDoc, {
+      swaggerOptions: { persistAuthorization: true },
+    });
+  }
 
   // Graceful shutdown
   app.enableShutdownHooks();

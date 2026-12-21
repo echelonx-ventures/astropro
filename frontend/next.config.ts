@@ -35,10 +35,19 @@ const nextConfig: NextConfig = {
       ...extraOrigins(process.env.NEXT_PUBLIC_CSP_SCRIPT_SRC),
     ].join(' ');
 
-    const frameSrc = [
-      "frame-src 'self' https://api.razorpay.com",
-      ...extraOrigins(process.env.NEXT_PUBLIC_CSP_FRAME_SRC),
-    ].join(' ');
+    const frameOrigins = extraOrigins(process.env.NEXT_PUBLIC_CSP_FRAME_SRC);
+    const frameSrc = ["frame-src 'self' https://api.razorpay.com", ...frameOrigins].join(' ');
+
+    // Camera and microphone are used by the astrology live-camera reading
+    // (this origin) and by video meetings embedded from the frame origins
+    // (e.g. https://*.daily.co). Everything else stays denied.
+    const mediaAllowlist = ['self', ...frameOrigins.filter((o) => o.startsWith('https://')).map((o) => `"${o}"`)].join(' ');
+    const permissionsPolicy = [
+      `camera=(${mediaAllowlist})`,
+      `microphone=(${mediaAllowlist})`,
+      `display-capture=(${mediaAllowlist})`,
+      'geolocation=()',
+    ].join(', ');
 
     const connectSrc = [
       "connect-src 'self' ws://localhost:* wss://* https://api.razorpay.com",
@@ -71,7 +80,7 @@ const nextConfig: NextConfig = {
           },
           {
             key: 'Permissions-Policy',
-            value: 'camera=(), microphone=(), geolocation=()',
+            value: permissionsPolicy,
           },
           {
             key: 'Content-Security-Policy',

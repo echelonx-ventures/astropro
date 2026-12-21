@@ -174,9 +174,97 @@ export class NotificationsService {
   }
 
   /**
-   * Send a templated email notification.
-   * Uses Handlebars templates for rich HTML emails.
+   * Persist and deliver one queued notification (called by the BullMQ
+   * NotificationProcessor and AppointmentReminderProcessor).
+   *
+   * Delivery failures are recorded per channel on the row rather than thrown,
+   * so a transient provider error does not make BullMQ retry the whole job and
+   * send duplicates on the channels that did succeed.
    */
+  async dispatch(job: {
+    userId: string;
+    type: string;
+    title: string;
+    body: string;
+    data?: Record<string, unknown>;
+    channels: ('email' | 'push' | 'sms' | 'in_app')[];
+  }): Promise<{ notificationId: string; results: DeliveryResult[] }> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: job.userId },
+      select: { id: true, email: true, phone: true },
+    });
+    if (!user) throw new NotFoundException('User not found');
+
+    const data = job.data ?? {};
+    const isHtml = data.isHtml === true;
+
+    // Templated emails carry the rendered HTML and the raw template data
+    // (e.g. a password-reset URL with its token). Neither belongs in the
+    // in-app notification row: store the subject and non-sensitive metadata.
+    const { templateData: _omit, ...persistedData } = data;
+
+    const notification = await this.create({
+      userId: job.userId,
+      type: job.type,
+      title: job.title,
+      body: isHtml ? job.title : job.body,
+      data: persistedData,
+      channels: job.channels,
+      isRead: false,
+    });
+
+    const results: DeliveryResult[] = [];
+    for (const channel of job.channels) {
+      results.push(await this.deliverToChannel(channel, user, job.title, job.body, data, isHtml));
+    }
+
+    const delivered = results.some((r) => r.ok);
+    await this.prisma.notification.update({
+      where: { id: notification.id },
+      data: {
+        status: delivered ? NotificationStatus.SENT : NotificationStatus.FAILED,
+        sentAt: delivered ? new Date() : null,
+        metadata: { ...persistedData, deliveryResults: results } as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    return { notificationId: notification.id, results };
+  }
+
+  private async deliverToChannel(
+    channel: string,
+    user: { email: string | null; phone: string | null },
+    title: string,
+    body: string,
+    data: Record<string, unknown>,
+    isHtml: boolean,
+  ): Promise<DeliveryResult> {
+    switch (channel) {
+      case 'email': {
+        if (!user.email) return { channel, ok: false, error: 'User has no email address' };
+        const email = this.providers.get(NotificationChannel.EMAIL) as EmailProvider;
+        const res = isHtml
+          ? await email.sendHtml(user.email, title, body, data)
+          : await email.send(user.email, title, body, data);
+        return { channel, ...res };
+      }
+      case 'sms': {
+        if (!user.phone) return { channel, ok: false, error: 'User has no phone number' };
+        const res = await this.providers.get(NotificationChannel.SMS)!.send(user.phone, title, body, data);
+        return { channel, ...res };
+      }
+      case 'push': {
+        const res = await this.providers.get(NotificationChannel.PUSH)!.send('', title, body, data);
+        return { channel, ...res };
+      }
+      case 'in_app':
+        // The row created in dispatch() is the in-app notification.
+        return { channel, ok: true };
+      default:
+        return { channel, ok: false, error: `Unknown channel: ${channel}` };
+    }
+  }
+
   /**
    * Queue a templated email notification for async delivery.
    * Renders the template and queues the notification with the HTML content in metadata.

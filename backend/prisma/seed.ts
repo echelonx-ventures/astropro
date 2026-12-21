@@ -7,6 +7,17 @@ const SUPER_ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL || 'admin@example.com';
 const SUPER_ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD;
 
 async function main() {
+  // Production: never create the well-known example admin or a
+  // password-less admin. Both values must be given explicitly.
+  if (process.env.NODE_ENV === 'production') {
+    if (!process.env.SEED_ADMIN_EMAIL || !SUPER_ADMIN_PASSWORD) {
+      throw new Error('In production, set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD to create the first super admin.');
+    }
+    if (SUPER_ADMIN_PASSWORD.length < 12) {
+      throw new Error('SEED_ADMIN_PASSWORD must be at least 12 characters in production.');
+    }
+  }
+
   // Create super admin
   const passwordHash = SUPER_ADMIN_PASSWORD
     ? await bcrypt.hash(SUPER_ADMIN_PASSWORD, 12)

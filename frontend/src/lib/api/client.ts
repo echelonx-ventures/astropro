@@ -66,7 +66,9 @@ async function refreshTokens(): Promise<boolean> {
 function redirectToLogin(): void {
   if (typeof window === 'undefined') return;
   const callbackUrl = encodeURIComponent(window.location.pathname);
-  window.location.href = `/login?callbackUrl=${callbackUrl}`;
+  // reauth: the session is dead even if a stale cookie is still present, so
+  // the middleware must show the login page rather than redirect away.
+  window.location.href = `/login?callbackUrl=${callbackUrl}&reauth=1`;
 }
 
 /**
@@ -78,6 +80,19 @@ function redirectToLogin(): void {
  *   redirected to /login with a callbackUrl.
  * - Non-401 errors propagate unchanged.
  */
+/**
+ * Endpoints where a 401 means "wrong credentials / code", not "session
+ * expired": the error must reach the form instead of triggering a refresh
+ * and a redirect that reloads the page and hides the message.
+ */
+const CREDENTIAL_ENDPOINTS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+];
+
 async function request<T>(
   endpoint: string,
   options: RequestInit = {},
@@ -87,6 +102,7 @@ async function request<T>(
   } catch (error) {
     const status = (error as { status?: number }).status;
     if (status !== 401) throw error;
+    if (CREDENTIAL_ENDPOINTS.some((p) => endpoint === p || endpoint.startsWith(`${p}?`))) throw error;
 
     const refreshed = await refreshTokens();
     if (!refreshed) {

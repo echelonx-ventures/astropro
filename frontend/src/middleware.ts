@@ -31,13 +31,18 @@ export default function middleware(request: NextRequest) {
     (route) => pathname === route || pathname.startsWith(`${route}/`),
   );
 
-  // Auth token is stored in httpOnly cookies; the middleware checks for the
-  // presence of the access-token cookie only (it cannot read the value).
-  const hasAuthCookie = request.cookies.has('access_token');
+  // Tokens live in httpOnly cookies; the middleware only checks presence.
+  // The access-token cookie expires with the token (15 min) while the
+  // refresh-token cookie lasts 30 days, so either one means "has a session":
+  // the API client refreshes the access token on the first 401.
+  const hasAuthCookie = request.cookies.has('access_token') || request.cookies.has('refresh_token');
 
-  // Authenticated users should not see the auth pages.
-  if (hasAuthCookie && (pathname.startsWith('/login') || pathname.startsWith('/register'))) {
-    return NextResponse.redirect(new URL('/user', request.url));
+  // Signed-in users should not see the auth pages: /auth/callback sends them
+  // to the home page for their role. `reauth` is set when the app found the
+  // session dead, so the login page is shown instead of bouncing in a loop.
+  const reauth = request.nextUrl.searchParams.has('reauth');
+  if (hasAuthCookie && !reauth && (pathname.startsWith('/login') || pathname.startsWith('/register'))) {
+    return NextResponse.redirect(new URL('/auth/callback', request.url));
   }
 
   // Admin and consultant routes: redirect non-authenticated users to login.

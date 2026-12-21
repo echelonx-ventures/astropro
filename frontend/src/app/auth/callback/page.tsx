@@ -4,25 +4,32 @@ import { useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
+import { useAuth } from '@/components/providers/auth-provider';
+import { homePathForRole } from '@/lib/constants/roles';
 
+/**
+ * Landing page after Google sign-in: the API has set the session cookies and
+ * redirected here. Send the user to the home page for their role.
+ */
 function AuthCallbackContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const error = searchParams.get('error');
+  const { user, isLoading } = useAuth();
 
   useEffect(() => {
     if (error) {
-      // OAuth failed, redirect to login with error
-      router.push(`/login?error=${error}`);
-    } else {
-      // Success - the backend sets cookies and redirects to /user
-      // This page shouldn't be reached on success, but handle just in case
-      router.push('/user');
+      router.replace(`/login?error=${encodeURIComponent(error)}`);
+      return;
     }
-  }, [error, router]);
+    if (isLoading) return;
+    // No user: the session is gone (or the API is unreachable). `reauth`
+    // stops the middleware from bouncing back here in a loop.
+    router.replace(user ? homePathForRole(user.role) : '/login?reauth=1');
+  }, [error, isLoading, user, router]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center">
+    <div className="flex min-h-screen items-center justify-center" role="status" aria-label="Signing you in">
       <Loader2 className="h-8 w-8 animate-spin text-primary" />
     </div>
   );

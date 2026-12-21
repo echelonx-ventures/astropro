@@ -148,48 +148,89 @@ make test-frontend # frontend (jest)
 
 ## 🚢 Deployment
 
-### Docker Compose
+### Docker Compose (development)
 ```bash
-# Development
 make dev-up
-
-# Production (requires .env with real secrets — the stack fails to start otherwise)
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
-The production overlay (`docker-compose.prod.yml`) uses the multi-stage non-root
-Dockerfiles, does not publish Postgres/Redis ports (nginx terminates TLS on 80/443),
-resets dev bind mounts, persists documents and backups on named volumes, and runs
-Prisma migrations as a one-shot service before the API starts.
+### Production deployment
 
-**Required environment variables** (the stack refuses to start without them):
-`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`,
-`APP_SECRET`, `APP_URL`, `CORS_ORIGINS`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
-`SENDGRID_API_KEY`, `EMAIL_FROM`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_API_URL`,
-`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `OPENAI_API_KEY`.
+One host, one domain: nginx terminates TLS and serves the web app at `/`, the
+API at `/api/v1` and websockets at `/socket.io/`.
 
-**TLS certificates** — place `fullchain.pem` and `privkey.pem` in `nginx/ssl/`
-(git-ignored), e.g.:
+1. **Configure** — copy the template and replace every `CHANGE_ME`:
+   ```bash
+   cp .env.example .env
+   ```
+   Required (the stack refuses to start without them): the public URLs
+   (`APP_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL`,
+   `CORS_ORIGINS`), `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `APP_SECRET`,
+   `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `CRYPTO_MASTER_KEY`,
+   `DOCUMENTS_ENCRYPTION_KEY`, `SENDGRID_API_KEY`, `EMAIL_FROM`,
+   `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `OPENAI_API_KEY`.
+   Google sign-in, Razorpay, PayPal, Daily.co, Twilio, S3 and Sentry are optional.
+   `NEXT_PUBLIC_*` and `NEXT_PUBLIC_CSP_*` values are baked in at build time:
+   rebuild the frontend image after changing them.
 
-```bash
-certbot certonly --webroot -w /var/www/certbot -d your-domain.com
-cp /etc/letsencrypt/live/your-domain.com/fullchain.pem nginx/ssl/
-cp /etc/letsencrypt/live/your-domain.com/privkey.pem nginx/ssl/
-```
+2. **TLS certificates** — place `fullchain.pem` and `privkey.pem` in `nginx/ssl/`
+   (git-ignored), e.g.:
+   ```bash
+   certbot certonly --webroot -w /var/www/certbot -d your-domain.com
+   cp /etc/letsencrypt/live/your-domain.com/fullchain.pem nginx/ssl/
+   cp /etc/letsencrypt/live/your-domain.com/privkey.pem nginx/ssl/
+   ```
+
+3. **Build and start** — migrations run automatically (one-shot `migrate`
+   service) before the API and the worker start:
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+   ```
+
+4. **Create the first super admin** (once):
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm \
+     -e SEED_ADMIN_EMAIL=you@your-domain.com -e SEED_ADMIN_PASSWORD='a-long-unique-password' \
+     backend node dist/seed/seed.js
+   ```
+   In production the seed refuses to run without both values (no default
+   `admin@example.com`, no password-less admin).
+
+5. **Verify** — `https://your-domain.com/api/v1/health/ready` returns 200 only
+   when Postgres and Redis are reachable (503 otherwise); `docker compose ps`
+   should show every service healthy.
+
+6. **Payment webhooks** — point Stripe (and Razorpay/PayPal if used) at
+   `https://your-domain.com/api/v1/payments/webhooks/<gateway>` and put the
+   signing secrets in `.env`.
+
+What the production stack runs: the API (`backend`), a background `worker`
+(`WORKER_MODE=true`: notifications, email, appointment reminders, document
+jobs), the Next.js `frontend`, Postgres and Redis on persistent volumes (not
+published to the host), daily `db-backup`, and `nginx`. Swagger UI is off in
+production unless `SWAGGER_ENABLED=true`.
+
+**User roles** — `USER` (clients) land on `/user`, `CONSULTANT` on
+`/consultant/dashboard`, `SUPER_ADMIN` on `/admin`; `ADMIN` has API-level
+analytics access and starts on `/user`. Users with two-factor authentication
+enter their code on the login page.
 
 **Backups** — the `db-backup` service dumps daily to the `db_backups` volume
-(`pg_dump -Fc`; restore with `pg_restore -d <db> <file>`). Copy them off-host
-for disaster recovery; retention is `BACKUP_RETENTION_DAYS` (default 30).
+(`pg_dump -Fc`; restore with `pg_restore -d <db> <file>`). Set `BACKUP_S3_BUCKET`
+or copy dumps off-host for disaster recovery; retention is
+`BACKUP_RETENTION_DAYS` (default 30).
 
 ### CI
 `.github/workflows/ci.yml` runs on push/PR to `main`:
-1. Backend: install → prisma generate → `tsc --noEmit` → unit tests → build
-2. Frontend: install → build
-3. Docker: builds both images
+1. Secret scan (gitleaks)
+2. Backend: install → prisma generate → `tsc --noEmit` → unit tests → e2e tests → migration check → build
+3. Frontend: install → `tsc --noEmit` → unit tests → build
+4. Docker: builds the api, worker, migrate and frontend images and validates the
+   merged production compose against `.env.example`
 
 ## 🔐 Environment Variables
 
-See `.env.example` files in `backend/` and `frontend/` directories for all required environment variables.
+- Production (Docker Compose): [`.env.example`](./.env.example)
+- Local development: `backend/.env.example` and `frontend/.env.example`
 
 ## 📄 License
 

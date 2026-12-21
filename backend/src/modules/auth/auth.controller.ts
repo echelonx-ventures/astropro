@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Req, Res, HttpCode, HttpStatus, Get, Query, Delete, UnauthorizedException } from '@nestjs/common';
+import { Controller, Post, Body, Req, Res, HttpCode, HttpStatus, Get, Query, Delete, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
@@ -10,6 +10,7 @@ import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { VerifyTwoFactorDto, DisableTwoFactorDto } from './dto/two-factor.dto';
+import { GoogleOAuthGuard } from './google-oauth.guard';
 
 @ApiTags('Authentication')
 @Controller('auth')
@@ -79,13 +80,19 @@ export class AuthController {
     const refreshToken = dto?.refreshToken || (req.cookies?.refresh_token as string | undefined);
 
     if (!refreshToken) {
+      this.clearCookies(res);
       throw new UnauthorizedException('Refresh token missing');
     }
 
-    const tokens = await this.authService.refreshTokens(
-      refreshToken,
-      req.ip,
-    );
+    let tokens;
+    try {
+      tokens = await this.authService.refreshTokens(refreshToken, req.ip);
+    } catch (err) {
+      // A dead session must not leave stale cookies behind: the web app's
+      // middleware treats their presence as "signed in".
+      this.clearCookies(res);
+      throw err;
+    }
 
     this.setCookies(res, tokens);
     return { data: tokens };
@@ -104,7 +111,6 @@ export class AuthController {
     const accessToken = authHeader?.startsWith('Bearer ')
       ? authHeader.substring(7)
       : (req.cookies?.access_token as string | undefined);
-    const nodeEnv = process.env.NODE_ENV || 'development';
 
     let jti = '';
     if (accessToken) {
@@ -122,16 +128,7 @@ export class AuthController {
 
     await this.authService.logout(req.user!.id, jti, refreshToken, body.allDevices || false);
 
-    res.clearCookie('access_token', {
-      httpOnly: true,
-      secure: nodeEnv === 'production',
-      sameSite: nodeEnv === 'production' ? 'strict' : 'lax',
-    });
-    res.clearCookie('refresh_token', {
-      httpOnly: true,
-      secure: nodeEnv === 'production',
-      sameSite: nodeEnv === 'production' ? 'strict' : 'lax',
-    });
+    this.clearCookies(res);
     return { data: { success: true } };
   }
 
@@ -163,37 +160,35 @@ export class AuthController {
 
   @Public()
   @Get('oauth/google')
+  @UseGuards(GoogleOAuthGuard)
   @ApiOperation({ summary: 'Initiate Google OAuth flow' })
-  @HttpCode(HttpStatus.OK)
-  async googleOAuth(@Res({ passthrough: true }) res: Response) {
-    // This endpoint will be intercepted by the Passport Google strategy
-    // and redirect to Google. We don't reach here.
-    return { message: 'Redirecting to Google...' };
+  async googleOAuth(@Res() res: Response) {
+    // When Google sign-in is configured, GoogleOAuthGuard redirects to Google
+    // and this handler never runs. Reaching it means it is not configured.
+    const frontendUrl = this.configService.get<string>('app.frontendUrl') || 'http://localhost:3000';
+    return res.redirect(`${frontendUrl}/login?error=oauth_unavailable`);
   }
 
   @Public()
   @Get('oauth/google/callback')
+  @UseGuards(GoogleOAuthGuard)
   @ApiOperation({ summary: 'Google OAuth callback' })
-  @HttpCode(HttpStatus.OK)
   async googleOAuthCallback(
     @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
+    @Res() res: Response,
   ) {
-    // The GoogleStrategy.validate() method runs first and attaches
-    // the user to req.user
+    // GoogleStrategy.validate() attaches { user, tokens } to req.user on
+    // success; on a denied or failed sign-in it is empty.
     const authResult = req.user as { user: any; tokens: any } | undefined;
+    const frontendUrl = this.configService.get<string>('app.frontendUrl') || 'http://localhost:3000';
 
     if (!authResult || !authResult.tokens) {
-      // Redirect to frontend login with error
-      const frontendUrl = this.configService.get<string>('app.frontendUrl') || 'http://localhost:3000';
       return res.redirect(`${frontendUrl}/login?error=oauth_failed`);
     }
 
-    // Set cookies and redirect to dashboard
     this.setCookies(res, authResult.tokens);
-
-    const frontendUrl = this.configService.get<string>('app.frontendUrl') || 'http://localhost:3000';
-    return res.redirect(`${frontendUrl}/user`);
+    // /auth/callback sends the user to the home page for their role.
+    return res.redirect(`${frontendUrl}/auth/callback`);
   }
 
   @Post('oauth/link')
@@ -247,6 +242,14 @@ export class AuthController {
   async getBackupCodes(@Req() req: Request) {
     const result = await this.authService.regenerateBackupCodes(req.user!.id);
     return { data: result };
+  }
+
+  /** Clears the session cookies with the same attributes they were set with. */
+  private clearCookies(res: Response) {
+    const isProd = (process.env.NODE_ENV || 'development') === 'production';
+    for (const name of ['access_token', 'refresh_token']) {
+      res.clearCookie(name, { httpOnly: true, secure: isProd, sameSite: 'lax', path: '/' });
+    }
   }
 
   private setCookies(res: Response, tokens: { accessToken: string; refreshToken: string; expiresIn: number }) {

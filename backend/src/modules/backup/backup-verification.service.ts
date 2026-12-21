@@ -57,8 +57,9 @@ export class BackupVerificationService implements OnModuleInit {
     this.config = {
       backupDir: this.configService.get<string>('BACKUP_DIR', '/backups'),
       retentionDays: this.configService.get<number>('BACKUP_RETENTION_DAYS', 30),
-      verificationEnabled: this.configService.get<boolean>('BACKUP_VERIFICATION_ENABLED', true),
-      restoreTestEnabled: this.configService.get<boolean>('BACKUP_RESTORE_TEST_ENABLED', false),
+      // Env values are strings: "false" must disable it (a raw get<boolean> would be truthy).
+      verificationEnabled: String(this.configService.get('BACKUP_VERIFICATION_ENABLED', 'true')).toLowerCase() !== 'false',
+      restoreTestEnabled: String(this.configService.get('BACKUP_RESTORE_TEST_ENABLED', 'false')).toLowerCase() === 'true',
       restoreTestDbUrl: this.configService.get<string>('BACKUP_RESTORE_TEST_DB_URL'),
       alertOnFailure: this.configService.get<boolean>('BACKUP_ALERT_ON_FAILURE', true),
       schedule: this.configService.get<string>('BACKUP_VERIFICATION_SCHEDULE', '0 3 * * *'), // Daily at 3 AM

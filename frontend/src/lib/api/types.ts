@@ -3,7 +3,7 @@ export interface User {
   email: string;
   firstName: string;
   lastName: string;
-  role: 'SUPER_ADMIN' | 'CONSULTANT' | 'USER';
+  role: 'SUPER_ADMIN' | 'ADMIN' | 'CONSULTANT' | 'USER';
   status: 'ACTIVE' | 'SUSPENDED' | 'DELETED';
   avatarUrl: string | null;
   timezone: string;
@@ -292,7 +292,7 @@ export interface KycRecord {
     email: string;
     firstName: string;
     lastName: string;
-    role: 'SUPER_ADMIN' | 'CONSULTANT' | 'USER';
+    role: 'SUPER_ADMIN' | 'ADMIN' | 'CONSULTANT' | 'USER';
     status: 'ACTIVE' | 'SUSPENDED' | 'DELETED';
     consultant: {
       id: string;
