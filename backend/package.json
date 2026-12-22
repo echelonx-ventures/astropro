@@ -26,7 +26,13 @@
     "prisma:reset": "prisma migrate reset",
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
-    "db:reset": "prisma migrate reset"
+    "db:reset": "prisma migrate reset",
+    "ai:mode": "node /sessions/hopeful-festive-mccarthy16cb1d/mnt/astropro/bin/ai.js mode",
+    "ai:model": "node /sessions/hopeful-festive-mccarthy16cb1d/mnt/astropro/bin/ai.js model",
+    "ai:fallback": "node /sessions/hopeful-festive-mccarthy16cb1d/mnt/astropro/bin/ai.js fallback",
+    "ai:status": "node /sessions/hopeful-festive-mccarthy16cb1d/mnt/astropro/bin/ai.js status",
+    "ai:toggle": "node /sessions/hopeful-festive-mccarthy16cb1d/mnt/astropro/bin/ai.js toggle",
+    "ai:list-modes": "node /sessions/hopeful-festive-mccarthy16cb1d/mnt/astropro/bin/ai.js list-modes"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"
