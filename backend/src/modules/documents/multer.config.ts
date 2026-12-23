@@ -4,15 +4,7 @@ import { BadRequestException } from '@nestjs/common';
 import { memoryStorage } from 'multer';
 
 export const multerConfig = (configService: ConfigService): MulterOptions => {
-  const allowedTypes = configService.get<string[]>('storage.allowedMimeTypes') ?? [
-    'application/pdf',
-    'application/msword',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    'text/plain',
-    'image/jpeg',
-    'image/png',
-    'application/zip',
-  ];
+  const allowedTypes = configService.get<string[]>('storage.allowedMimeTypes') ?? [];
 
   const maxSize = configService.get<number>('storage.maxFileSize') ?? 50 * 1024 * 1024; // 50MB default
 

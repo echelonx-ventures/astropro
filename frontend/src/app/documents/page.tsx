@@ -29,7 +29,7 @@ import { formatDate, saveFile } from '@/lib/utils/format';
 const PER_PAGE = 10;
 const MAX_MB = 10;
 /** The types the server takes unless DOCUMENTS_ALLOWED_MIME_TYPES says otherwise. */
-const ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.jpg,.jpeg,.png,.gif';
+const ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.jpg,.jpeg,.png';
 
 export default function DocumentsPage() {
   const { user, isLoading } = useAuth();

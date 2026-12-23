@@ -1,5 +1,18 @@
 import { registerAs } from '@nestjs/config';
 
+/** What people can upload. The Documents page offers the same (ACCEPT in frontend/src/app/documents/page.tsx). */
+const ALLOWED_MIME_TYPES = [
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel', // Windows also gives .csv files this type.
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/csv',
+  'text/plain',
+  'image/jpeg',
+  'image/png',
+];
+
 export default registerAs('storage', () => ({
   awsAccessKeyId: process.env.AWS_ACCESS_KEY_ID || '',
   awsSecretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || '',
@@ -7,10 +20,7 @@ export default registerAs('storage', () => ({
   awsS3Bucket: process.env.AWS_S3_BUCKET || '',
   awsS3Encryption: process.env.AWS_S3_ENCRYPTION === 'true',
   maxFileSize: parseInt(process.env.DOCUMENTS_MAX_FILE_SIZE || String(50 * 1024 * 1024), 10),
-  allowedMimeTypes: (
-    process.env.DOCUMENTS_ALLOWED_MIME_TYPES ||
-    'application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,image/gif,text/plain,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-  )
+  allowedMimeTypes: (process.env.DOCUMENTS_ALLOWED_MIME_TYPES || ALLOWED_MIME_TYPES.join(','))
     .split(',')
     .map((t) => t.trim())
     .filter(Boolean),

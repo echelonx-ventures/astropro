@@ -126,7 +126,8 @@ services:
       # Required: production refuses to store documents on disk unencrypted.
       DOCUMENTS_ENCRYPTION_KEY: ${DOCUMENTS_ENCRYPTION_KEY:?DOCUMENTS_ENCRYPTION_KEY is required}
       DOCUMENTS_MAX_FILE_SIZE: ${DOCUMENTS_MAX_FILE_SIZE:-52428800}
-      DOCUMENTS_ALLOWED_MIME_TYPES: ${DOCUMENTS_ALLOWED_MIME_TYPES:-application/pdf,image/jpeg,image/png,text/plain}
+      # Empty: the list in backend/src/config/storage.config.ts.
+      DOCUMENTS_ALLOWED_MIME_TYPES: ${DOCUMENTS_ALLOWED_MIME_TYPES:-}
       # Every upload is scanned; without the scanner uploads are refused.
       CLAMAV_HOST: ${CLAMAV_HOST:-clamav}
       CLAMAV_PORT: ${CLAMAV_PORT:-3310}
@@ -288,7 +289,7 @@ services:
       # Required: production refuses to store documents on disk unencrypted.
       DOCUMENTS_ENCRYPTION_KEY: ${DOCUMENTS_ENCRYPTION_KEY:?DOCUMENTS_ENCRYPTION_KEY is required}
       DOCUMENTS_MAX_FILE_SIZE: ${DOCUMENTS_MAX_FILE_SIZE:-52428800}
-      DOCUMENTS_ALLOWED_MIME_TYPES: ${DOCUMENTS_ALLOWED_MIME_TYPES:-application/pdf,image/jpeg,image/png,text/plain}
+      DOCUMENTS_ALLOWED_MIME_TYPES: ${DOCUMENTS_ALLOWED_MIME_TYPES:-}
 
       # Email (SendGrid)
       SENDGRID_API_KEY: ${SENDGRID_API_KEY:?SENDGRID_API_KEY is required}
