@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import * as speakeasy from 'speakeasy';
 import { PrismaService } from '../../database/prisma.service';
 
@@ -46,22 +46,22 @@ export class SessionService {
     });
   }
 
-  async generateTotpSecret(): Promise<{ secret: string; qrCodeUrl: string; backupCodes: string[] }> {
+  async generateTotpSecret(): Promise<{ secret: string; otpauthUrl: string; backupCodes: string[] }> {
     const secret = speakeasy.generateSecret({
       name: 'Consultancy Platform',
       issuer: 'Consultancy Platform',
       length: 20,
     });
 
-    const backupCodes = Array.from({ length: 8 }, () =>
-      Math.random().toString(36).substring(2, 8).toUpperCase(),
-    );
-
     return {
       secret: secret.base32,
-      qrCodeUrl: secret.otpauth_url!,
-      backupCodes,
+      otpauthUrl: secret.otpauth_url!,
+      backupCodes: this.generateBackupCodes(),
     };
+  }
+
+  generateBackupCodes(): string[] {
+    return Array.from({ length: 8 }, () => randomBytes(5).toString('hex').toUpperCase());
   }
 
   async verifyTotp(secret: string, token: string): Promise<boolean> {

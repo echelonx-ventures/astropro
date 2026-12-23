@@ -1,35 +1,33 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { authApi } from '@/lib/api';
-import type { LoginResponse } from '@/lib/api/types';
+import { homePathForRole } from '@/lib/constants/roles';
+import { useAuth } from '@/components/providers/auth-provider';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { toast } from '@/components/ui/use-toast';
-import { Loader2, Shield, AlertCircle, Eye, EyeOff } from 'lucide-react';
+import { Loader2, Shield, Eye, EyeOff } from 'lucide-react';
 
-function TwoFactorVerifyContent() {
+export default function TwoFactorVerifyPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const email = searchParams.get('email') || '';
+  const { refreshUser } = useAuth();
   const [code, setCode] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [showCode, setShowCode] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!code || code.length !== 6) {
-      toast({ title: 'Error', description: 'Enter a valid 6-digit code', variant: 'destructive' });
-      return;
-    }
+    if (code.trim().length < 6) return;
     try {
       setIsLoading(true);
-      await authApi.verifyTwoFactor({ code });
-      toast({ title: 'Success', description: 'Two-factor authentication verified!' });
-      router.push('/user');
+      const result = await authApi.completeOAuthTwoFactor(code);
+      await refreshUser();
+      router.replace(homePathForRole(result.user.role));
     } catch (error: unknown) {
       const err = error as { data?: { message?: string } };
       toast({ title: 'Error', description: err.data?.message || 'Invalid code', variant: 'destructive' });
@@ -47,7 +45,7 @@ function TwoFactorVerifyContent() {
           </div>
           <CardTitle>Two-Factor Authentication</CardTitle>
           <CardDescription>
-            Enter the 6-digit code from your authenticator app
+            Enter the 6-digit code from your authenticator app, or one of your backup codes
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -58,9 +56,9 @@ function TwoFactorVerifyContent() {
                 <Input
                   id="code"
                   value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  onChange={(e) => setCode(e.target.value)}
                   placeholder="123456"
-                  maxLength={6}
+                  maxLength={16}
                   className="text-center text-2xl tracking-widest font-mono pl-10 pr-10"
                   autoComplete="one-time-code"
                   disabled={isLoading}
@@ -74,27 +72,16 @@ function TwoFactorVerifyContent() {
                 </button>
               </div>
             </div>
-            <Button type="submit" className="w-full" disabled={isLoading || code.length !== 6}>
+            <Button type="submit" className="w-full" disabled={isLoading || code.trim().length < 6}>
               {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
               Verify
             </Button>
           </form>
           <p className="text-center text-sm text-muted-foreground mt-4">
-            Didn't receive a code?{' '}
-            <button className="underline" onClick={() => router.push(`/login?email=${email}`)}>
-              Resend
-            </button>
+            <Link href="/login" className="underline">Back to sign in</Link>
           </p>
         </CardContent>
       </Card>
     </main>
-  );
-}
-
-export default function TwoFactorVerifyPage() {
-  return (
-    <Suspense fallback={<div className="flex min-h-screen items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>}>
-      <TwoFactorVerifyContent />
-    </Suspense>
   );
 }

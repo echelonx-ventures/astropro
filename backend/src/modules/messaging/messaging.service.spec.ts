@@ -19,6 +19,7 @@ describe('MessagingService', () => {
   const mockPrisma = {
     consultant: { findUnique: jest.fn(), findFirst: jest.fn() },
     conversation: { findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
+    notification: { updateMany: jest.fn() },
     message: { findMany: jest.fn(), count: jest.fn(), create: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
   };
 
@@ -229,6 +230,21 @@ describe('MessagingService', () => {
     });
   });
 
+  it('lists the newest messages, oldest of them first', async () => {
+    mockPrisma.conversation.findUnique.mockResolvedValue({
+      id: 'conv-1', userId: 'user-1', consultantId: 'cons-1',
+      consultant: { id: 'cons-1', userId: 'cons-user-1' },
+    });
+    mockPrisma.message.findMany.mockResolvedValue([{ id: 'm3' }, { id: 'm2' }]);
+
+    const messages = await service.listMessages('user-1', 'conv-1', 2);
+
+    expect(mockPrisma.message.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: { createdAt: 'desc' }, take: 2 }),
+    );
+    expect(messages.map(({ id }) => id)).toEqual(['m2', 'm3']);
+  });
+
   describe('markConversationRead', () => {
     it('marks the participants messages as read', async () => {
       mockPrisma.conversation.findUnique.mockResolvedValue({
@@ -241,8 +257,11 @@ describe('MessagingService', () => {
 
       expect(mockPrisma.message.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: expect.objectContaining({ readAt: null }),
+          where: expect.objectContaining({ readAt: null, senderId: { not: 'user-1' } }),
         }),
+      );
+      expect(mockPrisma.notification.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ userId: 'user-1', type: 'NEW_MESSAGE' }) }),
       );
       expect(result).toEqual({ marked: 3, conversationId: 'conv-1' });
     });

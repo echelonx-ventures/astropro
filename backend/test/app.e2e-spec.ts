@@ -68,6 +68,7 @@ describe('App (e2e)', () => {
     setex: jest.fn().mockResolvedValue(undefined),
     del: jest.fn().mockResolvedValue(undefined),
     ttl: jest.fn().mockResolvedValue(-1),
+    subscribe: jest.fn().mockResolvedValue(undefined),
     on: jest.fn(),
   };
 
@@ -104,7 +105,7 @@ describe('App (e2e)', () => {
   };
 
   const mockPaymentsService = {
-    createPaymentIntent: jest.fn().mockResolvedValue({ id: 'test-payment' }),
+    createCheckout: jest.fn().mockResolvedValue({ paymentId: 'test-payment' }),
     confirmPayment: jest.fn().mockResolvedValue({}),
     refundPayment: jest.fn().mockResolvedValue({}),
     getUserPayments: jest.fn().mockResolvedValue({ items: [], total: 0, page: 1, limit: 20, pages: 0 }),
@@ -116,8 +117,6 @@ describe('App (e2e)', () => {
 
   const mockDocumentsService = {
     uploadDocument: jest.fn().mockResolvedValue({ id: 'test-doc' }),
-    getPresignedUploadUrl: jest.fn().mockResolvedValue({ url: 'http://test', fields: {}, storageKey: 'test', documentId: 'test' }),
-    confirmUpload: jest.fn().mockResolvedValue({}),
     downloadDocument: jest.fn().mockResolvedValue({ document: {}, buffer: Buffer.from('') }),
     shareDocument: jest.fn().mockResolvedValue({}),
     listUserDocuments: jest.fn().mockResolvedValue({ items: [], total: 0, page: 1, limit: 20, pages: 0 }),
@@ -197,7 +196,7 @@ describe('App (e2e)', () => {
   };
 
   const mockPaymentsServiceForQueue = {
-    createPaymentIntent: jest.fn().mockResolvedValue({ id: 'test-payment' }),
+    createCheckout: jest.fn().mockResolvedValue({ paymentId: 'test-payment' }),
     confirmPayment: jest.fn().mockResolvedValue({}),
     refundPayment: jest.fn().mockResolvedValue({}),
     getUserPayments: jest.fn().mockResolvedValue({ items: [], total: 0, page: 1, limit: 20, pages: 0 }),
@@ -209,8 +208,6 @@ describe('App (e2e)', () => {
 
   const mockDocumentsServiceForQueue = {
     uploadDocument: jest.fn().mockResolvedValue({ id: 'test-doc' }),
-    getPresignedUploadUrl: jest.fn().mockResolvedValue({ url: 'http://test', fields: {}, storageKey: 'test', documentId: 'test' }),
-    confirmUpload: jest.fn().mockResolvedValue({}),
     downloadDocument: jest.fn().mockResolvedValue({ document: {}, buffer: Buffer.from('') }),
     shareDocument: jest.fn().mockResolvedValue({}),
     listUserDocuments: jest.fn().mockResolvedValue({ items: [], total: 0, page: 1, limit: 20, pages: 0 }),
@@ -357,10 +354,10 @@ describe('App (e2e)', () => {
         });
     });
 
-    it('POST /api/v1/auth/oauth/link requires authentication', () => {
+    it('POST /api/v1/auth/oauth/2fa needs a Google sign-in first', () => {
       return request(app.getHttpServer())
-        .post('/api/v1/auth/oauth/link')
-        .send({ provider: 'google', providerId: '123', accessToken: 'token' })
+        .post('/api/v1/auth/oauth/2fa')
+        .send({ code: '123456' })
         .expect(401);
     });
   });

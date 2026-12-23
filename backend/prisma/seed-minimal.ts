@@ -1,13 +1,18 @@
 import { PrismaClient, UserRole } from '@prisma/client';
-import * as bcrypt from 'bcrypt';
+import { hashSeedPassword } from './password-hash';
 
 const prisma = new PrismaClient();
 
 async function main() {
+  // Creates accounts with well-known passwords: local development only.
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('seed-minimal is for local development only. Use prisma/seed.ts in production.');
+  }
+
   console.log('🌱 Starting minimal seed...');
 
   // Create admin user
-  const adminPasswordHash = await bcrypt.hash(process.env.SEED_ADMIN_PASSWORD || 'DevAdmin2024!', 10);
+  const adminPasswordHash = hashSeedPassword(process.env.SEED_ADMIN_PASSWORD || 'DevAdmin2024!');
   
   const admin = await prisma.user.upsert({
     where: { email: process.env.SEED_ADMIN_EMAIL || 'admin@example.com' },
@@ -25,7 +30,7 @@ async function main() {
   console.log('✅ Admin user created:', admin.email);
 
   // Create demo user
-  const demoPasswordHash = await bcrypt.hash('DemoUser123!', 10);
+  const demoPasswordHash = hashSeedPassword('DemoUser123!');
   
   const demoUser = await prisma.user.upsert({
     where: { email: 'demo@astropro.com' },

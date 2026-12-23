@@ -1,15 +1,15 @@
 import { api } from './client';
-import type { Notification, PaginatedResponse, NotificationFilters } from './types';
+import { toFlatPage, type ApiFlatPage } from './mappers';
+import type { Notification, PaginatedResponse } from './types';
+import { toQuery } from '@/lib/utils/format';
 
 export const notificationsApi = {
-  async list(filters: NotificationFilters = {}): Promise<PaginatedResponse<Notification>> {
-    const params = new URLSearchParams();
-    Object.entries(filters).forEach(([key, value]) => {
-      if (value !== undefined && value !== null) {
-        params.append(key, String(value));
-      }
-    });
-    return api.get(`/notifications?${params.toString()}`);
+  /** unread: how many there are in all, not only on this page. */
+  async list(
+    filters: { page?: number; limit?: number; unreadOnly?: boolean } = {},
+  ): Promise<PaginatedResponse<Notification> & { unread: number }> {
+    const page = await api.get<ApiFlatPage<Notification> & { unread: number }>(`/notifications${toQuery(filters)}`);
+    return { ...toFlatPage(page), unread: page.unread };
   },
 
   async markRead(id: string): Promise<void> {
@@ -18,10 +18,5 @@ export const notificationsApi = {
 
   async markAllRead(): Promise<void> {
     await api.patch('/notifications/read-all', {});
-  },
-
-  async channels(): Promise<string[]> {
-    const response = await api.get<{ channels: string[] }>('/notifications/channels');
-    return response.channels;
   },
 };

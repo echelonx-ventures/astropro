@@ -1,14 +1,16 @@
-import { IsString, IsOptional, IsEmail, IsEnum } from 'class-validator';
+import { IsIn, IsOptional, IsString, IsTimeZone, MaxLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class UpdateUserDto {
   @ApiProperty({ required: false })
   @IsString()
+  @MaxLength(100)
   @IsOptional()
   firstName?: string;
 
   @ApiProperty({ required: false })
   @IsString()
+  @MaxLength(100)
   @IsOptional()
   lastName?: string;
 
@@ -18,17 +20,18 @@ export class UpdateUserDto {
   phone?: string;
 
   @ApiProperty({ required: false })
-  @IsString()
+  @IsTimeZone()
   @IsOptional()
   timezone?: string;
 
   @ApiProperty({ required: false })
   @IsString()
+  @MaxLength(10)
   @IsOptional()
   locale?: string;
 
   @ApiProperty({ required: false })
-  @IsString()
+  @IsIn(['USD', 'EUR', 'GBP', 'INR'])
   @IsOptional()
   currency?: string;
 }

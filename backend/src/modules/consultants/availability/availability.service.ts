@@ -1,107 +1,117 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../database/prisma.service';
+import { addDays, safeTimezone, zonedDate, zonedTimeToUtc } from './zoned-time';
+
+const MAX_RANGE_DAYS = 62;
+
+export interface AvailabilitySlot {
+  start: string;
+  end: string;
+  startUTC: string;
+  available: boolean;
+  reason?: 'booked' | 'fully_booked';
+}
+
+interface SlotOptions {
+  /** Read through this transaction, so a booking sees the rows it has locked. */
+  db?: Prisma.TransactionClient;
+  /** Appointment to disregard: the one being rescheduled. */
+  ignoreAppointmentId?: string;
+}
 
 @Injectable()
 export class AvailabilityService {
   constructor(private prisma: PrismaService) {}
 
+  /**
+   * Bookable slots starting between startDate and endDate (inclusive).
+   * Weekly hours and exceptions are in the consultant's own timezone; the
+   * returned times are UTC instants. Past slots are left out.
+   */
   async getAvailableSlots(
     consultantId: string,
     startDate: Date,
     endDate: Date,
-    userTimezone: string,
-  ) {
-    const consultant = await this.prisma.consultant.findUnique({
-      where: { id: consultantId },
-      include: {
-        availability: true,
-        exceptions: true,
-      },
-    });
-
-    if (!consultant) return [];
-
-    const duration = consultant.appointmentDurationMinutes;
-    const slots: any[] = [];
-
-    const current = new Date(startDate);
-    while (current <= endDate) {
-      const dayOfWeek = current.getDay();
-      const dateStr = current.toISOString().split('T')[0];
-
-      // Check exceptions
-      const exception = consultant.exceptions.find(
-        e => e.date.toISOString().split('T')[0] === dateStr,
-      );
-
-      if (exception) {
-        if (!exception.isAvailable) {
-          current.setDate(current.getDate() + 1);
-          current.setHours(0, 0, 0, 0);
-          continue;
-        }
-      }
-
-      // Get day availability
-      const dayAvail = consultant.availability.filter(a => a.dayOfWeek === dayOfWeek && a.isAvailable);
-
-      for (const avail of dayAvail) {
-        const slotStart = new Date(current);
-        const startHour = avail.startTime.getUTCHours();
-        const startMin = avail.startTime.getUTCMinutes();
-        slotStart.setUTCHours(startHour, startMin, 0, 0);
-
-        const endHour = avail.endTime.getUTCHours();
-        const endMin = avail.endTime.getUTCMinutes();
-        const slotEnd = new Date(current);
-        slotEnd.setUTCHours(endHour, endMin, 0, 0);
-
-        // Generate slots
-        let slotTime = new Date(slotStart);
-        while (slotTime < slotEnd) {
-          const slotEndTime = new Date(slotTime.getTime() + duration * 60000);
-          if (slotEndTime > slotEnd) break;
-
-          slots.push({
-            start: slotTime.toISOString(),
-            end: slotEndTime.toISOString(),
-            startUTC: slotTime.toISOString(),
-            available: true,
-          });
-
-          slotTime = slotEndTime;
-        }
-      }
-
-      current.setDate(current.getDate() + 1);
-      current.setHours(0, 0, 0, 0);
+    options: SlotOptions = {},
+  ): Promise<AvailabilitySlot[]> {
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate < startDate) {
+      throw new BadRequestException('startDate and endDate must be valid dates, in order');
+    }
+    if (endDate.getTime() - startDate.getTime() > MAX_RANGE_DAYS * 86400000) {
+      throw new BadRequestException(`Date range cannot exceed ${MAX_RANGE_DAYS} days`);
     }
 
-    // Mark booked slots
-    const existingAppointments = await this.prisma.appointment.findMany({
+    const db = options.db ?? this.prisma;
+    const consultant = await db.consultant.findUnique({
+      where: { id: consultantId },
+      include: { availability: true, exceptions: true, user: { select: { timezone: true } } },
+    });
+    if (!consultant || !consultant.isAvailable || consultant.verificationStatus !== 'VERIFIED') return [];
+
+    const timezone = safeTimezone(consultant.user.timezone);
+    const duration = consultant.appointmentDurationMinutes;
+    const now = new Date();
+    const firstDay = zonedDate(startDate, timezone);
+    const lastDay = zonedDate(endDate, timezone);
+
+    // Whole days are loaded so the daily limit counts every appointment.
+    const appointments = await db.appointment.findMany({
       where: {
         consultantId,
         status: { notIn: ['CANCELLED', 'NO_SHOW'] },
-        scheduledAt: {
-          gte: startDate,
-          lte: endDate,
-        },
+        scheduledAt: { lt: zonedTimeToUtc(addDays(lastDay, 1), 0, timezone) },
+        endsAt: { gt: zonedTimeToUtc(firstDay, 0, timezone) },
+        ...(options.ignoreAppointmentId ? { id: { not: options.ignoreAppointmentId } } : {}),
       },
       select: { scheduledAt: true, endsAt: true },
     });
 
-    for (const slot of slots) {
-      const isBooked = existingAppointments.some(
-        apt =>
-          new Date(slot.start) >= apt.scheduledAt &&
-          new Date(slot.start) < apt.endsAt,
-      );
-      if (isBooked) {
-        slot.available = false;
-        slot.reason = 'booked';
+    const slots: AvailabilitySlot[] = [];
+    for (let day = firstDay; day <= lastDay; day = addDays(day, 1)) {
+      const exceptions = consultant.exceptions.filter((e) => e.date.toISOString().slice(0, 10) === day);
+      if (exceptions.some((e) => !e.isAvailable)) continue;
+
+      const dayOfWeek = new Date(`${day}T00:00:00Z`).getUTCDay();
+      const windows = consultant.availability.filter((a) => a.dayOfWeek === dayOfWeek && a.isAvailable);
+      const bookedToday = appointments.filter((a) => zonedDate(a.scheduledAt, timezone) === day).length;
+
+      for (const window of windows) {
+        const from = window.startTime.getUTCHours() * 60 + window.startTime.getUTCMinutes();
+        const until = window.endTime.getUTCHours() * 60 + window.endTime.getUTCMinutes();
+
+        for (let minute = from; minute + duration <= until; minute += duration) {
+          const start = zonedTimeToUtc(day, minute, timezone);
+          const end = new Date(start.getTime() + duration * 60000);
+          if (start < startDate || start > endDate || start <= now) continue;
+
+          const booked = appointments.some((a) => start < a.endsAt && end > a.scheduledAt);
+          const full = bookedToday >= consultant.maxDailyAppointments;
+          slots.push({
+            start: start.toISOString(),
+            end: end.toISOString(),
+            startUTC: start.toISOString(),
+            available: !booked && !full,
+            ...(booked ? { reason: 'booked' as const } : full ? { reason: 'fully_booked' as const } : {}),
+          });
+        }
       }
     }
 
-    return slots;
+    return slots.sort((a, b) => a.start.localeCompare(b.start));
+  }
+
+  /** Throws unless a free slot starts at exactly this instant. */
+  async assertSlotOpen(consultantId: string, start: Date, options: SlotOptions = {}): Promise<void> {
+    if (start <= new Date()) {
+      throw new BadRequestException('Appointments must be booked in the future');
+    }
+    const slots = await this.getAvailableSlots(consultantId, start, start, options);
+    if (slots.length === 0) {
+      throw new BadRequestException('The consultant is not available at this time');
+    }
+    if (!slots.some((slot) => slot.available)) {
+      throw new BadRequestException('Time slot is already booked');
+    }
   }
 }

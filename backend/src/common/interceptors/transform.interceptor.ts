@@ -1,10 +1,10 @@
-import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import { CallHandler, ExecutionContext, Injectable, NestInterceptor, StreamableFile } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 
 /**
  * Wraps successful responses in a consistent `{ data: ... }` envelope.
- * Controllers that already return `{ data: ... }` pass through untouched.
+ * Files, and bodies that already are `{ data: ... }`, pass through untouched.
  */
 @Injectable()
 export class TransformInterceptor implements NestInterceptor {
@@ -12,9 +12,8 @@ export class TransformInterceptor implements NestInterceptor {
     return next.handle().pipe(
       map((body) => {
         if (
-          body !== null &&
-          typeof body === 'object' &&
-          'data' in (body as Record<string, unknown>)
+          body instanceof StreamableFile ||
+          (body !== null && typeof body === 'object' && 'data' in (body as Record<string, unknown>))
         ) {
           return body;
         }

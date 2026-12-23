@@ -1,21 +1,14 @@
 import { IsString, Length, Matches } from 'class-validator';
 
-export class SetupTwoFactorResponseDto {
-  secret: string;
-  otpauthUrl: string;
-  backupCodes: string[];
-}
-
 export class VerifyTwoFactorDto {
   @IsString()
-  @Length(6, 6)
-  @Matches(/^\d{6}$/, { message: 'twoFactorCode must be a 6-digit code' })
+  @Matches(/^\d{6}$/, { message: 'code must be a 6-digit code' })
   code: string;
 }
 
-export class DisableTwoFactorDto {
+/** Where the user already has two-factor on: an app code or a backup code. */
+export class SecondFactorDto {
   @IsString()
-  @Length(6, 6)
-  @Matches(/^\d{6}$/, { message: 'code must be a 6-digit code' })
+  @Length(6, 20)
   code: string;
 }

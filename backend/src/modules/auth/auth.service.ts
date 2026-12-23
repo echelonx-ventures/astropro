@@ -1,5 +1,4 @@
 import {
-  HttpCode,
   Injectable,
   ConflictException,
   ForbiddenException,
@@ -10,6 +9,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { v4 as uuidv4 } from 'uuid';
+import { Prisma, User } from '@prisma/client';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../../database/prisma.service';
 import { RedisService } from '../../redis/redis.service';
@@ -19,11 +19,13 @@ import { SessionService } from './session.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { LEGAL_VERSION } from './legal-version';
 
 export interface OAuthUserData {
   provider: string;
   providerId: string;
   email: string;
+  emailVerified: boolean;
   firstName: string;
   lastName: string;
   avatarUrl?: string;
@@ -50,6 +52,18 @@ export interface AuthResponse {
   };
   tokens: TokenPair;
 }
+
+/** error is the code shown by the login or settings page. */
+export type OAuthResult =
+  | AuthResponse
+  | { twoFactorToken: string }
+  | { linked: true }
+  | { error: string; linking?: boolean };
+
+const TWO_FACTOR_ATTEMPTS = 5;
+const TWO_FACTOR_LOCK_SECONDS = 1800;
+const OAUTH_TWO_FACTOR_SECONDS = 300;
+const REFRESH_OVERLAP_MS = 30_000;
 
 @Injectable()
 export class AuthService {
@@ -111,14 +125,14 @@ export class AuthService {
           {
             userId: newUser.id,
             consentType: 'TERMS_OF_SERVICE',
-            version: '2.1',
+            version: LEGAL_VERSION,
             ipAddress: ipAddress || null,
             userAgent: userAgent || null,
           },
           {
             userId: newUser.id,
             consentType: 'PRIVACY_POLICY',
-            version: '2.1',
+            version: LEGAL_VERSION,
             ipAddress: ipAddress || null,
             userAgent: userAgent || null,
           },
@@ -156,15 +170,9 @@ export class AuthService {
       where: { email: dto.email.toLowerCase() },
     });
 
-    if (!user) {
-      throw new UnauthorizedException('Invalid email or password');
-    }
-
-    if (user.status !== 'ACTIVE') {
-      throw new ForbiddenException('Account is not active');
-    }
-
-    if (!user.passwordHash) {
+    if (!user?.passwordHash) {
+      // Take as long as a real check, so timing does not reveal who has an account.
+      await this.passwordService.hash(dto.password);
       throw new UnauthorizedException('Invalid email or password');
     }
 
@@ -188,22 +196,15 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    // Check 2FA
+    if (user.status !== 'ACTIVE') {
+      throw new ForbiddenException('Account is not active');
+    }
+
     if (user.twoFactorEnabled) {
       if (!dto.twoFactorCode) {
         return { requiresTwoFactor: true };
       }
-
-      // Decrypt the TOTP secret from storage
-      const secretData = JSON.parse(user.twoFactorSecret!);
-      const decryptedSecret = this.cryptoService.decrypt(secretData);
-
-      const isValid2FA = await this.sessionService.verifyTotp(
-        decryptedSecret,
-        dto.twoFactorCode,
-      );
-
-      if (!isValid2FA) {
+      if (!(await this.checkSecondFactor(user, dto.twoFactorCode))) {
         throw new UnauthorizedException('Invalid two-factor code');
       }
     }
@@ -211,7 +212,16 @@ export class AuthService {
     // Clear failed login attempts
     await this.redis.del(failedAttemptsKey);
 
-    // Update last login
+    return this.startSession(user, 'password', ipAddress, userAgent);
+  }
+
+  /** The last step of every way to sign in. */
+  private async startSession(
+    user: User,
+    method: 'password' | 'google',
+    ipAddress?: string,
+    userAgent?: string,
+  ): Promise<AuthResponse> {
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
@@ -220,36 +230,76 @@ export class AuthService {
       },
     });
 
-    // Audit log
-    await this.prisma.auditLog.create({
-      data: {
-        userId: user.id,
-        action: 'LOGIN_SUCCESS',
-        entityType: 'User',
-        entityId: user.id,
-        ipAddress,
-        userAgent,
-        newValues: { method: 'password', twoFactorUsed: !!user.twoFactorEnabled },
-      },
-    }).catch((err) => {
-      this.configService.get('NODE_ENV') !== 'production' && console.warn('Audit log failed:', err);
-    });
+    await this.audit(user.id, 'LOGIN_SUCCESS', { method, twoFactorUsed: user.twoFactorEnabled }, ipAddress, userAgent);
 
-    // Generate tokens
     const tokens = await this.generateTokenPair(user.id);
-
-    // Store refresh token
-    await this.sessionService.createRefreshToken(
-      user.id,
-      tokens.refreshToken,
-      ipAddress,
-      userAgent,
-    );
+    await this.sessionService.createRefreshToken(user.id, tokens.refreshToken, ipAddress, userAgent);
 
     return {
       user: this.mapUserResponse(user),
       tokens,
     };
+  }
+
+  /** The audit trail is best effort: failing to write it must not lock users out. */
+  private async audit(
+    userId: string,
+    action: string,
+    newValues?: Prisma.InputJsonValue,
+    ipAddress?: string,
+    userAgent?: string,
+  ): Promise<void> {
+    await this.prisma.auditLog
+      .create({ data: { userId, action, entityType: 'User', entityId: userId, newValues, ipAddress, userAgent } })
+      .catch((err: Error) => console.error(`Audit log entry ${action} failed: ${err.message}`));
+  }
+
+  /** Asks again for whatever the account signs in with, before a step that cannot be undone. */
+  async confirmIdentity(userId: string, password?: string, code?: string): Promise<void> {
+    const user = await this.requireUser(userId);
+    if (user.passwordHash && !(password && (await this.passwordService.verify(password, user.passwordHash)))) {
+      throw new BadRequestException('Your password is not correct');
+    }
+    if (user.twoFactorEnabled && !(code && (await this.checkSecondFactor(user, code)))) {
+      throw new BadRequestException('The code is not correct');
+    }
+  }
+
+  /**
+   * Checks an authenticator code or a backup code, which is used up by this.
+   *
+   * The attempt is counted before the check and by account, so guessing the six
+   * digits is hopeless even with the right password and many addresses.
+   */
+  private async checkSecondFactor(user: User, code: string): Promise<boolean> {
+    const key = `failed_2fa:${user.id}`;
+    if ((await this.redis.increment(key, TWO_FACTOR_LOCK_SECONDS)) > TWO_FACTOR_ATTEMPTS) {
+      throw new ForbiddenException('Too many wrong codes. Please try again in 30 minutes');
+    }
+
+    const input = code.replace(/[^0-9a-z]/gi, '').toUpperCase();
+    const valid = /^\d{6}$/.test(input)
+      ? await this.sessionService.verifyTotp(this.readTwoFactorSecret(user), input)
+      : await this.useBackupCode(user, input);
+    if (valid) await this.redis.del(key);
+    return valid;
+  }
+
+  private readTwoFactorSecret(user: User): string {
+    return this.cryptoService.decrypt(JSON.parse(user.twoFactorSecret!));
+  }
+
+  private async useBackupCode(user: User, code: string): Promise<boolean> {
+    if (!user.twoFactorBackupCodes) return false;
+    const stored: string[] = JSON.parse(user.twoFactorBackupCodes);
+    const remaining = stored.filter((hash) => hash !== this.hashToken(code));
+    if (remaining.length === stored.length) return false;
+    // Matching on the old list makes a code work once, even for two requests at the same moment.
+    const { count } = await this.prisma.user.updateMany({
+      where: { id: user.id, twoFactorBackupCodes: user.twoFactorBackupCodes },
+      data: { twoFactorBackupCodes: JSON.stringify(remaining) },
+    });
+    return count === 1;
   }
 
   async forgotPassword(email: string): Promise<void> {
@@ -296,45 +346,60 @@ export class AuthService {
   }
 
   async resetPassword(token: string, password: string): Promise<void> {
-    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const invalid = () => new BadRequestException('Invalid or expired reset token');
+    const tokenHash = this.hashToken(token);
 
     const resetToken = await this.prisma.passwordResetToken.findUnique({
       where: { tokenHash },
+      include: { user: { select: { emailVerifiedAt: true } } },
     });
+    if (!resetToken || resetToken.usedAt || resetToken.expiresAt < new Date()) throw invalid();
 
-    if (!resetToken || resetToken.usedAt || resetToken.expiresAt < new Date()) {
-      throw new BadRequestException('Invalid or expired reset token');
-    }
-
-    // Hash new password
     const passwordHash = await this.passwordService.hash(password);
 
-    // Update user password and mark token as used
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.passwordResetToken.updateMany({
+        where: { tokenHash, usedAt: null },
+        data: { usedAt: new Date() },
+      });
+      if (count === 0) throw invalid();
+      // Older links still in the inbox stop working too.
+      await tx.passwordResetToken.updateMany({
+        where: { userId: resetToken.userId, usedAt: null },
+        data: { usedAt: new Date() },
+      });
+      await tx.user.update({
+        where: { id: resetToken.userId },
+        // The link was sent to this address, so it belongs to the user.
+        data: { passwordHash, emailVerifiedAt: resetToken.user.emailVerifiedAt ?? new Date() },
+      });
+    });
+
+    await this.sessionService.revokeTokenChain(resetToken.userId);
+    await this.audit(resetToken.userId, 'PASSWORD_RESET_COMPLETED');
+  }
+
+  /** Changes the password and signs out every other device. */
+  async changePassword(userId: string, currentPassword: string, newPassword: string, refreshToken?: string): Promise<void> {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    if (!user.passwordHash) {
+      throw new BadRequestException('Your account has no password yet. Use "Forgot password" on the login page to set one');
+    }
+    if (!(await this.passwordService.verify(currentPassword, user.passwordHash))) {
+      throw new BadRequestException('Your current password is not correct');
+    }
+
     await this.prisma.$transaction([
       this.prisma.user.update({
-        where: { id: resetToken.userId },
-        data: { passwordHash },
+        where: { id: userId },
+        data: { passwordHash: await this.passwordService.hash(newPassword) },
       }),
-      this.prisma.passwordResetToken.update({
-        where: { tokenHash },
-        data: { usedAt: new Date() },
+      this.prisma.refreshToken.updateMany({
+        where: { userId, revokedAt: null, ...(refreshToken && { tokenHash: { not: this.hashToken(refreshToken) } }) },
+        data: { revokedAt: new Date() },
       }),
     ]);
-
-    // Revoke all refresh tokens for security
-    await this.sessionService.revokeTokenChain(resetToken.userId);
-
-    // Audit log
-    await this.prisma.auditLog.create({
-      data: {
-        userId: resetToken.userId,
-        action: 'PASSWORD_RESET_COMPLETED',
-        entityType: 'User',
-        entityId: resetToken.userId,
-      },
-    }).catch((err) => {
-      this.configService.get('NODE_ENV') !== 'production' && console.warn('Audit log failed:', err);
-    });
+    await this.audit(userId, 'PASSWORD_CHANGED');
   }
 
   /**
@@ -361,9 +426,16 @@ export class AuthService {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
-    if (storedToken.revokedAt) {
-      // Token reuse detected - revoke entire chain for security
-      await this.sessionService.revokeTokenChain(storedToken.userId);
+    // Two tabs, or two requests of one page, often refresh at the same moment.
+    // The one that comes second gets its own pair instead of being thrown out.
+    const justRotated =
+      Boolean(storedToken.revokedAt && storedToken.replacedByTokenHash) &&
+      Date.now() - storedToken.revokedAt!.getTime() < REFRESH_OVERLAP_MS;
+
+    if (storedToken.revokedAt && !justRotated) {
+      // An exchanged token that turns up later was probably stolen: end every
+      // session. One revoked by a logout or password change is merely dead.
+      if (storedToken.replacedByTokenHash) await this.sessionService.revokeTokenChain(storedToken.userId);
       throw new UnauthorizedException('Refresh token has been revoked');
     }
 
@@ -374,14 +446,15 @@ export class AuthService {
     // Generate new token pair
     const tokens = await this.generateTokenPair(storedToken.userId);
 
-    // Rotate refresh token: revoke old, create new
-    await this.prisma.refreshToken.update({
-      where: { tokenHash },
-      data: {
-        revokedAt: new Date(),
-        replacedByTokenHash: this.hashToken(tokens.refreshToken),
-      },
-    });
+    if (!justRotated) {
+      await this.prisma.refreshToken.update({
+        where: { tokenHash },
+        data: {
+          revokedAt: new Date(),
+          replacedByTokenHash: this.hashToken(tokens.refreshToken),
+        },
+      });
+    }
 
     await this.sessionService.createRefreshToken(
       storedToken.userId,
@@ -425,296 +498,177 @@ export class AuthService {
     await this.redis.setex(`blacklist:token:${accessTokenJti}`, 900, '1');
   }
 
-  async validateOAuthUser(data: OAuthUserData): Promise<AuthResponse> {
-    const { provider, providerId, email, firstName, lastName, avatarUrl, accessToken, refreshToken } = data;
+  /** Google has confirmed who this is; decide which account, if any, they get into. */
+  async validateOAuthUser(
+    data: OAuthUserData,
+    context: { linkAccessToken?: string; ipAddress?: string; userAgent?: string } = {},
+  ): Promise<OAuthResult> {
+    const { provider, providerId, accessToken, refreshToken } = data;
+    const grant = { accessToken, refreshToken, tokenExpiresAt: new Date(Date.now() + 3600000) };
 
-    // Check if OAuth account already exists
-    const existingOAuth = await this.prisma.oauthAccount.findUnique({
-      where: {
-        provider_providerAccountId: {
-          provider,
-          providerAccountId: providerId,
-        },
-      },
+    const account = await this.prisma.oauthAccount.findUnique({
+      where: { provider_providerAccountId: { provider, providerAccountId: providerId } },
       include: { user: true },
     });
 
-    if (existingOAuth) {
-      // OAuth account exists, log in the user
-      const user = existingOAuth.user;
-
-      // Update avatar if not set
-      if (avatarUrl && !user.avatarUrl) {
-        await this.prisma.user.update({
-          where: { id: user.id },
-          data: { avatarUrl },
+    if (context.linkAccessToken !== undefined) {
+      const signedIn = await this.verifyAccessToken(context.linkAccessToken).catch(() => null);
+      if (!signedIn?.sub) return { error: 'oauth_failed', linking: true };
+      if (account && account.userId !== signedIn.sub) return { error: 'oauth_in_use', linking: true };
+      if (!account) {
+        await this.prisma.oauthAccount.create({
+          data: { userId: signedIn.sub, provider, providerAccountId: providerId, ...grant },
         });
+        await this.audit(signedIn.sub, 'OAUTH_LINKED', { provider });
       }
-
-      // Update OAuth tokens
-      await this.prisma.oauthAccount.update({
-        where: { id: existingOAuth.id },
-        data: {
-          accessToken,
-          refreshToken,
-          tokenExpiresAt: new Date(Date.now() + 3600000), // 1 hour
-        },
-      });
-
-      // Generate tokens
-      const tokens = await this.generateTokenPair(user.id);
-
-      // Store refresh token
-      await this.sessionService.createRefreshToken(
-        user.id,
-        tokens.refreshToken,
-      );
-
-      return {
-        user: this.mapUserResponse(user),
-        tokens,
-      };
+      return { linked: true };
     }
 
-    // Check if user exists with same email
-    const existingUser = await this.prisma.user.findUnique({
-      where: { email: email.toLowerCase() },
-    });
-
-    if (existingUser) {
-      // Link OAuth account to existing user
-      await this.prisma.oauthAccount.create({
-        data: {
-          userId: existingUser.id,
-          provider,
-          providerAccountId: providerId,
-          accessToken,
-          refreshToken,
-          tokenExpiresAt: new Date(Date.now() + 3600000),
-        },
-      });
-
-      // Update avatar if not set
-      if (avatarUrl && !existingUser.avatarUrl) {
-        await this.prisma.user.update({
-          where: { id: existingUser.id },
-          data: { avatarUrl },
+    let user: User;
+    if (account) {
+      user = account.user;
+      await this.prisma.oauthAccount.update({ where: { id: account.id }, data: grant });
+    } else {
+      if (!data.email || !data.emailVerified) return { error: 'oauth_unverified' };
+      const existing = await this.prisma.user.findUnique({ where: { email: data.email.toLowerCase() } });
+      if (existing) {
+        // Nobody has shown that this account's address is theirs. Someone may have
+        // signed up with another person's address and be waiting for them to
+        // join it, so the owner has to sign in or reset the password first.
+        if (!existing.emailVerifiedAt) return { error: 'oauth_link_required' };
+        await this.prisma.oauthAccount.create({
+          data: { userId: existing.id, provider, providerAccountId: providerId, ...grant },
         });
+        user = existing;
+      } else {
+        user = await this.createOAuthUser(data, grant);
       }
-
-      // Generate tokens
-      const tokens = await this.generateTokenPair(existingUser.id);
-
-      // Store refresh token
-      await this.sessionService.createRefreshToken(
-        existingUser.id,
-        tokens.refreshToken,
-      );
-
-      return {
-        user: this.mapUserResponse(existingUser),
-        tokens,
-      };
     }
 
-    // Create new user with OAuth
-    const user = await this.prisma.$transaction(async (tx) => {
-      const newUser = await tx.user.create({
+    if (user.status !== 'ACTIVE') return { error: 'account_inactive' };
+
+    if (user.twoFactorEnabled) {
+      const twoFactorToken = randomBytes(32).toString('hex');
+      await this.redis.setex(`oauth_2fa:${this.hashToken(twoFactorToken)}`, OAUTH_TWO_FACTOR_SECONDS, user.id);
+      return { twoFactorToken };
+    }
+    return this.startSession(user, 'google', context.ipAddress, context.userAgent);
+  }
+
+  /** Second step of a Google sign-in for a user with two-factor on. */
+  async completeOAuthTwoFactor(twoFactorToken: string, code: string, ipAddress?: string, userAgent?: string): Promise<AuthResponse> {
+    const expired = () => new UnauthorizedException('This sign-in has expired. Please start again');
+    const key = `oauth_2fa:${this.hashToken(twoFactorToken)}`;
+    const userId = await this.redis.get(key);
+    const user = userId ? await this.prisma.user.findUnique({ where: { id: userId } }) : null;
+    if (!user || user.status !== 'ACTIVE') throw expired();
+
+    if (!(await this.checkSecondFactor(user, code))) throw new BadRequestException('Invalid two-factor code');
+    if (!(await this.redis.take(key))) throw expired();
+    return this.startSession(user, 'google', ipAddress, userAgent);
+  }
+
+  private createOAuthUser(
+    data: OAuthUserData,
+    grant: { accessToken: string; refreshToken?: string; tokenExpiresAt: Date },
+  ): Promise<User> {
+    return this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
         data: {
-          email: email.toLowerCase(),
-          firstName: firstName || 'User',
-          lastName: lastName || '',
-          avatarUrl: avatarUrl || null,
-          passwordHash: null, // OAuth users don't have password
+          email: data.email.toLowerCase(),
+          firstName: data.firstName || 'User',
+          lastName: data.lastName || '',
+          avatarUrl: data.avatarUrl || null,
+          passwordHash: null,
           timezone: 'UTC',
           locale: 'en',
           currency: 'USD',
-          emailVerifiedAt: new Date(), // OAuth emails are pre-verified
+          emailVerifiedAt: new Date(),
         },
       });
-
-      await tx.userPreferences.create({
-        data: { userId: newUser.id },
-      });
-
+      await tx.userPreferences.create({ data: { userId: user.id } });
       await tx.oauthAccount.create({
-        data: {
-          userId: newUser.id,
-          provider,
-          providerAccountId: providerId,
-          accessToken,
-          refreshToken,
-          tokenExpiresAt: new Date(Date.now() + 3600000),
-        },
+        data: { userId: user.id, provider: data.provider, providerAccountId: data.providerId, ...grant },
       });
-
       await tx.consent.createMany({
-        data: [
-          {
-            userId: newUser.id,
-            consentType: 'TERMS_OF_SERVICE',
-            version: '2.1',
-            ipAddress: null,
-            userAgent: 'OAuth registration',
-          },
-          {
-            userId: newUser.id,
-            consentType: 'PRIVACY_POLICY',
-            version: '2.1',
-            ipAddress: null,
-            userAgent: 'OAuth registration',
-          },
-        ],
+        data: ['TERMS_OF_SERVICE' as const, 'PRIVACY_POLICY' as const].map((consentType) => ({
+          userId: user.id,
+          consentType,
+          version: LEGAL_VERSION,
+          ipAddress: null,
+          userAgent: 'OAuth registration',
+        })),
       });
-
-      return newUser;
+      return user;
     });
-
-    // Generate tokens
-    const tokens = await this.generateTokenPair(user.id);
-
-    // Store refresh token
-    await this.sessionService.createRefreshToken(
-      user.id,
-      tokens.refreshToken,
-    );
-
-    return {
-      user: this.mapUserResponse(user),
-      tokens,
-    };
   }
 
-  /** Setup TOTP 2FA for the current user. Returns secret, QR URL and one-time backup codes. */
-  async setupTwoFactor(userId: string) {
+  private async requireUser(userId: string): Promise<User> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
+    return user;
+  }
+
+  /** First step of turning two-factor on; it takes effect in verifyTwoFactor. */
+  async setupTwoFactor(userId: string) {
+    const user = await this.requireUser(userId);
     if (user.twoFactorEnabled) throw new BadRequestException('Two-factor is already enabled');
 
-    const { secret, qrCodeUrl, backupCodes } =
-      await this.sessionService.generateTotpSecret();
-
-    const hashed = backupCodes.map((c) => this.hashToken(c));
-
-    // Encrypt the TOTP secret before storing
-    const encryptedSecret = this.cryptoService.encrypt(secret);
-
+    const { secret, otpauthUrl, backupCodes } = await this.sessionService.generateTotpSecret();
     await this.prisma.user.update({
       where: { id: userId },
       data: {
-        twoFactorSecret: JSON.stringify(encryptedSecret),
-        twoFactorBackupCodes: JSON.stringify(hashed),
+        twoFactorSecret: JSON.stringify(this.cryptoService.encrypt(secret)),
+        twoFactorBackupCodes: JSON.stringify(backupCodes.map((code) => this.hashToken(code))),
       },
     });
+    await this.audit(userId, '2FA_SETUP_INITIATED');
 
-    // Audit log
-    await this.prisma.auditLog.create({
-      data: {
-        userId,
-        action: '2FA_SETUP_INITIATED',
-        entityType: 'User',
-        entityId: userId,
-        newValues: { twoFactorEnabled: false, hasBackupCodes: true },
-      },
-    }).catch((err) => {
-      this.configService.get('NODE_ENV') !== 'production' && console.warn('Audit log failed:', err);
-    });
-
-    return { secret, qrCodeUrl, backupCodes };
+    return { secret, otpauthUrl, backupCodes };
   }
 
-  /** Verify a TOTP code to enable 2FA after setup. */
+  // A wrong code below is a 400, not a 401: the session itself is fine, and the
+  // website answers a 401 by renewing the session and going to the login page.
+
   async verifyTwoFactor(userId: string, code: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new NotFoundException('User not found');
+    const user = await this.requireUser(userId);
     if (!user.twoFactorSecret) throw new BadRequestException('2FA setup not initiated');
     if (user.twoFactorEnabled) throw new BadRequestException('Two-factor is already enabled');
+    if (!(await this.sessionService.verifyTotp(this.readTwoFactorSecret(user), code))) {
+      throw new BadRequestException('Invalid verification code');
+    }
 
-    // Decrypt the TOTP secret from storage
-    const secretData = JSON.parse(user.twoFactorSecret);
-    const decryptedSecret = this.cryptoService.decrypt(secretData);
-
-    const valid = this.sessionService.verifyTotp(decryptedSecret, code);
-    if (!valid) throw new UnauthorizedException('Invalid verification code');
-
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { twoFactorEnabled: true },
-    });
-
-    // Audit log
-    await this.prisma.auditLog.create({
-      data: {
-        userId,
-        action: '2FA_ENABLED',
-        entityType: 'User',
-        entityId: userId,
-        newValues: { twoFactorEnabled: true },
-      },
-    }).catch((err) => {
-      this.configService.get('NODE_ENV') !== 'production' && console.warn('Audit log failed:', err);
-    });
-
+    await this.prisma.user.update({ where: { id: userId }, data: { twoFactorEnabled: true } });
+    await this.audit(userId, '2FA_ENABLED');
     return { enabled: true };
   }
 
-  /** Disable 2FA after verifying a TOTP or backup code. */
   async disableTwoFactor(userId: string, code: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new NotFoundException('User not found');
+    const user = await this.requireUser(userId);
     if (!user.twoFactorEnabled) throw new BadRequestException('Two-factor is not enabled');
-
-    let method = 'totp';
-
-    // Try backup code first
-    if (user.twoFactorBackupCodes) {
-      const stored: string[] = JSON.parse(user.twoFactorBackupCodes);
-      const idx = stored.findIndex((h) => this.hashToken(code) === h);
-      if (idx !== -1) {
-        stored.splice(idx, 1);
-        method = 'backup_code';
-      }
-    }
-
-    if (method !== 'backup_code') {
-      // Decrypt the TOTP secret from storage
-      const secretData = JSON.parse(user.twoFactorSecret!);
-      const decryptedSecret = this.cryptoService.decrypt(secretData);
-
-      const valid = this.sessionService.verifyTotp(decryptedSecret, code);
-      if (!valid) throw new UnauthorizedException('Invalid code');
-    }
+    if (!(await this.checkSecondFactor(user, code))) throw new BadRequestException('Invalid code');
 
     await this.prisma.user.update({
       where: { id: userId },
-      data: {
-        twoFactorEnabled: false,
-        twoFactorSecret: null,
-        twoFactorBackupCodes: null,
-      },
+      data: { twoFactorEnabled: false, twoFactorSecret: null, twoFactorBackupCodes: null },
     });
-
-    return { disabled: true, method };
+    await this.audit(userId, '2FA_DISABLED');
+    return { disabled: true };
   }
 
-  /** Generate fresh backup codes for a user who has 2FA enabled. */
-  async regenerateBackupCodes(userId: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new NotFoundException('User not found');
+  /** Replaces all backup codes. */
+  async regenerateBackupCodes(userId: string, code: string) {
+    const user = await this.requireUser(userId);
     if (!user.twoFactorEnabled) throw new BadRequestException('Two-factor is not enabled');
+    if (!(await this.checkSecondFactor(user, code))) throw new BadRequestException('Invalid code');
 
-    const codes: string[] = [];
-    for (let i = 0; i < 8; i++) {
-      codes.push(randomBytes(5).toString('hex').toUpperCase());
-    }
-    const hashed = codes.map((c) => this.hashToken(c));
-
+    const backupCodes = this.sessionService.generateBackupCodes();
     await this.prisma.user.update({
       where: { id: userId },
-      data: { twoFactorBackupCodes: JSON.stringify(hashed) },
+      data: { twoFactorBackupCodes: JSON.stringify(backupCodes.map((backupCode) => this.hashToken(backupCode))) },
     });
-
-    return { backupCodes: codes };
+    await this.audit(userId, '2FA_BACKUP_CODES_REPLACED');
+    return { backupCodes };
   }
 
   private async generateTokenPair(userId: string): Promise<TokenPair> {

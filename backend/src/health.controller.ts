@@ -2,12 +2,14 @@ import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { Public } from './common/decorators/public.decorator';
 import { PrismaService } from './database/prisma.service';
 import { RedisService } from './redis/redis.service';
+import { VirusScannerService } from './modules/documents/virus-scanner.service';
 
 @Controller('health')
 export class HealthController {
   constructor(
     private prisma: PrismaService,
     private redis: RedisService,
+    private scanner: VirusScannerService,
   ) {}
 
   @Public()
@@ -34,6 +36,9 @@ export class HealthController {
     } catch {
       checks.redis = { status: 'error' };
     }
+
+    // Not part of readiness: without it only uploads stop.
+    if (this.scanner.isConfigured) checks.antivirus = { status: await this.scanner.status() };
 
     const isHealthy = Object.values(checks).every(c => c.status === 'ok');
 

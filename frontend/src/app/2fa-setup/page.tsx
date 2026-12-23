@@ -1,27 +1,29 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/providers/auth-provider';
 import { authApi } from '@/lib/api';
 import type { TwoFactorSetupResponse } from '@/lib/api/types';
+import { BackupCodes } from '@/components/backup-codes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { toast } from '@/components/ui/use-toast';
-import { Loader2, Shield, AlertCircle, CheckCircle, Copy, Eye, EyeOff } from 'lucide-react';
+import { Loader2, Shield, CheckCircle, Copy, Eye, EyeOff } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
+import { SiteFooter } from '@/components/layout/site-footer';
 
 export default function TwoFactorSetupPage() {
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, refreshUser } = useAuth();
   const router = useRouter();
   const [setupData, setSetupData] = useState<TwoFactorSetupResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [verifying, setVerifying] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
-  const [backupCodes, setBackupCodes] = useState<string[]>([]);
-  const [showBackupCodes, setShowBackupCodes] = useState(false);
+  const [enabled, setEnabled] = useState(false);
+  const requested = useRef(false);
   const [code, setCode] = useState('');
 
   useEffect(() => {
@@ -31,10 +33,12 @@ export default function TwoFactorSetupPage() {
   }, [user, authLoading, router]);
 
   useEffect(() => {
-    if (user) {
-      fetchSetup();
-    }
-  }, [user]);
+    // Every request makes a new secret, so ask once per visit.
+    if (!user || requested.current) return;
+    requested.current = true;
+    if (user.twoFactorEnabled) router.replace('/settings');
+    else fetchSetup();
+  }, [user, router]);
 
   const fetchSetup = async () => {
     try {
@@ -57,7 +61,8 @@ export default function TwoFactorSetupPage() {
       setVerifying(true);
       await authApi.verifyTwoFactor({ code });
       toast({ title: 'Success', description: 'Two-factor authentication enabled!' });
-      router.push('/settings');
+      setEnabled(true);
+      await refreshUser();
     } catch (error: unknown) {
       const err = error as { data?: { message?: string } };
       toast({ title: 'Error', description: err.data?.message || 'Invalid code', variant: 'destructive' });
@@ -108,29 +113,33 @@ export default function TwoFactorSetupPage() {
                 <Loader2 className="mx-auto h-8 w-8 animate-spin text-primary" />
               </CardContent>
             </Card>
+          ) : enabled && setupData ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <CheckCircle className="h-5 w-5 text-green-600" />
+                  Two-factor is on: save your backup codes
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <BackupCodes codes={setupData.backupCodes} />
+                <Button className="w-full" onClick={() => router.push('/settings')}>
+                  I have saved them
+                </Button>
+              </CardContent>
+            </Card>
           ) : setupData ? (
             <Card>
               <CardHeader>
                 <CardTitle>Setup Authenticator App</CardTitle>
                 <CardDescription>
-                  Scan the QR code or enter the secret key in your authenticator app (Google Authenticator, Authy, etc.)
+                  In your authenticator app (Google Authenticator, Authy, etc.) add an account and enter this setup key. The key type is time-based.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
                 <div className="text-center space-y-4">
-                  {setupData.qrCode && (
-                    <div>
-                      <img
-                        src={`data:image/png;base64,${setupData.qrCode}`}
-                        alt="2FA QR Code"
-                        className="mx-auto border rounded-lg p-4 bg-white dark:bg-black"
-                        width={200}
-                        height={200}
-                      />
-                    </div>
-                  )}
                   <div className="space-y-2">
-                    <Label>Secret Key</Label>
+                    <Label>Setup Key</Label>
                     <div className="flex items-center gap-2">
                       <Input
                         value={showSecret ? setupData.secret : '••••••••••••••••'}
@@ -144,7 +153,12 @@ export default function TwoFactorSetupPage() {
                         <Copy className="h-4 w-4" />
                       </Button>
                     </div>
-                    <p className="text-xs text-muted-foreground">Keep this secret safe!</p>
+                    <p className="text-xs text-muted-foreground">
+                      Keep this key private. On your phone?{' '}
+                      <a href={setupData.otpauthUrl} className="underline">
+                        Open in your authenticator app
+                      </a>
+                    </p>
                   </div>
                 </div>
 
@@ -171,46 +185,13 @@ export default function TwoFactorSetupPage() {
             </Card>
           ) : null}
 
-          {backupCodes.length > 0 && (
-            <Card className="mt-6 border-destructive">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-destructive">
-                  <AlertCircle className="h-5 w-5" />
-                  Backup Codes
-                </CardTitle>
-                <CardDescription>
-                  Save these codes in a safe place. Each code can be used once if you lose access to your authenticator app.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button variant="outline" onClick={() => setShowBackupCodes(!showBackupCodes)} className="w-full mb-4">
-                  {showBackupCodes ? 'Hide' : 'Show'} Backup Codes
-                </Button>
-                {showBackupCodes && (
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {backupCodes.map((code, index) => (
-                      <div key={index} className="flex items-center justify-between p-2 bg-muted rounded">
-                        <code className="font-mono text-sm">{code}</code>
-                        <Button variant="ghost" size="icon" onClick={() => copyToClipboard(code)}>
-                          <Copy className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
-
           <p className="text-center text-sm text-muted-foreground mt-6">
             <a href="/settings" className="underline">Back to Settings</a>
           </p>
         </div>
       </main>
 
-      <footer className="border-t py-6 text-center text-sm text-muted-foreground">
-        © {new Date().getFullYear()} Consultancy Platform
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

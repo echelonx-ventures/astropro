@@ -48,6 +48,7 @@ export class EmailProvider extends ChannelProvider {
     title: string,
     message: string,
     _metadata: Record<string, unknown>,
+    replyTo?: string,
   ): Promise<SendResult> {
     if (!this.isConfigured()) {
       this.logger.debug(`Email provider not configured; logging instead: "${title}" -> ${to}`);
@@ -64,6 +65,7 @@ export class EmailProvider extends ChannelProvider {
         },
         subject: title,
         text: message,
+        ...(replyTo && { replyTo }),
       });
       return { ok: true };
     } catch (err) {

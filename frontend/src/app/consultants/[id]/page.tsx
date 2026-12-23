@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { consultantsApi, appointmentsApi } from '@/lib/api';
-import type { Consultant, ConsultantAvailability } from '@/lib/api/types';
+import type { AvailabilitySlot, Consultant } from '@/lib/api/types';
 import {
   Card,
   CardContent,
@@ -17,12 +17,8 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   Star,
   MapPin,
-  Calendar,
   Clock,
-  Languages,
   Award,
-  CheckCircle,
-  XCircle,
   Loader2,
   ChevronLeft,
   ChevronRight,
@@ -32,24 +28,19 @@ import {
 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils/cn';
-import { format, startOfDay, endOfDay, addDays, isSameDay, isBefore, isAfter } from 'date-fns';
+import { AccountLinks } from '@/components/layout/account-links';
+import { format, startOfWeek, endOfDay, addDays, isSameDay } from 'date-fns';
 import { useAuth } from '@/components/providers/auth-provider';
 import { toast } from '@/components/ui/use-toast';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SiteFooter } from '@/components/layout/site-footer';
 
-const TIME_SLOTS = [
-  '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
-  '12:00', '12:30', '13:00', '13:30', '14:00', '14:30',
-  '15:00', '15:30', '16:00', '16:30', '17:00', '17:30',
-];
-
-interface TimeSlot {
-  time: string;
-  available: boolean;
-  booked: boolean;
+/** Monday to Sunday of the week containing `date`. */
+function getWeekDays(date: Date) {
+  const monday = startOfWeek(date, { weekStartsOn: 1 });
+  return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
 }
 
 export default function ConsultantProfile() {
@@ -59,10 +50,10 @@ export default function ConsultantProfile() {
   const consultantId = params.id as string;
 
   const [consultant, setConsultant] = useState<Consultant | null>(null);
-  const [availability, setAvailability] = useState<Record<string, TimeSlot[]>>({});
+  const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
+  const [slotsState, setSlotsState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [isLoading, setIsLoading] = useState(true);
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
-  const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
+  const [selectedSlot, setSelectedSlot] = useState<AvailabilitySlot | null>(null);
   const [showBookingDialog, setShowBookingDialog] = useState(false);
   const [notes, setNotes] = useState('');
   const [isBooking, setIsBooking] = useState(false);
@@ -72,11 +63,12 @@ export default function ConsultantProfile() {
     fetchConsultant();
   }, [consultantId]);
 
+  const weekDays = getWeekDays(currentWeek);
+  const weekStart = weekDays[0].toISOString();
+
   useEffect(() => {
-    if (consultant) {
-      fetchAvailability();
-    }
-  }, [consultant, selectedDate]);
+    fetchAvailability();
+  }, [consultantId, weekStart]);
 
   const fetchConsultant = async () => {
     try {
@@ -94,31 +86,27 @@ export default function ConsultantProfile() {
     }
   };
 
+  // Changing week quickly can return answers out of order; only the latest counts.
+  const latestRequest = useRef(0);
+
   const fetchAvailability = async () => {
-    if (!consultant) return;
+    const request = ++latestRequest.current;
+    setSlotsState('loading');
     try {
-      const startDate = startOfDay(selectedDate);
-      const endDate = endOfDay(addDays(selectedDate, 6));
       const data = await consultantsApi.getAvailability(
         consultantId,
-        startDate.toISOString(),
-        endDate.toISOString(),
+        weekStart,
+        endOfDay(weekDays[6]).toISOString(),
         Intl.DateTimeFormat().resolvedOptions().timeZone
       );
-
-      const slotsByDate: Record<string, TimeSlot[]> = {};
-      data.slots.forEach((slot) => {
-        const dateKey = format(new Date(slot.start), 'yyyy-MM-dd');
-        if (!slotsByDate[dateKey]) slotsByDate[dateKey] = [];
-        slotsByDate[dateKey].push({
-          time: format(new Date(slot.start), 'HH:mm'),
-          available: !slot.isBooked,
-          booked: slot.isBooked,
-        });
-      });
-      setAvailability(slotsByDate);
+      if (request !== latestRequest.current) return;
+      setSlots(data.slots);
+      setSlotsState('ready');
     } catch (error) {
+      if (request !== latestRequest.current) return;
       console.error('Failed to fetch availability:', error);
+      setSlots([]);
+      setSlotsState('error');
     }
   };
 
@@ -131,13 +119,9 @@ export default function ConsultantProfile() {
 
     try {
       setIsBooking(true);
-      const scheduledAt = new Date(selectedDate);
-      const [hours, minutes] = selectedSlot.split(':');
-      scheduledAt.setHours(parseInt(hours), parseInt(minutes), 0, 0);
-
-      await appointmentsApi.create({
+      const appointment = await appointmentsApi.create({
         consultantId,
-        scheduledAt: scheduledAt.toISOString(),
+        scheduledAt: selectedSlot.start,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         notes: notes || undefined,
       });
@@ -149,7 +133,7 @@ export default function ConsultantProfile() {
       setShowBookingDialog(false);
       setSelectedSlot(null);
       setNotes('');
-      router.push('/user');
+      router.push(`/appointments/${appointment.id}`);
     } catch (error: unknown) {
       const err = error as { data?: { message?: string } };
       toast({
@@ -157,20 +141,14 @@ export default function ConsultantProfile() {
         description: err.data?.message || 'Failed to book appointment',
         variant: 'destructive',
       });
+      // Someone else may have taken the slot: show what is still free.
+      setShowBookingDialog(false);
+      setSelectedSlot(null);
+      fetchAvailability();
     } finally {
       setIsBooking(false);
     }
   };
-
-  const getWeekDays = (date: Date) => {
-    const start = startOfDay(date);
-    const day = start.getDay();
-    const diff = start.getDate() - day + (day === 0 ? -6 : 1); // Monday first
-    const monday = new Date(start.setDate(diff));
-    return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
-  };
-
-  const weekDays = getWeekDays(currentWeek);
 
   const domainColors: Record<string, string> = {
     LEGAL: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-100',
@@ -198,7 +176,10 @@ export default function ConsultantProfile() {
     );
   }
 
-  const dayAvailability = availability[format(selectedDate, 'yyyy-MM-dd')] || [];
+  const price = `${consultant.consultationFee} ${consultant.currency}`;
+  const selectedDateTime = selectedSlot
+    ? format(new Date(selectedSlot.start), "EEEE, MMMM d, yyyy 'at' h:mm a")
+    : 'Not selected';
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -211,15 +192,7 @@ export default function ConsultantProfile() {
             <Link href="/consultants" className="hover:underline">
               Consultants
             </Link>
-            <Link href="/login" className="hover:underline">
-              Sign in
-            </Link>
-            <Link
-              href="/register"
-              className="rounded-md bg-primary px-3 py-1.5 text-primary-foreground"
-            >
-              Get started
-            </Link>
+            <AccountLinks />
           </nav>
         </div>
       </header>
@@ -256,7 +229,7 @@ export default function ConsultantProfile() {
                 <div className="flex flex-wrap items-center gap-6 text-sm text-muted-foreground mb-4">
                   <div className="flex items-center gap-1">
                     <Star className="h-4 w-4 text-yellow-500 fill-current" />
-                    <span>{consultant.ratingAvg.toFixed(1)} ({consultant.reviewCount} reviews)</span>
+                    <span>{consultant.ratingAvg.toFixed(1)} ({consultant.ratingCount} reviews)</span>
                   </div>
                   <div className="flex items-center gap-1">
                     <MapPin className="h-4 w-4" />
@@ -264,7 +237,7 @@ export default function ConsultantProfile() {
                   </div>
                   <div className="flex items-center gap-1">
                     <DollarSign className="h-4 w-4" />
-                    <span>{consultant.pricePerMinute} {consultant.currency}/min</span>
+                    <span>{price} / {consultant.appointmentDurationMinutes} min session</span>
                   </div>
                 </div>
                 <p className="text-muted-foreground">{consultant.bio || 'No description available'}</p>
@@ -296,10 +269,10 @@ export default function ConsultantProfile() {
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="flex items-center gap-3">
-                      <Languages className="h-5 w-5 text-muted-foreground" />
+                      <Clock className="h-5 w-5 text-muted-foreground" />
                       <div>
-                        <p className="text-sm text-muted-foreground">Languages</p>
-                        <p>{consultant.languages.join(', ') || 'Not specified'}</p>
+                        <p className="text-sm text-muted-foreground">Experience</p>
+                        <p>{consultant.yearsOfExperience != null ? `${consultant.yearsOfExperience} years` : 'Not specified'}</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
@@ -316,7 +289,7 @@ export default function ConsultantProfile() {
                         <p className="flex items-center gap-1">
                           <Star className="h-4 w-4 text-yellow-500 fill-current" />
                           <span>{consultant.ratingAvg.toFixed(1)}</span>
-                          <span className="text-muted-foreground">({consultant.reviewCount} reviews)</span>
+                          <span className="text-muted-foreground">({consultant.ratingCount} reviews)</span>
                         </p>
                       </div>
                     </div>
@@ -332,66 +305,62 @@ export default function ConsultantProfile() {
                     <CardHeader className="flex flex-row items-center justify-between">
                       <CardTitle>Available Slots</CardTitle>
                       <div className="flex items-center gap-2">
-                        <Button variant="outline" size="sm" onClick={() => setCurrentWeek(addDays(currentWeek, -7))}>
+                        <Button variant="outline" size="sm" aria-label="Previous week" disabled={weekDays[0] <= new Date()} onClick={() => setCurrentWeek(addDays(currentWeek, -7))}>
                           <ChevronLeft className="h-4 w-4" />
                         </Button>
                         <span className="text-sm font-medium">
                           {format(weekDays[0], 'MMM d')} - {format(weekDays[6], 'MMM d, yyyy')}
                         </span>
-                        <Button variant="outline" size="sm" onClick={() => setCurrentWeek(addDays(currentWeek, 7))}>
+                        <Button variant="outline" size="sm" aria-label="Next week" onClick={() => setCurrentWeek(addDays(currentWeek, 7))}>
                           <ChevronRight className="h-4 w-4" />
                         </Button>
                       </div>
                     </CardHeader>
                     <CardContent>
-                      <div className="overflow-x-auto">
-                        <table className="w-full">
-                          <thead>
-                            <tr className="border-b">
-                              <th className="text-left p-2 font-medium">Time</th>
-                              {weekDays.map((day) => (
-                                <th key={day.toISOString()} className="text-center p-2 font-medium">
-                                  <div className="text-xs text-muted-foreground">{format(day, 'EEE')}</div>
-                                  <div className={cn('font-medium', isSameDay(day, new Date()) && 'text-primary')}>
-                                    {format(day, 'd')}
-                                  </div>
-                                </th>
-                              ))}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {TIME_SLOTS.map((time) => (
-                              <tr key={time} className="border-b">
-                                <td className="p-2 text-sm text-muted-foreground">{format(new Date(`2000-01-01T${time}`), 'h:mm a')}</td>
-                                {weekDays.map((day) => {
-                                  const dateKey = format(day, 'yyyy-MM-dd');
-                                  const daySlots = availability[dateKey] || [];
-                                  const slot = daySlots.find((s) => s.time === time);
-                                  const isPast = isBefore(day, startOfDay(new Date())) || (isSameDay(day, new Date()) && isBefore(new Date(`2000-01-01T${time}`), new Date()));
-
-                                  return (
-                                    <td key={day.toISOString()} className="p-1 text-center">
-                                      <button
-                                        onClick={() => !isPast && slot?.available && (setSelectedDate(day), setSelectedSlot(time), setShowBookingDialog(true))}
-                                        disabled={isPast || !slot?.available}
-                                        className={cn(
-                                          'w-full h-8 rounded text-xs transition-colors',
-                                          isPast ? 'bg-muted text-muted-foreground/50 cursor-not-allowed' :
-                                          slot?.booked ? 'bg-destructive/10 text-destructive cursor-not-allowed' :
-                                          slot?.available ? 'bg-primary/10 text-primary hover:bg-primary/20 cursor-pointer' :
-                                          'bg-muted text-muted-foreground/50 cursor-not-allowed'
-                                        )}
-                                      >
-                                        {slot?.booked ? 'Booked' : slot?.available ? 'Available' : '—'}
-                                      </button>
-                                    </td>
-                                  );
-                                })}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                      {slotsState === 'error' ? (
+                        <div className="py-8 text-center">
+                          <p className="mb-3 text-muted-foreground">Could not load available times.</p>
+                          <Button variant="outline" size="sm" onClick={fetchAvailability}>
+                            Try again
+                          </Button>
+                        </div>
+                      ) : slotsState === 'loading' ? (
+                        <div className="flex justify-center py-8">
+                          <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                        </div>
+                      ) : (
+                        <div className="space-y-4">
+                          {slots.length === 0 && (
+                            <p className="py-8 text-center text-muted-foreground">No available times this week.</p>
+                          )}
+                          {weekDays.map((day) => {
+                            const daySlots = slots.filter((slot) => isSameDay(new Date(slot.start), day));
+                            if (daySlots.length === 0) return null;
+                            return (
+                              <div key={day.toISOString()}>
+                                <h4 className="mb-2 text-sm font-medium">{format(day, 'EEEE, MMM d')}</h4>
+                                <div className="flex flex-wrap gap-2">
+                                  {daySlots.map((slot) => (
+                                    <Button
+                                      key={slot.start}
+                                      size="sm"
+                                      variant={selectedSlot?.start === slot.start ? 'default' : 'outline'}
+                                      disabled={!slot.available}
+                                      aria-pressed={selectedSlot?.start === slot.start}
+                                      onClick={() => setSelectedSlot(slot)}
+                                    >
+                                      {format(new Date(slot.start), 'h:mm a')}
+                                    </Button>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                          <p className="text-xs text-muted-foreground">
+                            Times are shown in your timezone ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
+                          </p>
+                        </div>
+                      )}
                     </CardContent>
                   </Card>
                 </div>
@@ -402,31 +371,16 @@ export default function ConsultantProfile() {
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-2">
-                      <Label>Selected Date</Label>
-                      <p className="font-medium">{format(selectedDate, 'EEEE, MMMM d, yyyy')}</p>
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Selected Time</Label>
-                      <p className="font-medium">{selectedSlot ? format(new Date(`2000-01-01T${selectedSlot}`), 'h:mm a') : 'Not selected'}</p>
+                      <Label>Selected time</Label>
+                      <p className="font-medium">{selectedDateTime}</p>
                     </div>
                     <div className="space-y-2">
                       <Label>Duration</Label>
-                      <Select value="30" onValueChange={() => {}}>
-                        <SelectTrigger>
-                          <SelectValue placeholder="30 minutes" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="30">30 minutes</SelectItem>
-                          <SelectItem value="60">60 minutes</SelectItem>
-                          <SelectItem value="90">90 minutes</SelectItem>
-                        </SelectContent>
-                      </Select>
+                      <p className="font-medium">{consultant.appointmentDurationMinutes} minutes</p>
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="price">Estimated Price</Label>
-                      <p className="text-2xl font-bold text-primary">
-                        {consultant.pricePerMinute * 30} {consultant.currency}
-                      </p>
+                      <Label>Price</Label>
+                      <p className="text-2xl font-bold text-primary">{price}</p>
                     </div>
                     <Button
                       className="w-full"
@@ -490,19 +444,15 @@ export default function ConsultantProfile() {
               </div>
               <div className="space-y-2">
                 <Label>Date & Time</Label>
-                <p className="font-medium">
-                  {format(selectedDate, 'EEEE, MMMM d, yyyy')} at {selectedSlot ? format(new Date(`2000-01-01T${selectedSlot}`), 'h:mm a') : 'TBD'}
-                </p>
+                <p className="font-medium">{selectedDateTime}</p>
               </div>
               <div className="space-y-2">
                 <Label>Duration</Label>
-                <p className="font-medium">30 minutes</p>
+                <p className="font-medium">{consultant.appointmentDurationMinutes} minutes</p>
               </div>
               <div className="space-y-2">
                 <Label>Price</Label>
-                <p className="text-2xl font-bold text-primary">
-                  {consultant.pricePerMinute * 30} {consultant.currency}
-                </p>
+                <p className="text-2xl font-bold text-primary">{price}</p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="notes">Notes (optional)</Label>
@@ -514,6 +464,13 @@ export default function ConsultantProfile() {
                   rows={3}
                 />
               </div>
+              <p className="text-sm text-muted-foreground">
+                Full refund if you cancel at least {consultant.cancellationPolicyHours ?? 24} hours before the start, none after
+                that.{' '}
+                <Link href="/refunds" target="_blank" className="underline">
+                  Refund policy
+                </Link>
+              </p>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowBookingDialog(false)}>
@@ -527,9 +484,7 @@ export default function ConsultantProfile() {
         </Dialog>
       )}
 
-      <footer className="border-t py-6 text-center text-sm text-muted-foreground">
-        © {new Date().getFullYear()} Consultancy Platform
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

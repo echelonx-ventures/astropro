@@ -1,21 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
-import { Strategy, VerifyCallback, Profile } from 'passport-google-oauth20';
+import { Request } from 'express';
+import { Strategy, Profile } from 'passport-google-oauth20';
 import { ConfigService } from '@nestjs/config';
-import { AuthService } from './auth.service';
+import { AuthService, OAuthResult } from './auth.service';
+import { isLinkRequest, OAuthStateStore } from './oauth-state.store';
 
 /**
- * Google OAuth 2.0 strategy.
- *
- * When Google OAuth is not configured (no client ID / callback URL) the module
- * provider below is *not* registered — see AuthModule's `providers` factory.
- * This class is a plain provider then (never instantiated) and the strategy is
- * harmless. When it IS instantiated the constructor below runs with real values.
+ * Google OAuth 2.0 strategy. Always registered; GoogleOAuthGuard keeps it from
+ * running when the Google keys are not set.
  */
 @Injectable()
 export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
   constructor(
-    private configService: ConfigService,
+    configService: ConfigService,
     private authService: AuthService,
   ) {
     super({
@@ -23,26 +21,31 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
       clientSecret: configService.get<string>('oauth.googleClientSecret') || 'unset',
       callbackURL: configService.get<string>('oauth.googleCallbackUrl') || 'http://localhost/unset',
       scope: ['email', 'profile'],
-    });
+      passReqToCallback: true,
+      store: new OAuthStateStore(),
+    } as any);
   }
 
-  async validate(
-    accessToken: string,
-    refreshToken: string,
-    profile: Profile,
-    done: VerifyCallback,
-  ): Promise<void> {
-    const { id, name, emails, photos } = profile;
-    const user = await this.authService.validateOAuthUser({
-      provider: 'google',
-      providerId: id,
-      email: emails?.[0]?.value || '',
-      firstName: name?.givenName || '',
-      lastName: name?.familyName || '',
-      avatarUrl: photos?.[0]?.value || undefined,
-      accessToken,
-      refreshToken: refreshToken || undefined,
-    });
-    done(null, user);
+  /** The return value becomes req.user in the callback route. */
+  async validate(req: Request, accessToken: string, refreshToken: string, profile: Profile): Promise<OAuthResult> {
+    const { id, name, photos, _json: claims } = profile;
+    return this.authService.validateOAuthUser(
+      {
+        provider: 'google',
+        providerId: id,
+        email: claims.email ?? '',
+        emailVerified: claims.email_verified === true || String(claims.email_verified) === 'true',
+        firstName: name?.givenName || '',
+        lastName: name?.familyName || '',
+        avatarUrl: photos?.[0]?.value || undefined,
+        accessToken,
+        refreshToken: refreshToken || undefined,
+      },
+      {
+        linkAccessToken: isLinkRequest(req) ? (req.cookies?.access_token ?? '') : undefined,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      },
+    );
   }
 }

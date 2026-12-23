@@ -109,11 +109,13 @@ function useToast() {
 
   React.useEffect(() => {
     listeners.push(setState);
+    // Pick up a toast that a page showed while it was still mounting.
+    setState(memoryState);
     return () => {
       const index = listeners.indexOf(setState);
       if (index > -1) listeners.splice(index, 1);
     };
-  }, [state]);
+  }, []);
 
   return { ...state, toast, dismiss: (toastId?: string) => dispatch({ type: 'DISMISS_TOAST', toastId }) };
 }

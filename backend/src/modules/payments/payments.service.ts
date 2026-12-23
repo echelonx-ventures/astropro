@@ -1,20 +1,44 @@
-import { Injectable, Logger, BadRequestException, NotFoundException } from '@nestjs/common';
+import { randomBytes } from 'crypto';
+import { IncomingHttpHeaders } from 'http';
+import {
+  BadGatewayException,
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { AppointmentStatus, Payment, PaymentGateway, PaymentStatus, PaymentType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
-import { Prisma, PaymentStatus, PaymentType, PaymentGateway, TaxType } from '@prisma/client';
-import { CreatePaymentIntentDto, ConfirmPaymentDto, RefundPaymentDto, ListPaymentsQueryDto } from './dto/payment.dto';
-import { randomBytes, createHmac, timingSafeEqual } from 'crypto';
-import { QueueService } from '../../queue/queue.service';
+import { NotificationJob, PaymentRetryJob, QueueService } from '../../queue/queue.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
+import { CreateCheckoutDto, ListPaymentsQueryDto } from './dto/payment.dto';
+import { roundPrice } from './money';
+import { CheckoutAction, GatewayState } from './providers/payment-provider';
 import { PaymentProviderRegistryService } from './providers/payment-provider-registry.service';
 
+const PAYABLE: AppointmentStatus[] = ['PENDING', 'CONFIRMED', 'RESCHEDULED'];
+/** FAILED is included because a customer can still finish a checkout we had given up on. */
+const UNSETTLED: PaymentStatus[] = ['PENDING', 'PROCESSING', 'FAILED'];
+
+const MINUTE = 60_000;
+/** When to ask the gateway again in case its webhook never arrives. */
+const CHECKOUT_RECHECKS = [35 * MINUTE, 2 * 60 * MINUTE, 6 * 60 * MINUTE, 24 * 60 * MINUTE];
+const REFUND_RETRIES = [5, 15, 60, 180, 720, 1440].map((minutes) => minutes * MINUTE);
+
+export type RefundOutcome = 'REFUNDED' | 'PROCESSING' | 'NONE';
+
 /**
- * Payment gateway abstraction.
+ * Payments for appointments.
  *
- * Fully configurable via environment: which gateways are enabled is decided
- * by the presence of their keys (STRIPE_SECRET_KEY, RAZORPAY_KEY_ID). Fee
- * percentage, currency defaults and the platform's split all come from
- * config — nothing is hard-coded.
+ * - The price comes from the appointment, never from the request.
+ * - A payment becomes SUCCEEDED only when the gateway itself says the money was
+ *   taken (reconcile). The return page, webhooks and the background recheck are
+ *   just three occasions to ask.
+ * - A SUCCEEDED payment with a refundReason but no refundedAt is owed back to
+ *   the customer and is retried until the gateway accepts the refund.
  */
 @Injectable()
 export class PaymentsService {
@@ -25,336 +49,471 @@ export class PaymentsService {
     private config: ConfigService,
     private queueService: QueueService,
     private platformSettings: PlatformSettingsService,
-    private paymentRegistry: PaymentProviderRegistryService,
+    private registry: PaymentProviderRegistryService,
   ) {}
 
-  /**
-   * Platform fee percentage. The admin-editable platform setting
-   * payment.platform_fee_percentage wins; the env config value is the
-   * fallback so existing deployments keep working.
-   */
-  private async resolveFeePercentage(): Promise<number> {
-    const fromSettings = await this.platformSettings.getNumber('payment.platform_fee_percentage', NaN);
-    if (Number.isFinite(fromSettings)) return fromSettings;
-    return this.config.get<number>('payment.platformFeePercentage') ?? 0;
+  getEnabledGateways(): PaymentGateway[] {
+    return this.registry.getEnabledGateways();
   }
 
-  /** Create a payment (PENDING) with the platform fee split pre-computed. */
-  async createPaymentIntent(userId: string, dto: CreatePaymentIntentDto) {
-    const gateway = this.paymentRegistry.resolveGateway(dto.paymentGateway, dto.paymentMethod);
+  // ---------------------------------------------------------------------
+  // Paying
+  // ---------------------------------------------------------------------
 
-    const taxAmount = dto.taxRate ? dto.amount * dto.taxRate : 0;
-    const gross = dto.amount + taxAmount;
-    const feePercentage = await this.resolveFeePercentage();
-    const fee = (gross * feePercentage) / 100;
+  async createCheckout(userId: string, { appointmentId, gateway }: CreateCheckoutDto) {
+    const provider = this.registry.get(gateway);
 
+    const appointment = await this.prisma.appointment.findFirst({
+      where: { id: appointmentId, userId },
+      include: {
+        user: { select: { email: true } },
+        consultant: { select: { user: { select: { firstName: true, lastName: true } } } },
+      },
+    });
+    if (!appointment) throw new NotFoundException('Appointment not found');
+    if (!PAYABLE.includes(appointment.status)) {
+      throw new BadRequestException(`This appointment can no longer be paid for (${appointment.status.toLowerCase()})`);
+    }
+    if (appointment.scheduledAt <= new Date()) throw new BadRequestException('This appointment has already started');
+
+    const amount = roundPrice(appointment.amountCharged, appointment.currency);
+    if (!amount.isPositive() || amount.isZero()) throw new BadRequestException('This appointment is free of charge');
+
+    const reusable = await this.findOpenCheckout(appointmentId, gateway, amount);
+    if (reusable) return reusable;
+
+    const fee = roundPrice(amount.times(await this.resolveFeePercentage()).div(100), appointment.currency);
     const payment = await this.prisma.payment.create({
       data: {
         paymentReference: `pay_${randomBytes(12).toString('hex')}`,
         userId,
-        appointmentId: dto.appointmentId,
-        subscriptionId: dto.subscriptionId,
-        type: dto.type,
-        amount: new Prisma.Decimal(dto.amount),
-        currency: dto.currency.toUpperCase(),
-        taxAmount: new Prisma.Decimal(taxAmount.toFixed(2)),
-        taxRate: new Prisma.Decimal(dto.taxRate ?? 0),
-        taxType: dto.taxType,
-        platformFee: new Prisma.Decimal(fee.toFixed(2)),
-        consultantEarning: new Prisma.Decimal((gross - fee).toFixed(2)),
-        paymentMethod: dto.paymentMethod,
+        appointmentId,
+        type: PaymentType.APPOINTMENT,
+        amount,
+        currency: appointment.currency.toUpperCase(),
+        platformFee: fee,
+        consultantEarning: amount.minus(fee),
+        paymentMethod: provider.method,
         paymentGateway: gateway,
         status: PaymentStatus.PENDING,
-        metadata: (dto.metadata ?? {}) as Prisma.InputJsonValue,
       },
     });
 
-    // Ask the gateway to create the external object when its SDK is present.
-    const externalId = await this.paymentRegistry.createGatewayIntent(gateway, dto, payment.paymentReference);
-
-    return this.prisma.payment.update({
-      where: { id: payment.id },
-      data: { gatewayPaymentId: externalId },
-    });
+    const site = this.config.get<string>('app.frontendUrl') || 'http://localhost:3000';
+    const returnUrl = `${site}/appointments/${appointmentId}?payment=${payment.id}`;
+    const consultant = appointment.consultant.user;
+    try {
+      const { externalId, action } = await provider.createCheckout({
+        payment,
+        description: `Consultation with ${consultant.firstName} ${consultant.lastName}`,
+        customerEmail: appointment.user.email,
+        successUrl: returnUrl,
+        cancelUrl: `${returnUrl}&cancelled=1`,
+      });
+      await this.prisma.payment.update({ where: { id: payment.id }, data: { gatewayPaymentId: externalId } });
+      await this.scheduleRecheck({ kind: 'checkout', paymentId: payment.id, attempt: 1 });
+      return { paymentId: payment.id, gateway, ...action };
+    } catch (error) {
+      this.logger.error(`${gateway} checkout for payment ${payment.id} failed: ${(error as Error).message}`);
+      await this.prisma.payment.update({
+        where: { id: payment.id },
+        data: { status: PaymentStatus.FAILED, failureReason: 'The checkout could not be started' },
+      });
+      throw new BadGatewayException('The payment provider did not respond. Please try again or use another method.');
+    }
   }
 
-  /** Mark a test payment as completed (sandbox/development only).
-   *
-   * In production, ALL payments transition to SUCCEEDED exclusively through
-   * signature-verified webhooks. This fallback exists solely for development
-   * convenience when testing with test-mode gateway objects (prefixed `test_`
-   * for Stripe, `order_` for Razorpay). Real gateway payment IDs are NEVER
-   * accepted — the client could otherwise flip PENDING → SUCCEEDED without
-   * paying, which is B1 of the Astropro production-readiness audit.
-   */
-  async confirmPayment(userId: string, paymentId: string, dto: ConfirmPaymentDto) {
+  /** Continues an unfinished checkout, and refuses a second one once money was taken. */
+  private async findOpenCheckout(
+    appointmentId: string,
+    gateway: PaymentGateway,
+    amount: Prisma.Decimal,
+  ): Promise<({ paymentId: string; gateway: PaymentGateway } & CheckoutAction) | null> {
+    const earlier = await this.prisma.payment.findMany({
+      where: { appointmentId, status: { in: [PaymentStatus.SUCCEEDED, PaymentStatus.PENDING] } },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    let open: ({ paymentId: string; gateway: PaymentGateway } & CheckoutAction) | null = null;
+    for (const payment of earlier) {
+      let state: GatewayState | undefined;
+      let current = payment;
+      if (payment.status === PaymentStatus.PENDING) {
+        if (!payment.gatewayPaymentId) continue;
+        try {
+          ({ payment: current, state } = await this.reconcile(payment));
+        } catch (error) {
+          // The other gateway may be down. Should that payment go through after
+          // all, settle() refunds whichever one arrives second.
+          this.logger.warn(`Could not check earlier payment ${payment.id}: ${(error as Error).message}`);
+          continue;
+        }
+      }
+      if (current.status === PaymentStatus.SUCCEEDED && !current.refundReason) {
+        throw new ConflictException('This appointment is already paid');
+      }
+      if (state?.status !== 'open') continue;
+      if (!state.action) {
+        throw new ConflictException('Your payment is still being processed. Please check again in a few minutes.');
+      }
+      if (!open && payment.paymentGateway === gateway && payment.amount.equals(amount)) {
+        open = { paymentId: payment.id, gateway, ...state.action };
+      }
+    }
+    return open;
+  }
+
+  /** The customer is back from the gateway: find out what happened. */
+  async confirmPayment(userId: string, paymentId: string) {
     const payment = await this.prisma.payment.findFirst({ where: { id: paymentId, userId } });
     if (!payment) throw new NotFoundException('Payment not found');
-    if (payment.status !== PaymentStatus.PENDING) {
-      throw new BadRequestException(`Payment is already ${payment.status.toLowerCase()}`);
-    }
 
-    const gid = dto.gatewayPaymentId || payment.gatewayPaymentId || '';
-    // Only test-mode IDs from well-known gateways are acceptable here.
-    // Real Stripe IDs start with "pi_", Razorpay orders with "order_", etc.
-    if (!gid.startsWith('test_') && !gid.startsWith('order_') && !gid.startsWith('PAYID')) {
-      // In production this endpoint is a no-op — all real payments must go
-      // through the webhook path (POST /payments/webhooks/:gateway).
-      // The log + audit trail lets operators catch misuse.
-      this.logger.warn(`confirmPayment rejected for ${paymentId} (gid=${gid.substr(0, 12)}…) by user ${userId}`);
-      await this.prisma.auditLog.create({
+    let current: Payment;
+    try {
+      ({ payment: current } = await this.reconcile(payment));
+    } catch (error) {
+      this.logger.error(`Could not check payment ${paymentId}: ${(error as Error).message}`);
+      throw new ServiceUnavailableException('We could not check your payment yet. Please try again in a minute.');
+    }
+    return {
+      id: current.id,
+      appointmentId: current.appointmentId,
+      status: current.status,
+      failureReason: current.failureReason,
+    };
+  }
+
+  /** Asks the gateway for the real state of a payment and records it. */
+  private async reconcile(payment: Payment): Promise<{ payment: Payment; state?: GatewayState }> {
+    if (payment.status === PaymentStatus.SUCCEEDED && payment.refundReason && !payment.refundedAt) {
+      await this.sendRefund(payment);
+      return { payment: await this.reload(payment.id) };
+    }
+    if (!UNSETTLED.includes(payment.status) || !payment.gatewayPaymentId) return { payment };
+
+    const state = await this.registry.get(payment.paymentGateway).getState(payment);
+    if (state.status === 'paid') {
+      await this.settle(payment, state);
+    } else if (state.status === 'closed') {
+      await this.prisma.payment.updateMany({
+        where: { id: payment.id, status: { in: [PaymentStatus.PENDING, PaymentStatus.PROCESSING] } },
+        data: { status: PaymentStatus.FAILED, failureReason: state.reason },
+      });
+    }
+    return { payment: await this.reload(payment.id), state };
+  }
+
+  private reload(id: string): Promise<Payment> {
+    return this.prisma.payment.findUniqueOrThrow({ where: { id } });
+  }
+
+  /** Records money that arrived and confirms the appointment, exactly once. */
+  private async settle(payment: Payment, paid: Extract<GatewayState, { status: 'paid' }>): Promise<void> {
+    if (!paid.amount.equals(payment.amount) || paid.currency.toUpperCase() !== payment.currency) {
+      this.logger.error(
+        `Payment ${payment.id}: expected ${payment.amount} ${payment.currency} but ` +
+          `${payment.paymentGateway} took ${paid.amount} ${paid.currency}. Needs a manual check.`,
+      );
+      await this.prisma.payment.update({
+        where: { id: payment.id },
         data: {
-          userId,
-          action: 'PAYMENT_CONFIRM_REJECTED',
-          entityType: 'Payment',
-          entityId: paymentId,
-          newValues: { reason: 'Non-test gateway ID via client endpoint', gatewayPaymentId: gid.substr(0, 20) },
+          status: PaymentStatus.PROCESSING,
+          failureReason: `Amount mismatch: the gateway took ${paid.amount} ${paid.currency}`,
+          metadata: this.withChargeId(payment, paid.chargeId),
         },
       });
-      throw new BadRequestException('This endpoint is for development only; payments are confirmed via webhook.');
+      return;
     }
 
-    return this.prisma.payment.update({
-      where: { id: payment.id },
-      data: {
-        status: PaymentStatus.SUCCEEDED,
-        gatewayPaymentId: gid,
-        paidAt: new Date(),
-      },
+    const result = await this.prisma.$transaction(async (tx) => {
+      const appointment = payment.appointmentId ? await this.lockAppointment(tx, payment.appointmentId) : null;
+
+      const { count } = await tx.payment.updateMany({
+        where: { id: payment.id, status: { in: UNSETTLED } },
+        data: {
+          status: PaymentStatus.SUCCEEDED,
+          paidAt: new Date(),
+          failureReason: null,
+          metadata: this.withChargeId(payment, paid.chargeId),
+        },
+      });
+      // Another webhook or tab got here first.
+      if (count === 0 || !appointment) return null;
+
+      const alreadyPaid = await tx.payment.count({
+        where: { appointmentId: appointment.id, id: { not: payment.id }, status: PaymentStatus.SUCCEEDED, refundReason: null },
+      });
+      const refundReason = alreadyPaid
+        ? 'The appointment was paid for twice'
+        : PAYABLE.includes(appointment.status)
+          ? null
+          : 'The appointment was cancelled before the payment arrived';
+      if (refundReason) {
+        await tx.payment.update({ where: { id: payment.id }, data: { refundReason } });
+        return { appointment, refund: true };
+      }
+
+      await tx.appointment.update({
+        where: { id: appointment.id },
+        data: { status: AppointmentStatus.CONFIRMED, paymentStatus: PaymentStatus.SUCCEEDED },
+      });
+      return { appointment, refund: false };
+    });
+    if (!result) return;
+
+    if (result.refund) {
+      await this.refundOrRetry(await this.reload(payment.id));
+      return;
+    }
+    const amount = `${payment.amount} ${payment.currency}`;
+    const data = { appointmentId: result.appointment.id, paymentId: payment.id };
+    await this.notify({
+      userId: payment.userId,
+      type: 'payment_received',
+      title: 'Payment received',
+      body: `We received your payment of ${amount}. Your appointment ${result.appointment.bookingReference} is confirmed.`,
+      data,
+    });
+    await this.notify({
+      userId: result.appointment.consultant.userId,
+      type: 'appointment_confirmed',
+      title: 'New confirmed appointment',
+      body: `Appointment ${result.appointment.bookingReference} has been paid for and is confirmed.`,
+      data,
     });
   }
 
-  /**
-   * Verify a webhook payload's signature before trusting it.
-   *
-   * - Stripe: constructs the verified event with the SDK using the raw body
-   *   and STRIPE_WEBHOOK_SECRET (throws on mismatch).
-   * - Razorpay: HMAC-SHA256 of the raw body with RAZORPAY_WEBHOOK_SECRET,
-   *   compared in constant time against X-Razorpay-Signature.
-   * - PayPal / unknown: no secret configured means the event is rejected in
-   *   production and only tolerated outside production.
-   */
-  verifyWebhookSignature(
-    gateway: PaymentGateway,
-    rawBody: string,
-    signatureHeader: string | undefined,
-  ): boolean {
-    const env = this.config.get<string>('app.nodeEnv') ?? 'development';
-
-    if (gateway === PaymentGateway.STRIPE) {
-      const secret = this.config.get<string>('payment.stripeWebhookSecret');
-      if (!secret) {
-        this.logger.warn('STRIPE_WEBHOOK_SECRET is not set — rejecting webhook');
-        return false;
-      }
-      try {
-        const Stripe = require('stripe');
-        const stripe = new Stripe(this.config.get<string>('payment.stripeSecretKey'));
-        stripe.webhooks.constructEvent(rawBody, signatureHeader ?? '', secret);
-        return true;
-      } catch {
-        return false;
-      }
-    }
-
-    if (gateway === PaymentGateway.RAZORPAY) {
-      const secret = this.config.get<string>('payment.razorpayWebhookSecret');
-      if (!secret) {
-        this.logger.warn('RAZORPAY_WEBHOOK_SECRET is not set — rejecting webhook');
-        return false;
-      }
-      const expected = createHmac('sha256', secret).update(rawBody).digest('hex');
-      const got = signatureHeader ?? '';
-      if (expected.length !== got.length) return false;
-      return timingSafeEqual(Buffer.from(expected), Buffer.from(got));
-    }
-
-    // PayPal and others: no signature scheme configured yet.
-    // SECURITY: Always reject unsigned webhooks. Never fail-open in any
-    // environment — this is B1-class risk.
-    this.logger.warn(`Webhook gateway ${gateway} has no signature verification — rejecting`);
-    return false;
+  /** Settling, cancelling and refunding one appointment wait for each other. */
+  private async lockAppointment(tx: Prisma.TransactionClient, id: string) {
+    await tx.$queryRaw`SELECT id FROM appointments WHERE id = ${id} FOR UPDATE`;
+    return tx.appointment.findUnique({
+      where: { id },
+      select: { id: true, status: true, bookingReference: true, consultant: { select: { userId: true } } },
+    });
   }
 
-  /** Webhook reconciliation: gateway callbacks confirm or fail payments.
-   * Implements idempotency using WebhookEvent model to prevent duplicate processing.
-   */
-  async handleWebhook(
-    gateway: PaymentGateway,
-    eventType: string,
-    body: Record<string, unknown>,
-    rawBody = '',
-    signatureHeader?: string,
-  ) {
-    if (!this.verifyWebhookSignature(gateway, rawBody, signatureHeader)) {
-      throw new BadRequestException('Invalid webhook signature');
-    }
+  private withChargeId(payment: Payment, chargeId: string): Prisma.InputJsonValue {
+    return { ...(payment.metadata as Prisma.JsonObject), chargeId } as Prisma.InputJsonValue;
+  }
 
-    // Extract gateway-specific event ID for idempotency
-    const eventId = this.extractEventId(gateway, body);
-    if (!eventId) {
-      this.logger.warn(`No event ID found in ${gateway} webhook, skipping idempotency check`);
-    } else {
-      // Check if event was already processed (idempotency)
-      const existingEvent = await this.prisma.webhookEvent.findUnique({
-        where: { gateway_eventId: { gateway: gateway.toLowerCase(), eventId } },
-      });
+  // ---------------------------------------------------------------------
+  // Webhooks and background rechecks
+  // ---------------------------------------------------------------------
 
-      if (existingEvent) {
-        if (existingEvent.processed) {
-          this.logger.log(`Webhook event ${eventId} from ${gateway} already processed, skipping`);
-          return { processed: true, idempotent: true };
-        }
-        // Event exists but not processed - we'll process it now
-      } else {
-        // Record the event for idempotency tracking
-        await this.prisma.webhookEvent.create({
-          data: {
-            gateway: gateway.toLowerCase(),
-            eventId,
-            eventType,
-            payload: body as any,
-            processed: false,
-          },
-        }).catch((err) => {
-          // If unique constraint fails, another request is processing it
-          if (err.code === 'P2002') {
-            this.logger.log(`Webhook event ${eventId} from ${gateway} being processed by another request`);
-            return { processed: true, idempotent: true };
-          }
-          throw err;
-        });
-      }
-    }
+  /** A failure is thrown on purpose: the gateway then sends the event again. */
+  async handleWebhook(gatewayName: string, rawBody: Buffer, headers: IncomingHttpHeaders, body: unknown) {
+    const gateway = gatewayName.toUpperCase() as PaymentGateway;
+    if (!Object.values(PaymentGateway).includes(gateway)) throw new NotFoundException('Unknown payment gateway');
 
-    const externalId = extractExternalId(gateway, body);
-    if (!externalId) return { ignored: true };
+    const event = await this.registry.get(gateway).readWebhook(rawBody, headers);
+    if (!event) throw new BadRequestException('Invalid webhook signature');
 
-    const payment = await this.prisma.payment.findFirst({ where: { gatewayPaymentId: externalId } });
-    if (!payment) return { ignored: true };
+    const key = { gateway_eventId: { gateway: gateway.toLowerCase(), eventId: event.id } };
+    const record = await this.recordEvent(key, event.type, body as Prisma.InputJsonValue);
+    if (record.processed) return { received: true, duplicate: true };
 
     try {
-      if (eventType.includes('succeeded') || eventType.includes('captured') || eventType === 'CHECKOUT.ORDER.APPROVED') {
-        await this.prisma.payment.update({
-          where: { id: payment.id },
-          data: { status: PaymentStatus.SUCCEEDED, paidAt: new Date() },
-        });
-      } else if (eventType.includes('failed') || eventType === 'CHECKOUT.ORDER.DECLINED') {
-        await this.prisma.payment.update({
-          where: { id: payment.id },
-          data: { status: PaymentStatus.FAILED, failureReason: eventType },
-        });
-
-        // Schedule payment retry with exponential backoff (first retry in 5 minutes)
-        const retryDelay = 5 * 60 * 1000; // 5 minutes
-        await this.queueService.addPaymentRetry(
-          { paymentId: payment.id, attempt: 1, maxAttempts: 3 },
-          retryDelay,
-        );
-        this.logger.log(`Scheduled payment retry for failed payment ${payment.id}`);
-      }
-
-      // Mark event as processed
-      if (eventId) {
-        await this.prisma.webhookEvent.update({
-          where: { gateway_eventId: { gateway: gateway.toLowerCase(), eventId } },
-          data: { processed: true, processedAt: new Date() },
-        });
-      }
-
-      return { processed: true };
+      const matches: Prisma.PaymentWhereInput[] = [];
+      if (event.paymentId) matches.push({ id: event.paymentId });
+      if (event.externalId) matches.push({ gatewayPaymentId: event.externalId });
+      const payment = matches.length
+        ? await this.prisma.payment.findFirst({ where: { paymentGateway: gateway, OR: matches } })
+        : null;
+      if (payment) await this.reconcile(payment);
+      await this.prisma.webhookEvent.update({
+        where: key,
+        data: { processed: true, processedAt: new Date(), errorMessage: null },
+      });
+      return { received: true, matched: Boolean(payment) };
     } catch (error) {
-      // Mark event as failed
-      if (eventId) {
-        await this.prisma.webhookEvent.update({
-          where: { gateway_eventId: { gateway: gateway.toLowerCase(), eventId } },
-          data: { processed: true, processedAt: new Date(), errorMessage: (error as Error).message },
-        }).catch(() => {}); // Ignore errors in error handling
-      }
+      await this.prisma.webhookEvent.update({ where: key, data: { errorMessage: (error as Error).message } });
       throw error;
     }
   }
 
-  /** Extract gateway-specific event ID for idempotency tracking. */
-  private extractEventId(gateway: PaymentGateway, body: Record<string, unknown>): string | null {
-    const b = body as Record<string, any>;
-    switch (gateway) {
-      case PaymentGateway.STRIPE:
-        return b?.id as string ?? null; // Stripe event.id
-      case PaymentGateway.RAZORPAY:
-        return b?.payload?.payment?.entity?.id as string ?? b?.id as string ?? null; // Razorpay payment ID
-      case PaymentGateway.PAYPAL:
-        return b?.resource?.id as string ?? b?.id as string ?? null; // PayPal resource ID
-      default:
-        return null;
+  private async recordEvent(
+    key: { gateway_eventId: { gateway: string; eventId: string } },
+    eventType: string,
+    payload: Prisma.InputJsonValue,
+  ) {
+    try {
+      return await this.prisma.webhookEvent.upsert({
+        where: key,
+        create: { ...key.gateway_eventId, eventType, payload },
+        update: {},
+      });
+    } catch (error) {
+      // Two deliveries of the same event at the same moment. Both may carry on:
+      // settle() only takes effect once.
+      if ((error as { code?: string }).code !== 'P2002') throw error;
+      return this.prisma.webhookEvent.findUniqueOrThrow({ where: key });
     }
   }
 
-  /** Refund a succeeded payment (records the refund on the payment row). */
+  private async scheduleRecheck(job: PaymentRetryJob): Promise<void> {
+    const delays = job.kind === 'refund' ? REFUND_RETRIES : CHECKOUT_RECHECKS;
+    await this.queueService.addPaymentRetry(job, delays[job.attempt - 1]);
+  }
+
+  /** Runs from the queue: covers a missed webhook and a refund the gateway refused. */
+  async recheck({ kind, paymentId, attempt }: PaymentRetryJob): Promise<void> {
+    const payment = await this.prisma.payment.findUnique({ where: { id: paymentId } });
+    if (!payment) return;
+
+    let current = payment;
+    try {
+      ({ payment: current } = await this.reconcile(payment));
+    } catch (error) {
+      this.logger.warn(`${kind} recheck ${attempt} of payment ${paymentId} failed: ${(error as Error).message}`);
+    }
+
+    const refundOwed =
+      current.status === PaymentStatus.SUCCEEDED && Boolean(current.refundReason) && !current.refundedAt;
+    const unfinished = kind === 'refund' ? refundOwed : current.status === PaymentStatus.PENDING;
+    if (!unfinished) return;
+
+    const attempts = kind === 'refund' ? REFUND_RETRIES.length : CHECKOUT_RECHECKS.length;
+    if (attempt < attempts) {
+      await this.scheduleRecheck({ kind, paymentId, attempt: attempt + 1 });
+    } else if (kind === 'refund') {
+      this.logger.error(`Refund of payment ${paymentId} still fails after ${attempts} attempts. Needs a manual refund.`);
+    } else {
+      await this.prisma.payment.updateMany({
+        where: { id: paymentId, status: PaymentStatus.PENDING },
+        data: { status: PaymentStatus.FAILED, failureReason: 'The checkout was never completed' },
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Refunds
+  // ---------------------------------------------------------------------
+
+  /** Refund by an administrator. Fails, and changes nothing, if the gateway refuses. */
   async refundPayment(paymentId: string, reason: string) {
     const payment = await this.prisma.payment.findUnique({ where: { id: paymentId } });
     if (!payment) throw new NotFoundException('Payment not found');
     if (payment.status !== PaymentStatus.SUCCEEDED) {
       throw new BadRequestException('Only succeeded payments can be refunded');
     }
+    try {
+      await this.sendRefund({ ...payment, refundReason: payment.refundReason ?? reason });
+    } catch (error) {
+      this.logger.error(`Refund of payment ${paymentId} failed: ${(error as Error).message}`);
+      throw new BadGatewayException(`The refund was not made: ${(error as Error).message}`);
+    }
+    return this.reload(paymentId);
+  }
 
-    await this.gatewayRefund({
-      gateway: payment.paymentGateway,
-      gatewayPaymentId: payment.gatewayPaymentId,
-    });
-
-    return this.prisma.payment.update({
-      where: { id: paymentId },
-      data: {
-        status: PaymentStatus.REFUNDED,
-        refundedAmount: payment.amount,
-        refundReason: reason,
-        refundedAt: new Date(),
-      },
+  /** Marks what was paid for an appointment as owed back, inside the caller's transaction. */
+  async markForRefund(tx: Prisma.TransactionClient, appointmentId: string, reason: string): Promise<void> {
+    await tx.payment.updateMany({
+      where: { appointmentId, status: PaymentStatus.SUCCEEDED, refundReason: null },
+      data: { refundReason: reason },
     });
   }
 
-  private async gatewayRefund(payment: { gateway: PaymentGateway; gatewayPaymentId: string | null }) {
+  /** Sends the refunds marked above. What the gateway refuses now is retried later. */
+  async sendMarkedRefunds(appointmentId: string): Promise<RefundOutcome> {
+    const owed = await this.prisma.payment.findMany({
+      where: { appointmentId, status: PaymentStatus.SUCCEEDED, refundReason: { not: null }, refundedAt: null },
+    });
+    if (owed.length === 0) return 'NONE';
+    const sent = await Promise.all(owed.map((payment) => this.refundOrRetry(payment)));
+    return sent.every(Boolean) ? 'REFUNDED' : 'PROCESSING';
+  }
+
+  private async refundOrRetry(payment: Payment): Promise<boolean> {
     try {
-      if (
-        payment.gateway === PaymentGateway.STRIPE &&
-        this.paymentRegistry.getEnabledGateways().includes(PaymentGateway.STRIPE) &&
-        payment.gatewayPaymentId?.startsWith('pi_')
-      ) {
-        const Stripe = require('stripe');
-        const stripe = new Stripe(this.config.get<string>('payment.stripeSecretKey'));
-        await stripe.refunds.create({ payment_intent: payment.gatewayPaymentId });
-      } else if (
-        payment.gateway === PaymentGateway.RAZORPAY &&
-        this.paymentRegistry.getEnabledGateways().includes(PaymentGateway.RAZORPAY) &&
-        payment.gatewayPaymentId
-      ) {
-        const Razorpay = require('razorpay');
-        const razorpay = new Razorpay({
-          key_id: this.config.get<string>('payment.razorpayKeyId'),
-          key_secret: this.config.get<string>('payment.razorpayKeySecret'),
-        });
-        await razorpay.payments.refund(payment.gatewayPaymentId);
-      } else if (
-        payment.gateway === PaymentGateway.PAYPAL &&
-        this.paymentRegistry.getEnabledGateways().includes(PaymentGateway.PAYPAL) &&
-        payment.gatewayPaymentId
-      ) {
-        // PayPal refunds require the capture ID, which we'd need to store
-        // For now, log and require manual processing
-        this.logger.log('PayPal refund requires capture ID; process manually via PayPal dashboard');
-      } else {
-        this.logger.log('Gateway refund recorded internally; settle externally if needed');
-      }
-    } catch (err) {
-      this.logger.warn(`Gateway refund deferred: ${(err as Error).message}`);
+      await this.sendRefund(payment);
+      return true;
+    } catch (error) {
+      this.logger.error(`Refund of payment ${payment.id} failed and will be retried: ${(error as Error).message}`);
+      await this.scheduleRecheck({ kind: 'refund', paymentId: payment.id, attempt: 1 });
+      return false;
     }
   }
 
-  async getUserPayments(userId: string, query: ListPaymentsQueryDto) {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
-    const where: Prisma.PaymentWhereInput = { userId };
+  private async sendRefund(payment: Payment): Promise<void> {
+    const chargeId = (payment.metadata as Prisma.JsonObject | null)?.chargeId;
+    if (typeof chargeId !== 'string') throw new Error('No gateway charge is recorded for this payment');
+
+    await this.registry.get(payment.paymentGateway).refund(payment, chargeId);
+
+    const { count } = await this.prisma.payment.updateMany({
+      where: { id: payment.id, status: PaymentStatus.SUCCEEDED },
+      data: {
+        status: PaymentStatus.REFUNDED,
+        refundedAmount: payment.amount,
+        refundReason: payment.refundReason,
+        refundedAt: new Date(),
+      },
+    });
+    if (count === 0) return;
+
+    if (payment.appointmentId) {
+      // A duplicate payment being returned leaves the appointment paid.
+      const stillPaid = await this.prisma.payment.count({
+        where: { appointmentId: payment.appointmentId, status: PaymentStatus.SUCCEEDED, refundReason: null },
+      });
+      if (stillPaid === 0) {
+        await this.prisma.appointment.update({
+          where: { id: payment.appointmentId },
+          data: { paymentStatus: PaymentStatus.REFUNDED },
+        });
+      }
+    }
+    await this.notify({
+      userId: payment.userId,
+      type: 'payment_refunded',
+      title: 'Refund sent',
+      body: `We refunded ${payment.amount} ${payment.currency}. It can take a few days to appear in your account.`,
+      data: { appointmentId: payment.appointmentId, paymentId: payment.id },
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Lists and helpers
+  // ---------------------------------------------------------------------
+
+  /** What a customer may see of their payments: no fees, shares or gateway data. */
+  async getUserPayments(userId: string, { page = 1, limit = 20 }: ListPaymentsQueryDto) {
+    const where = { userId };
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.payment.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          paymentReference: true,
+          appointmentId: true,
+          amount: true,
+          currency: true,
+          status: true,
+          paymentGateway: true,
+          refundedAmount: true,
+          paidAt: true,
+          createdAt: true,
+          appointment: {
+            select: {
+              bookingReference: true,
+              consultant: { select: { user: { select: { firstName: true, lastName: true } } } },
+            },
+          },
+        },
+      }),
+      this.prisma.payment.count({ where }),
+    ]);
+    return { items, total, page, limit, pages: Math.ceil(total / limit) };
+  }
+
+  async getAllPayments(query: ListPaymentsQueryDto) {
+    return this.listPayments({}, query);
+  }
+
+  private async listPayments(where: Prisma.PaymentWhereInput, { page = 1, limit = 20 }: ListPaymentsQueryDto) {
     const [items, total] = await this.prisma.$transaction([
       this.prisma.payment.findMany({
         where,
@@ -367,39 +526,19 @@ export class PaymentsService {
     return { items, total, page, limit, pages: Math.ceil(total / limit) };
   }
 
-  async getAllPayments(query: ListPaymentsQueryDto) {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
-    const [items, total] = await this.prisma.$transaction([
-      this.prisma.payment.findMany({
-        skip: (page - 1) * limit,
-        take: limit,
-        orderBy: { createdAt: 'desc' },
-      }),
-      this.prisma.payment.count(),
-    ]);
-    return { items, total, page, limit, pages: Math.ceil(total / limit) };
+  /** The admin-editable platform setting wins; the environment value is the fallback. */
+  private async resolveFeePercentage(): Promise<number> {
+    const fromSettings = await this.platformSettings.getNumber('payment.platform_fee_percentage', NaN);
+    if (Number.isFinite(fromSettings)) return fromSettings;
+    return this.config.get<number>('payment.platformFeePercentage') ?? 0;
   }
 
-  /** Find a payment by ID (used by queue processors). */
-  async findById(paymentId: string) {
-    return this.prisma.payment.findUnique({ where: { id: paymentId } });
+  /** A message that cannot be queued must not undo a payment. */
+  private async notify(job: Omit<NotificationJob, 'channels'>): Promise<void> {
+    try {
+      await this.queueService.addNotification({ ...job, channels: ['in_app', 'email'] });
+    } catch (error) {
+      this.logger.error(`Notification ${job.type} could not be queued: ${(error as Error).message}`);
+    }
   }
-
-  /** Update payment status with optional gateway response (used by queue processors). */
-  async updateStatus(paymentId: string, status: PaymentStatus, data?: { gatewayResponse?: any }) {
-    return this.prisma.payment.update({
-      where: { id: paymentId },
-      data: {
-        status,
-        ...(data?.gatewayResponse && { metadata: { gatewayResponse: data.gatewayResponse } as any }),
-      },
-    });
-  }
-}
-
-function extractExternalId(gateway: PaymentGateway, body: Record<string, any>): string | null {
-  if (gateway === PaymentGateway.STRIPE) return body?.data?.object?.id ?? null;
-  if (gateway === PaymentGateway.PAYPAL) return body?.resource?.id ?? body?.id ?? null;
-  return body?.order_id ?? body?.payload?.payment?.entity?.id ?? null;
 }

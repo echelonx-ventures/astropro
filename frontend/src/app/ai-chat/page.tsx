@@ -36,6 +36,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { formatDistanceToNow, format } from 'date-fns';
 import { toast } from '@/components/ui/use-toast';
 import { cn } from '@/lib/utils/cn';
+import { SiteFooter } from '@/components/layout/site-footer';
 
 const DOMAINS = [
   { value: 'LEGAL', label: 'Legal' },
@@ -411,9 +412,7 @@ export default function AIChatPage() {
         </Dialog>
       )}
 
-      <footer className="border-t py-6 text-center text-sm text-muted-foreground">
-        © {new Date().getFullYear()} Consultancy Platform
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

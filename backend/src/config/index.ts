@@ -3,7 +3,7 @@ export { default as databaseConfig } from './database.config';
 export { default as redisConfig } from './redis.config';
 export { default as jwtConfig } from './jwt.config';
 export { default as oauthConfig } from './oauth.config';
-export { default as storageConfig } from './storage.config';
+export { default as storageConfig, documentsConfig } from './storage.config';
 export { default as emailConfig } from './email.config';
 export { default as smsConfig } from './sms.config';
 export { default as paymentConfig } from './payment.config';

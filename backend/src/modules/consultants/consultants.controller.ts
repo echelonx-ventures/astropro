@@ -9,10 +9,11 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
-  Res,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
 import { QueryConsultantsDto } from './dto/query-consultants.dto';
-import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes } from '@nestjs/swagger';
 import { ConsultantsService } from './consultants.service';
 import { AvailabilityService } from './availability/availability.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -21,7 +22,21 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { CreateReviewDto } from './dto/create-review.dto';
-import { Response } from 'express';
+import {
+  CreateConsultantDto,
+  IdentityDocumentDto,
+  RejectConsultantDto,
+  RequestPayoutDto,
+  ReviewDecisionDto,
+  ReviewResponseDto,
+  UpdateAvailabilityDto,
+  UpdateConsultantDto,
+} from './dto/consultant-profile.dto';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { DateRangeQueryDto, PageQueryDto } from '../../common/dto/page-query.dto';
+import { UploadedFileData } from '../documents/documents.service';
+import { ConsultantAppointmentsQueryDto, ConsultantReviewsQueryDto } from './dto/consultant-lists.dto';
+import { KycService } from './kyc.service';
 
 @ApiTags('Consultants')
 @Controller('consultants')
@@ -29,6 +44,7 @@ export class ConsultantsController {
   constructor(
     private consultantsService: ConsultantsService,
     private availabilityService: AvailabilityService,
+    private kyc: KycService,
   ) {}
 
   @UseGuards(JwtAuthGuard)
@@ -36,70 +52,83 @@ export class ConsultantsController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get consultant dashboard overview' })
   async getDashboard(@CurrentUser() user: any) {
-    const consultant = await this.consultantsService.findById(user.id);
+    const consultant = await this.consultantsService.findByUserId(user.id);
     const overview = await this.consultantsService.getDashboardOverview(consultant.id);
     return { data: overview };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('me/application')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get own application and the documents sent with it' })
+  async getApplication(@CurrentUser() user: any) {
+    const application = await this.consultantsService.getApplication(user.id);
+    return { data: application && { ...application, documents: await this.kyc.listForUser(user.id) } };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('me/identity-documents')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024, files: 1 } }))
+  @ApiBearerAuth()
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Send an identity document or licence for verification' })
+  async submitDocument(
+    @CurrentUser() user: any,
+    @UploadedFile() file: UploadedFileData | undefined,
+    @Body() dto: IdentityDocumentDto,
+  ) {
+    await this.consultantsService.findByUserId(user.id);
+    return { data: await this.kyc.submit(user.id, file, dto) };
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('me/appointments')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get consultant appointments' })
-  async getAppointments(
-    @CurrentUser() user: any,
-    @Query('page') page = '1',
-    @Query('limit') limit = '20',
-    @Query('status') status?: string,
-    @Query('fromDate') fromDate?: string,
-    @Query('toDate') toDate?: string,
-  ) {
-    const consultant = await this.consultantsService.findById(user.id);
-    const result = await this.consultantsService.getConsultantAppointments(consultant.id, {
-      page: parseInt(page),
-      limit: parseInt(limit),
-      status,
-      fromDate,
-      toDate,
-    });
-    return { data: result };
+  async getAppointments(@CurrentUser() user: any, @Query() query: ConsultantAppointmentsQueryDto) {
+    const consultant = await this.consultantsService.findByUserId(user.id);
+    return { data: await this.consultantsService.getConsultantAppointments(consultant.id, query) };
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('me/earnings')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get consultant earnings' })
-  async getEarnings(
-    @CurrentUser() user: any,
-    @Query('page') page = '1',
-    @Query('limit') limit = '20',
-    @Query('fromDate') fromDate?: string,
-    @Query('toDate') toDate?: string,
-  ) {
-    const consultant = await this.consultantsService.findById(user.id);
-    const result = await this.consultantsService.getConsultantEarnings(consultant.id, {
-      page: parseInt(page),
-      limit: parseInt(limit),
-      fromDate,
-      toDate,
-    });
-    return { data: result };
+  async getEarnings(@CurrentUser() user: any, @Query() query: DateRangeQueryDto) {
+    const consultant = await this.consultantsService.findByUserId(user.id);
+    return { data: await this.consultantsService.getConsultantEarnings(consultant.id, query) };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('me/payouts')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'List own payouts' })
+  async getPayouts(@CurrentUser() user: any, @Query() query: PageQueryDto) {
+    const consultant = await this.consultantsService.findByUserId(user.id);
+    return { data: await this.consultantsService.getPayouts(consultant.id, query) };
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('me/reviews')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get consultant reviews' })
-  async getReviews(
+  async getReviews(@CurrentUser() user: any, @Query() query: ConsultantReviewsQueryDto) {
+    const consultant = await this.consultantsService.findByUserId(user.id);
+    return { data: await this.consultantsService.getConsultantReviews(consultant.id, query) };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('me/reviews/:reviewId/respond')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Reply to a review' })
+  async respondToReview(
     @CurrentUser() user: any,
-    @Query('page') page = '1',
-    @Query('limit') limit = '20',
+    @Param('reviewId') reviewId: string,
+    @Body() dto: ReviewResponseDto,
   ) {
-    const consultant = await this.consultantsService.findById(user.id);
-    const result = await this.consultantsService.getConsultantReviews(consultant.id, {
-      page: parseInt(page),
-      limit: parseInt(limit),
-    });
-    return { data: result };
+    const consultant = await this.consultantsService.findByUserId(user.id);
+    return { data: await this.consultantsService.respondToReview(consultant.id, reviewId, dto.comment.trim()) };
   }
 
   @UseGuards(JwtAuthGuard)
@@ -123,10 +152,10 @@ export class ConsultantsController {
   @ApiOperation({ summary: 'Request payout' })
   async requestPayout(
     @CurrentUser() user: any,
-    @Body() body: { amount: number; bankDetails: any },
+    @Body() body: RequestPayoutDto,
   ) {
-    const consultant = await this.consultantsService.findById(user.id);
-    const payout = await this.consultantsService.requestPayout(consultant.id, body.amount, body.bankDetails);
+    const consultant = await this.consultantsService.findByUserId(user.id);
+    const payout = await this.consultantsService.requestPayout(consultant.id, body);
     return { data: payout };
   }
 
@@ -149,11 +178,30 @@ export class ConsultantsController {
     return { data: result };
   }
 
+  // Declared before ':id', which would otherwise capture it.
+  @Roles('ADMIN')
+  @UseGuards(RolesGuard)
+  @Get('pending')
+  @ApiOperation({ summary: 'List consultants pending verification' })
+  async getPending(@Query() query: PageQueryDto) {
+    return { data: await this.consultantsService.getPendingVerification(query) };
+  }
+
+  // Declared before ':id/availability', which would otherwise capture it.
+  @UseGuards(JwtAuthGuard)
+  @Get('me/availability')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get own weekly hours and exceptions' })
+  async getOwnAvailability(@CurrentUser() user: any) {
+    const consultant = await this.consultantsService.findByUserId(user.id);
+    return { data: await this.consultantsService.getAvailabilitySettings(consultant.id) };
+  }
+
   @Public()
   @Get(':id')
   @ApiOperation({ summary: 'Get consultant details' })
   async findById(@Param('id') id: string) {
-    const consultant = await this.consultantsService.findById(id);
+    const consultant = await this.consultantsService.findPublicById(id);
     return { data: consultant };
   }
 
@@ -170,7 +218,6 @@ export class ConsultantsController {
       id,
       new Date(startDate),
       new Date(endDate),
-      userTimezone,
     );
     return { data: { consultantId: id, timezone: userTimezone, slots } };
   }
@@ -181,7 +228,7 @@ export class ConsultantsController {
   @ApiOperation({ summary: 'Register as a consultant' })
   async create(
     @CurrentUser() user: any,
-    @Body() dto: any,
+    @Body() dto: CreateConsultantDto,
   ) {
     const consultant = await this.consultantsService.create(user.id, dto);
     return {
@@ -198,9 +245,9 @@ export class ConsultantsController {
   @ApiOperation({ summary: 'Update own consultant profile' })
   async update(
     @CurrentUser() user: any,
-    @Body() dto: any,
+    @Body() dto: UpdateConsultantDto,
   ) {
-    const consultant = await this.consultantsService.findById(user.id);
+    const consultant = await this.consultantsService.findByUserId(user.id);
     const updated = await this.consultantsService.update(consultant.id, dto);
     return { data: updated };
   }
@@ -210,13 +257,14 @@ export class ConsultantsController {
   @ApiOperation({ summary: 'Update own availability' })
   async updateAvailability(
     @CurrentUser() user: any,
-    @Body() body: { availability: any[]; exceptions: any[] },
+    @Body() body: UpdateAvailabilityDto,
   ) {
-    const consultant = await this.consultantsService.findById(user.id);
+    const consultant = await this.consultantsService.findByUserId(user.id);
     const result = await this.consultantsService.updateAvailability(
       consultant.id,
       body.availability,
       body.exceptions,
+      body.timezone,
     );
     return { data: result };
   }
@@ -224,67 +272,36 @@ export class ConsultantsController {
   @UseGuards(JwtAuthGuard)
   @Get('me/calendar/export')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Export consultant calendar as .ics file' })
-  @ApiQuery({ name: 'fromDate', required: false, description: 'Filter from date (ISO 8601)' })
-  @ApiQuery({ name: 'toDate', required: false, description: 'Filter to date (ISO 8601)' })
-  @ApiQuery({ name: 'status', required: false, description: 'Filter by appointment status' })
-  async exportCalendar(
-    @CurrentUser() user: any,
-    @Query('fromDate') fromDate?: string,
-    @Query('toDate') toDate?: string,
-    @Query('status') status?: string,
-    @Res() res?: Response,
-  ) {
-    const consultant = await this.consultantsService.findById(user.id);
-    const result = await this.consultantsService.exportCalendar(consultant.id, { fromDate, toDate, status });
-
-    if (res) {
-      res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
-      return res.send(result.content);
-    }
-
-    return { data: result };
+  @ApiOperation({ summary: 'Export consultant calendar (.ics text and file name)' })
+  async exportCalendar(@CurrentUser() user: any, @Query() query: ConsultantAppointmentsQueryDto) {
+    const consultant = await this.consultantsService.findByUserId(user.id);
+    return { data: await this.consultantsService.exportCalendar(consultant.id, query) };
   }
 
   // Admin endpoints
-  @Roles('SUPER_ADMIN')
-  @UseGuards(RolesGuard)
-  @Get('pending')
-  @ApiOperation({ summary: 'List consultants pending verification' })
-  async getPending(
-    @Query('page') page = '1',
-    @Query('limit') limit = '20',
-  ) {
-    const result = await this.consultantsService.getPendingVerification(
-      parseInt(page),
-      parseInt(limit),
-    );
-    return { data: result };
-  }
-
-  @Roles('SUPER_ADMIN')
+  @Roles('ADMIN')
   @UseGuards(RolesGuard)
   @Post(':id/verify')
   @ApiOperation({ summary: 'Verify a consultant' })
   async verify(
     @Param('id') id: string,
     @CurrentUser() admin: any,
-    @Body() body: { notes?: string },
+    @Body() body: ReviewDecisionDto,
   ) {
     const updated = await this.consultantsService.verify(id, admin.id, body.notes);
     return { data: updated };
   }
 
-  @Roles('SUPER_ADMIN')
+  @Roles('ADMIN')
   @UseGuards(RolesGuard)
   @Post(':id/reject')
   @ApiOperation({ summary: 'Reject a consultant application' })
   async reject(
     @Param('id') id: string,
-    @Body() body: { reason: string },
+    @CurrentUser() admin: any,
+    @Body() body: RejectConsultantDto,
   ) {
-    const updated = await this.consultantsService.reject(id, body.reason);
+    const updated = await this.consultantsService.reject(id, admin.id, body.reason.trim());
     return { data: updated };
   }
 }

@@ -1,4 +1,5 @@
 import {
+  Inject,
   Injectable,
   Logger,
   ExecutionContext,
@@ -8,8 +9,6 @@ import {
 import { ThrottlerGuard, ThrottlerOptions } from '@nestjs/throttler';
 import { Observable, tap } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
-import { ThrottlerStorage } from '@nestjs/throttler';
-import { Reflector } from '@nestjs/core';
 
 /**
  * Custom Throttler Guard that adds alerting when rate limits are exceeded.
@@ -18,29 +17,12 @@ import { Reflector } from '@nestjs/core';
 @Injectable()
 export class ThrottlerAlertGuard extends ThrottlerGuard {
   private readonly logger = new Logger(ThrottlerAlertGuard.name);
-  private readonly configService: ConfigService;
+  /** Shown to the person as it is. */
+  protected errorMessage = 'Too many attempts. Please wait a minute and try again.';
 
-  constructor(
-    configService: ConfigService,
-    storageService: ThrottlerStorage,
-    reflector: Reflector,
-  ) {
-    // Pass options without calling configService.get() - use defaults
-    // The actual config values will be used by the base ThrottlerGuard
-    super(
-      {
-        throttlers: [
-          {
-            ttl: 60000, // default, will be overridden by ThrottlerModule config
-            limit: 100, // default, will be overridden by ThrottlerModule config
-          },
-        ],
-      },
-      storageService,
-      reflector,
-    );
-    this.configService = configService;
-  }
+  // Not a constructor argument: ThrottlerGuard fixes what each argument receives.
+  @Inject(ConfigService)
+  private readonly configService: ConfigService;
 
   protected async handleRequest(
     context: ExecutionContext,

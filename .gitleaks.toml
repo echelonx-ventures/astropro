@@ -1,0 +1,13 @@
+[extend]
+useDefault = true
+
+# Text that looks like a secret but is not. Match the value, never a whole file,
+# so that a real secret in the same place is still found.
+[allowlist]
+description = "Setting names and shortened example tokens"
+regexTarget = "secret"
+regexes = [
+  '''^appointment\.reminder_[0-9a-z]+_enabled$''',
+  '''^[A-Za-z0-9]+\.\.\.$''',
+  '''^YOUR_JWT_TOKEN$''',
+]

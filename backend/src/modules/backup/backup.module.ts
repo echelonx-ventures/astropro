@@ -1,15 +1,11 @@
-import { Module, Global } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { ScheduleModule } from '@nestjs/schedule';
-import { LoggingModule } from '../../common/logging/logging.module';
-import { BackupVerificationService } from './backup-verification.service';
+import { Module } from '@nestjs/common';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { BackupMonitorService } from './backup-monitor.service';
 import { BackupController } from './backup.controller';
 
-@Global()
 @Module({
-  imports: [ConfigModule, ScheduleModule, LoggingModule],
+  imports: [NotificationsModule],
   controllers: [BackupController],
-  providers: [BackupVerificationService],
-  exports: [BackupVerificationService],
+  providers: [BackupMonitorService],
 })
 export class BackupModule {}

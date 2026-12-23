@@ -1,36 +1,38 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { PublicPage } from '@/components/layout/legal-page';
+
+export const metadata: Metadata = {
+  title: 'Pricing',
+  description: 'An account is free. You pay per appointment, at the price the consultant sets.',
+};
+
 export default function PricingPage() {
   return (
-    <div className="container mx-auto px-4 py-16">
-      <h1 className="text-4xl font-bold mb-6">Pricing</h1>
-      <div className="grid gap-6 md:grid-cols-3">
-        <div className="border rounded-lg p-6">
-          <h3 className="text-xl font-semibold mb-2">Starter</h3>
-          <p className="text-3xl font-bold mb-4">$0<span className="text-lg font-normal text-muted-foreground">/mo</span></p>
-          <ul className="space-y-2 text-sm text-muted-foreground">
-            <li>3 appointments/month</li>
-            <li>5 document uploads</li>
-            <li>Email support</li>
-          </ul>
-        </div>
-        <div className="border rounded-lg p-6 border-primary">
-          <h3 className="text-xl font-semibold mb-2">Professional</h3>
-          <p className="text-3xl font-bold mb-4">$49<span className="text-lg font-normal text-muted-foreground">/mo</span></p>
-          <ul className="space-y-2 text-sm text-muted-foreground">
-            <li>Unlimited appointments</li>
-            <li>50 document uploads</li>
-            <li>Priority support</li>
-          </ul>
-        </div>
-        <div className="border rounded-lg p-6">
-          <h3 className="text-xl font-semibold mb-2">Enterprise</h3>
-          <p className="text-3xl font-bold mb-4">Custom</p>
-          <ul className="space-y-2 text-sm text-muted-foreground">
-            <li>Everything in Pro</li>
-            <li>Dedicated support</li>
-            <li>Custom integrations</li>
-          </ul>
-        </div>
-      </div>
-    </div>
+    <PublicPage title="Pricing">
+      <p className="lead">An account is free. You pay only for the appointments you book.</p>
+
+      <h2>Appointments</h2>
+      <ul>
+        <li>Each consultant sets their own price and appointment length. Both are on their profile.</li>
+        <li>You see the full price before you book. There is no subscription and no booking fee.</li>
+        <li>Your bank may add its own fee or exchange rate if you pay in another currency.</li>
+      </ul>
+      <p>
+        <Link href="/consultants">Compare consultants and prices</Link>
+      </p>
+
+      <h2>If you cancel</h2>
+      <p>
+        You get a full refund if you cancel before the deadline shown when you book, normally 24 hours before the start.
+        See the <Link href="/refunds">cancellation and refund policy</Link>.
+      </p>
+
+      <h2>For consultants</h2>
+      <p>
+        Applying and being listed is free. We keep a commission on each paid appointment, and your Earnings page shows it
+        for every payment. <Link href="/contact">Ask us</Link> for the current rate.
+      </p>
+    </PublicPage>
   );
 }

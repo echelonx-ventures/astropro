@@ -1,5 +1,6 @@
-import { IsEmail, IsString, MinLength, Matches, IsBoolean, IsOptional } from 'class-validator';
+import { IsEmail, IsString, MinLength, IsBoolean, IsOptional } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { IsStrongPassword } from './password.decorator';
 
 export class RegisterDto {
   @ApiProperty({ example: 'user@example.com' })
@@ -7,11 +8,7 @@ export class RegisterDto {
   email: string;
 
   @ApiProperty({ minLength: 8 })
-  @IsString()
-  @MinLength(8)
-  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/, {
-    message: 'Password must contain uppercase, lowercase, number, and special character',
-  })
+  @IsStrongPassword()
   password: string;
 
   @ApiProperty()

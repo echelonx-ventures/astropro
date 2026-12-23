@@ -53,11 +53,14 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      target: production
     ports: !override []
     # !override: otherwise the dev bind mount ./backend:/app from
     # docker-compose.yml is merged in and hides the built app.
     volumes: !override
       - documents_data:/data/documents
+      # Result of the last backup only; the backups stay out of reach.
+      - backup_status:/backup-status:ro
     deploy:
       resources:
         limits:
@@ -84,6 +87,7 @@ services:
       # Public web-app URL for emailed links (password reset) and OAuth redirects
       FRONTEND_URL: ${NEXT_PUBLIC_APP_URL:?NEXT_PUBLIC_APP_URL is required}
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      BACKUP_STATUS_FILE: /backup-status/status.json
 
       # Database (internal compose network — Postgres runs without TLS here;
       # sslmode=require would fail against a non-TLS postgres:16-alpine)
@@ -122,12 +126,18 @@ services:
       # Required: production refuses to store documents on disk unencrypted.
       DOCUMENTS_ENCRYPTION_KEY: ${DOCUMENTS_ENCRYPTION_KEY:?DOCUMENTS_ENCRYPTION_KEY is required}
       DOCUMENTS_MAX_FILE_SIZE: ${DOCUMENTS_MAX_FILE_SIZE:-52428800}
-      DOCUMENTS_ALLOWED_MIME_TYPES: ${DOCUMENTS_ALLOWED_MIME_TYPES:-application/pdf,image/jpeg,image/png,text/plain}
+      # Empty: the list in backend/src/config/storage.config.ts.
+      DOCUMENTS_ALLOWED_MIME_TYPES: ${DOCUMENTS_ALLOWED_MIME_TYPES:-}
+      # Every upload is scanned; without the scanner uploads are refused.
+      CLAMAV_HOST: ${CLAMAV_HOST:-clamav}
+      CLAMAV_PORT: ${CLAMAV_PORT:-3310}
 
       # Email (SendGrid)
       SENDGRID_API_KEY: ${SENDGRID_API_KEY:?SENDGRID_API_KEY is required}
       EMAIL_FROM: ${EMAIL_FROM:?EMAIL_FROM is required}
       EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Platform}
+      # Receives the messages from the contact form.
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-${NEXT_PUBLIC_LEGAL_EMAIL}}
 
       # SMS (Twilio)
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID}
@@ -137,7 +147,6 @@ services:
       # Payments (Stripe)
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:?STRIPE_SECRET_KEY is required}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?STRIPE_WEBHOOK_SECRET is required}
-      STRIPE_CURRENCY: ${STRIPE_CURRENCY:-usd}
 
       # Payments (Razorpay)
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID}
@@ -188,6 +197,36 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # Virus scanner for uploads (backend/src/modules/documents). Only reachable
+  # inside this network. The API does not wait for it: until it is up, uploads
+  # are refused and the rest works.
+  clamav:
+    image: clamav/clamav-debian:1.4
+    environment:
+      # Looks for new definitions this many times a day.
+      FRESHCLAM_CHECKS: "4"
+      # Files too deeply packed to be checked in full are refused.
+      CLAMD_CONF_AlertExceedsMax: "yes"
+      # Has to be above DOCUMENTS_MAX_FILE_SIZE.
+      CLAMD_CONF_StreamMaxLength: 100M
+    volumes:
+      - clamav_data:/var/lib/clamav
+    deploy:
+      resources:
+        limits:
+          # About 1 GB, and 2 GB while it loads new definitions. Do not save
+          # memory with ConcurrentDatabaseReload=no: in tests, clamd 1.4.7
+          # then stopped answering for half a minute when a file came in
+          # during an update.
+          memory: 3G
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 1m
+      timeout: 10s
+      retries: 3
+      start_period: 5m
+    restart: unless-stopped
+
   # Background worker for BullMQ queues (appointment reminders, payment retries, notifications, document processing)
   worker:
     build:
@@ -202,8 +241,8 @@ services:
       # No HTTP server: only BullMQ job processing (reminders, notifications,
       # payment retries, document jobs).
       WORKER_MODE: "true"
-      # Scheduled jobs run once, in the API process.
-      BACKUP_VERIFICATION_ENABLED: "false"
+      # The API process watches the backups; one alert is enough.
+      BACKUP_MONITOR_ENABLED: "false"
 
       # Application
       APP_URL: ${APP_URL:?APP_URL is required}
@@ -250,7 +289,7 @@ services:
       # Required: production refuses to store documents on disk unencrypted.
       DOCUMENTS_ENCRYPTION_KEY: ${DOCUMENTS_ENCRYPTION_KEY:?DOCUMENTS_ENCRYPTION_KEY is required}
       DOCUMENTS_MAX_FILE_SIZE: ${DOCUMENTS_MAX_FILE_SIZE:-52428800}
-      DOCUMENTS_ALLOWED_MIME_TYPES: ${DOCUMENTS_ALLOWED_MIME_TYPES:-application/pdf,image/jpeg,image/png,text/plain}
+      DOCUMENTS_ALLOWED_MIME_TYPES: ${DOCUMENTS_ALLOWED_MIME_TYPES:-}
 
       # Email (SendGrid)
       SENDGRID_API_KEY: ${SENDGRID_API_KEY:?SENDGRID_API_KEY is required}
@@ -265,7 +304,6 @@ services:
       # Payments (Stripe)
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:?STRIPE_SECRET_KEY is required}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?STRIPE_WEBHOOK_SECRET is required}
-      STRIPE_CURRENCY: ${STRIPE_CURRENCY:-usd}
 
       # Payments (Razorpay)
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID}
@@ -334,11 +372,14 @@ services:
         NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
         NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL}
-        NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY}
-        NEXT_PUBLIC_RAZORPAY_KEY_ID: ${NEXT_PUBLIC_RAZORPAY_KEY_ID}
-        NEXT_PUBLIC_PAYPAL_CLIENT_ID: ${NEXT_PUBLIC_PAYPAL_CLIENT_ID}
         NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED: ${NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED:-false}
         NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
+        # Shown on the terms, privacy and refund pages.
+        NEXT_PUBLIC_LEGAL_NAME: ${NEXT_PUBLIC_LEGAL_NAME:?NEXT_PUBLIC_LEGAL_NAME is required}
+        NEXT_PUBLIC_LEGAL_ADDRESS: ${NEXT_PUBLIC_LEGAL_ADDRESS:?NEXT_PUBLIC_LEGAL_ADDRESS is required}
+        NEXT_PUBLIC_LEGAL_EMAIL: ${NEXT_PUBLIC_LEGAL_EMAIL:?NEXT_PUBLIC_LEGAL_EMAIL is required}
+        NEXT_PUBLIC_LEGAL_JURISDICTION: ${NEXT_PUBLIC_LEGAL_JURISDICTION:?NEXT_PUBLIC_LEGAL_JURISDICTION is required}
+        NEXT_PUBLIC_LEGAL_COMPLAINTS_OFFICER: ${NEXT_PUBLIC_LEGAL_COMPLAINTS_OFFICER:-}
         NEXT_PUBLIC_S3_HOST: ${NEXT_PUBLIC_S3_HOST:-}
         # Content-Security-Policy additions. Defaults cover Stripe.js (loaded
         # on every page) and Daily.co video meetings (MEETING_PROVIDER=daily);
@@ -368,9 +409,6 @@ services:
       NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:?NEXT_PUBLIC_WS_URL is required}
 
       # Payments (Publishable keys only)
-      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY}
-      NEXT_PUBLIC_RAZORPAY_KEY_ID: ${NEXT_PUBLIC_RAZORPAY_KEY_ID}
-      NEXT_PUBLIC_PAYPAL_CLIENT_ID: ${NEXT_PUBLIC_PAYPAL_CLIENT_ID}
 
       # Analytics
       NEXT_PUBLIC_GA_ID: ${NEXT_PUBLIC_GA_ID}
@@ -393,29 +431,42 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # Database backup service — runs pg_dump on a schedule via cron
+  # Daily backup of the database and the uploaded documents, with a test
+  # restore of every dump (scripts/backup.sh). Off-site copies need
+  # BACKUP_S3_BUCKET; without it, losing this server loses the backups too.
   db-backup:
-    image: postgres:16-alpine
+    build:
+      context: ./scripts
+      dockerfile: backup.Dockerfile
     environment:
       PGHOST: postgres
       PGUSER: postgres
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: consultancy_platform
-      BACKUP_DIR: /backups
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
-      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET}
-      # AWS credentials for offsite S3 backup (optional)
+      BACKUP_DOCUMENTS_RETENTION_DAYS: ${BACKUP_DOCUMENTS_RETENTION_DAYS:-7}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
       AWS_REGION: ${AWS_REGION:-us-east-1}
     volumes:
       - db_backups:/backups
-      - ./scripts/backup.sh:/usr/local/bin/backup.sh:ro
-    entrypoint: ["/bin/sh", "-c"]
-    command: ["chmod +x /usr/local/bin/backup.sh && /usr/local/bin/backup.sh"]
+      - backup_status:/backup-status
+      - documents_data:/documents:ro
+    healthcheck:
+      test: ["CMD", "backup.sh", "check"]
+      interval: 1m
+      timeout: 10s
+      retries: 1
+      start_period: 15m
     depends_on:
       postgres:
         condition: service_healthy
+      # So the first backup already has the tables.
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   # TLS-terminating reverse proxy. Certificates live in ./nginx/ssl
@@ -437,5 +488,7 @@ services:
 
 volumes:
   db_backups:
+  backup_status:
   documents_data:
+  clamav_data:
   certbot_www:

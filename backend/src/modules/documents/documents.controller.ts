@@ -15,39 +15,10 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
-import { IsString, IsOptional, IsNumber, Min, IsNotEmpty } from 'class-validator';
 import { AuthenticatedUser } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { DocumentsService, UploadedFileData } from './documents.service';
-import { ListDocumentsQueryDto, ShareDocumentDto } from './dto/document.dto';
-
-export class PresignedUploadDto {
-  @IsString()
-  @IsNotEmpty()
-  fileName: string;
-
-  @IsString()
-  @IsNotEmpty()
-  mimeType: string;
-
-  @IsNumber()
-  @Min(1)
-  maxSize: number;
-
-  @IsString()
-  @IsOptional()
-  appointmentId?: string;
-}
-
-export class ConfirmUploadDto {
-  @IsNumber()
-  @Min(1)
-  size: number;
-
-  @IsString()
-  @IsNotEmpty()
-  checksum: string;
-}
+import { ListDocumentsQueryDto, ShareDocumentDto, UploadDocumentDto } from './dto/document.dto';
 
 @ApiTags('documents')
 @Controller('documents')
@@ -62,31 +33,22 @@ export class DocumentsController {
   @ApiOperation({ summary: 'Upload a document (encrypted at rest)' })
   upload(
     @Req() req: { user: AuthenticatedUser; ip?: string },
-    @UploadedFile() file: UploadedFileData,
-    @Body() body: { name?: string; appointmentId?: string },
+    @UploadedFile() file: UploadedFileData | undefined,
+    @Body() body: UploadDocumentDto,
   ) {
-    return this.documentsService.uploadDocument(req.user.id, file, {
-      name: body?.name,
-      appointmentId: body?.appointmentId,
-    });
-  }
-
-  @Post('presigned-url')
-  @ApiOperation({ summary: 'Get a presigned POST URL for direct-to-S3 upload' })
-  getPresignedUrl(@Req() req: { user: AuthenticatedUser }, @Body() dto: PresignedUploadDto) {
-    return this.documentsService.getPresignedUploadUrl(req.user.id, dto);
-  }
-
-  @Post(':id/confirm-upload')
-  @ApiOperation({ summary: 'Confirm document upload completion' })
-  confirmUpload(@Req() req: { user: AuthenticatedUser }, @Param('id') id: string, @Body() dto: ConfirmUploadDto) {
-    return this.documentsService.confirmUpload(req.user.id, id, dto);
+    return this.documentsService.uploadDocument(req.user.id, file, body);
   }
 
   @Get()
   @ApiOperation({ summary: 'List my documents (owned + shared with me)' })
   list(@Req() req: { user: AuthenticatedUser }, @Query() query: ListDocumentsQueryDto) {
     return this.documentsService.listUserDocuments(req.user.id, query);
+  }
+
+  @Get('contacts')
+  @ApiOperation({ summary: 'People I have an appointment with, to share a document with' })
+  contacts(@Req() req: { user: AuthenticatedUser }) {
+    return this.documentsService.listContacts(req.user.id);
   }
 
   @Get(':id/download')
@@ -130,6 +92,12 @@ export class DocumentsController {
     @Body() dto: ShareDocumentDto,
   ) {
     return this.documentsService.shareDocument(req.user.id, id, dto);
+  }
+
+  @Delete(':id/share/:userId')
+  @ApiOperation({ summary: 'Stop sharing my document with a person' })
+  unshare(@Req() req: { user: AuthenticatedUser }, @Param('id') id: string, @Param('userId') userId: string) {
+    return this.documentsService.unshareDocument(req.user.id, id, userId);
   }
 
   @Delete(':id')

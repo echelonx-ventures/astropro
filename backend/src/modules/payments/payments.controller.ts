@@ -11,15 +11,17 @@ import {
   HttpStatus,
   Headers,
   RawBodyRequest,
+  BadRequestException,
 } from '@nestjs/common';
+import { IncomingHttpHeaders } from 'http';
 import { Request } from 'express';
 import { AuthenticatedUser } from '../../common/guards/jwt-auth.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Public } from '../../common/decorators/public.decorator';
-import { UserRole, PaymentGateway } from '@prisma/client';
+import { UserRole } from '@prisma/client';
 import { PaymentsService } from './payments.service';
-import { CreatePaymentIntentDto, ConfirmPaymentDto, RefundPaymentDto, ListPaymentsQueryDto } from './dto/payment.dto';
+import { CreateCheckoutDto, RefundPaymentDto, ListPaymentsQueryDto } from './dto/payment.dto';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 
 @ApiTags('payments')
@@ -28,22 +30,26 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
 
-  @Post('intent')
+  @Get('gateways')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Create a payment intent' })
-  createIntent(@Req() req: { user: AuthenticatedUser }, @Body() dto: CreatePaymentIntentDto) {
-    return this.paymentsService.createPaymentIntent(req.user.id, dto);
+  @ApiOperation({ summary: 'Payment gateways that can be used on this server' })
+  gateways() {
+    return this.paymentsService.getEnabledGateways();
+  }
+
+  @Post('checkout')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Start paying for an appointment' })
+  createCheckout(@Req() req: { user: AuthenticatedUser }, @Body() dto: CreateCheckoutDto) {
+    return this.paymentsService.createCheckout(req.user.id, dto);
   }
 
   @Post(':id/confirm')
+  @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Confirm a pending payment' })
-  confirm(
-    @Req() req: { user: AuthenticatedUser },
-    @Param('id') id: string,
-    @Body() dto: ConfirmPaymentDto,
-  ) {
-    return this.paymentsService.confirmPayment(req.user.id, id, dto);
+  @ApiOperation({ summary: 'Ask the gateway whether a payment went through' })
+  confirm(@Req() req: { user: AuthenticatedUser }, @Param('id') id: string) {
+    return this.paymentsService.confirmPayment(req.user.id, id);
   }
 
   @Post(':id/refund')
@@ -74,24 +80,13 @@ export class PaymentsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Payment gateway webhook receiver' })
   webhook(
-    @Param('gateway') gateway: PaymentGateway,
-    @Headers() headers: Record<string, string>,
+    @Param('gateway') gateway: string,
+    @Headers() headers: IncomingHttpHeaders,
     @Body() body: Record<string, unknown>,
     @Req() req: RawBodyRequest<Request>,
   ) {
-    // SECURITY: Require rawBody for webhook signature verification.
-    // The fallback (JSON.stringify(body)) is a B1-class risk because it
-    // reconstructs the body from parsed JSON, which may differ byte-for-byte
-    // from what the gateway signed (key order, whitespace). Always reject
-    // if rawBody is missing.
-    if (!req.rawBody) {
-      throw new Error('Webhook missing raw body — signature verification impossible');
-    }
-
-    const rawBody = req.rawBody.toString('utf8');
-    const signature =
-      headers['stripe-signature'] ?? headers['x-razorpay-signature'] ?? undefined;
-    const eventType = headers['x-event-type'] ?? (body.type as string) ?? '';
-    return this.paymentsService.handleWebhook(gateway, eventType, body, rawBody, signature);
+    // Signatures cover the exact bytes received, so the parsed body will not do.
+    if (!req.rawBody) throw new BadRequestException('Missing request body');
+    return this.paymentsService.handleWebhook(gateway, req.rawBody, headers, body);
   }
 }

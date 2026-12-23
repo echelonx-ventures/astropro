@@ -112,11 +112,11 @@ astropro/
 
 ### Backend (optional modules — env-gated, no keys = graceful fallback)
 - ✅ **Payments** — Stripe + Razorpay intents, webhook reconciliation, refunds with platform-fee split (`STRIPE_SECRET_KEY`, `RAZORPAY_KEY_ID`, `PLATFORM_FEE_PERCENTAGE`)
-- ✅ **Documents** — upload with MIME/size limits, AES-256-GCM at-rest encryption (local disk or S3 with SSE), sharing with access levels, audit trail (`DOCUMENTS_*`, `AWS_*`)
+- ✅ **Documents** — upload with MIME/size limits, virus scan (ClamAV, `CLAMAV_HOST`), AES-256-GCM at-rest encryption (local disk or S3 with SSE), sharing with access levels, audit trail (`DOCUMENTS_*`, `AWS_*`)
 - ✅ **AI chat** — persisted sessions/messages, OpenRouter or OpenAI provider, prompts from the database (`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `AI_*`)
 - ✅ **Notifications** — SendGrid email, Twilio SMS, in-app/push channels; missing keys degrade to log-only delivery (`SENDGRID_API_KEY`, `TWILIO_*`)
 - ✅ **Admin** — SUPER_ADMIN dashboard: platform counters, revenue aggregates, appointment trends, audit log, verification queue
-- ✅ **Websockets** — socket.io `/realtime` namespace, JWT-authenticated handshake, per-user and per-appointment rooms
+- ✅ **Websockets** — socket.io `/realtime` sends new in-app notifications to open pages; same session checks as the API; Redis carries them from the worker to every API process
 - ✅ **Search** — Elasticsearch when `ELASTICSEARCH_URL` is set, parameterised Postgres fallback when not; admin reindex endpoint
 
 ### Frontend
@@ -167,7 +167,8 @@ API at `/api/v1` and websockets at `/socket.io/`.
    `CORS_ORIGINS`), `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `APP_SECRET`,
    `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `CRYPTO_MASTER_KEY`,
    `DOCUMENTS_ENCRYPTION_KEY`, `SENDGRID_API_KEY`, `EMAIL_FROM`,
-   `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `OPENAI_API_KEY`.
+   `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `OPENAI_API_KEY`, and
+   the business details for the legal pages (`NEXT_PUBLIC_LEGAL_*`).
    Google sign-in, Razorpay, PayPal, Daily.co, Twilio, S3 and Sentry are optional.
    `NEXT_PUBLIC_*` and `NEXT_PUBLIC_CSP_*` values are baked in at build time:
    rebuild the frontend image after changing them.
@@ -197,7 +198,9 @@ API at `/api/v1` and websockets at `/socket.io/`.
 
 5. **Verify** — `https://your-domain.com/api/v1/health/ready` returns 200 only
    when Postgres and Redis are reachable (503 otherwise); `docker compose ps`
-   should show every service healthy.
+   should show every service healthy. `https://your-domain.com/api/v1/health`
+   also shows the virus scanner: `ok`, `outdated` (no new virus definitions for
+   a week: check that the server can reach `database.clamav.net`) or `error`.
 
 6. **Payment webhooks** — point Stripe (and Razorpay/PayPal if used) at
    `https://your-domain.com/api/v1/payments/webhooks/<gateway>` and put the
@@ -206,18 +209,28 @@ API at `/api/v1` and websockets at `/socket.io/`.
 What the production stack runs: the API (`backend`), a background `worker`
 (`WORKER_MODE=true`: notifications, email, appointment reminders, document
 jobs), the Next.js `frontend`, Postgres and Redis on persistent volumes (not
-published to the host), daily `db-backup`, and `nginx`. Swagger UI is off in
-production unless `SWAGGER_ENABLED=true`.
+published to the host), daily `db-backup`, the virus scanner `clamav`, and
+`nginx`. The scanner needs about 1 GB of memory, and 2 GB for a moment when it
+loads new virus definitions. While it is down, uploads are refused and
+everything else keeps working. Swagger UI is off in production unless `SWAGGER_ENABLED=true`.
 
 **User roles** — `USER` (clients) land on `/user`, `CONSULTANT` on
 `/consultant/dashboard`, `SUPER_ADMIN` on `/admin`; `ADMIN` has API-level
 analytics access and starts on `/user`. Users with two-factor authentication
 enter their code on the login page.
 
-**Backups** — the `db-backup` service dumps daily to the `db_backups` volume
-(`pg_dump -Fc`; restore with `pg_restore -d <db> <file>`). Set `BACKUP_S3_BUCKET`
-or copy dumps off-host for disaster recovery; retention is
-`BACKUP_RETENTION_DAYS` (default 30).
+**Backups** — `db-backup` backs up the database and the uploaded documents
+daily, and restores every database backup into a throwaway Postgres to prove it
+works. Super admins get an email if a backup fails or is overdue; the state is
+at `GET /api/v1/admin/backup/health`.
+- Set `BACKUP_S3_BUCKET` before launch. Without it the backups exist only on the
+  server they are meant to protect.
+- Keep a copy of `.env` somewhere safe, away from the server. Backups don't
+  include it, and without `DOCUMENTS_ENCRYPTION_KEY` and `CRYPTO_MASTER_KEY`
+  the documents and stored secrets can't be read.
+- Before each deploy, make a fresh backup:
+  `docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm db-backup once`
+- To restore, follow section 4 of `DISASTER_RECOVERY_RUNBOOK.md`.
 
 ### CI
 `.github/workflows/ci.yml` runs on push/PR to `main`:
