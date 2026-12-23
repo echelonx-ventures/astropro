@@ -22,6 +22,7 @@ import { JwtAuthGuard } from '../src/common/guards/jwt-auth.guard';
 import { TemplateService } from '../src/modules/notifications/templates/template.service';
 import { ElasticsearchService } from '../src/modules/elasticsearch/elasticsearch.service';
 import { SearchIndexingProcessor } from '../src/modules/elasticsearch/search-indexing.processor';
+import { AnalyticsProcessor } from '../src/modules/analytics/analytics.processor';
 import { CryptoService } from '../src/common/crypto/crypto.service';
 import { AiService } from '../src/modules/ai/ai.service';
 import { AiProviderService } from '../src/modules/ai/ai-provider.service';
@@ -55,7 +56,7 @@ describe('App (e2e)', () => {
     $transaction: jest.fn(),
     $connect: jest.fn(),
     $disconnect: jest.fn(),
-    auditLog: { create: jest.fn() },
+    auditLog: { create: jest.fn().mockResolvedValue({}) },
     document: { findUnique: jest.fn(), findMany: jest.fn() },
     payment: { findUnique: jest.fn(), findFirst: jest.fn() },
     notification: { findMany: jest.fn() },
@@ -72,7 +73,8 @@ describe('App (e2e)', () => {
     on: jest.fn(),
   };
 
-  const mockConfigService = {
+  const mockConfigService: { get: jest.Mock; getOrThrow: (key: string) => unknown } & Record<string, unknown> = {
+    getOrThrow: (key: string) => mockConfigService.get(key),
     get: jest.fn((key: string, defaultValue?: any) => {
       const config: Record<string, any> = {
         'THROTTLE_TTL': 60000,
@@ -259,6 +261,8 @@ describe('App (e2e)', () => {
       .useValue(mockElasticsearchService)
       .overrideProvider(SearchIndexingProcessor)
       .useValue(mockSearchIndexingProcessor)
+      .overrideProvider(AnalyticsProcessor)
+      .useValue({}) // Without Redis, as in CI, a real worker never finishes closing.
       .overrideProvider(CryptoService)
       .useValue({ encrypt: jest.fn().mockImplementation((v) => v), decrypt: jest.fn().mockImplementation((v) => v), key: Buffer.alloc(32) })
       .overrideProvider(AiService)
@@ -321,6 +325,14 @@ describe('App (e2e)', () => {
       .post('/api/v1/auth/login')
       .send({ email: 'not-an-email', password: '' })
       .expect(400);
+  });
+
+  it('POST /api/v1/auth/logout works without a body, as the website sends it', async () => {
+    const token = await app.get(JwtService).signAsync({ sub: 'admin-1', email: 'admin@test.com', role: 'ADMIN' });
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/logout')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
   });
 
   it('GET /api/v1/users/me requires authentication (401)', () => {

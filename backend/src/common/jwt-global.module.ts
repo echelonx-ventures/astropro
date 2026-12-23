@@ -1,5 +1,5 @@
 import { Global, Module } from '@nestjs/common';
-import { JwtModule } from '@nestjs/jwt';
+import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 
 /**
@@ -19,7 +19,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
       useFactory: (config: ConfigService) => ({
         secret: config.get<string>('jwt.accessSecret'),
         signOptions: {
-          expiresIn: config.get<string>('jwt.accessExpiration', '15m'),
+          expiresIn: config.get<JwtSignOptions['expiresIn']>('jwt.accessExpiration', '15m'),
           issuer: config.get<string>('jwt.issuer'),
           audience: config.get<string>('jwt.audience'),
         },

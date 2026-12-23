@@ -9,6 +9,6 @@ import { VersioningMiddleware } from './versioning.middleware';
 })
 export class VersioningModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(VersioningMiddleware).forRoutes('api/*');
+    consumer.apply(VersioningMiddleware).forRoutes('api/*splat');
   }
 }

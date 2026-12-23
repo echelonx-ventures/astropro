@@ -13,6 +13,7 @@ jobs:
   gitleaks:
     name: Secret scan
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,6 +33,7 @@ jobs:
   backend:
     name: Backend (typecheck, test, build)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres: # The version that production runs.
         image: postgres:16-alpine
@@ -87,6 +89,7 @@ jobs:
   frontend:
     name: Frontend (lint-free build)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: frontend
@@ -114,6 +117,7 @@ jobs:
   docker:
     name: Docker images build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [gitleaks, backend, frontend]
     steps:
       - uses: actions/checkout@v4

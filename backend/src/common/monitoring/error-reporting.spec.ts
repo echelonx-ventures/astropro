@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import * as Sentry from '@sentry/node';
-import { ReportingLogger } from './error-reporting';
+import { initErrorReporting, ReportingLogger } from './error-reporting';
 
 jest.mock('@sentry/node', () => ({ init: jest.fn(), isInitialized: jest.fn(), captureException: jest.fn() }));
 
@@ -33,5 +33,20 @@ describe('ReportingLogger', () => {
     isInitialized.mockReturnValue(false);
     new Logger('Payments').error('bad');
     expect(capture).not.toHaveBeenCalled();
+  });
+
+  it('keeps personal data out of Sentry, which collects it by default', () => {
+    isInitialized.mockReturnValue(false);
+    process.env.SENTRY_DSN = 'https://key@sentry.test/1';
+    initErrorReporting();
+    delete process.env.SENTRY_DSN;
+    const { dataCollection } = (Sentry.init as jest.Mock).mock.calls[0][0];
+    expect(dataCollection).toMatchObject({
+      userInfo: false,
+      cookies: false,
+      httpBodies: [],
+      urlQueryParams: false,
+      databaseQueryData: false,
+    });
   });
 });
