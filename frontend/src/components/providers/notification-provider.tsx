@@ -1,101 +1,75 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { io } from 'socket.io-client';
 import { useAuth } from './auth-provider';
+import { toast } from '@/components/ui/use-toast';
 import { notificationsApi } from '@/lib/api';
 import type { Notification } from '@/lib/api/types';
-import { toast } from '@/components/ui/use-toast';
-import { io, type Socket } from 'socket.io-client';
 
-interface NotificationContextType {
-  notifications: Notification[];
-  unreadCount: number;
-  isConnected: boolean;
-  markRead: (id: string) => Promise<void>;
-  markAllRead: () => Promise<void>;
-  refreshNotifications: () => Promise<void>;
-}
+const WS_URL = process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:3001';
+const RECENT = 10;
+const FIRST_RETRY_MS = 1000;
+const LAST_RETRY_MS = 60_000;
 
-const NotificationContext = createContext<NotificationContextType | undefined>(undefined);
+const NotificationContext = createContext<{ recent: Notification[]; unread: number }>({ recent: [], unread: 0 });
 
+/** Loads the newest notifications, and shows new ones the moment they are sent. */
 export function NotificationProvider({ children }: { children: ReactNode }) {
-  const { user, isLoading: authLoading } = useAuth();
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [isConnected, setIsConnected] = useState(false);
-  const [socket, setSocket] = useState<Socket | null>(null);
-
-  const fetchNotifications = useCallback(async () => {
-    if (!user) return;
-    try {
-      const data = await notificationsApi.list({ limit: 50 });
-      setNotifications(data.items);
-      setUnreadCount(data.items.filter((n) => !n.isRead).length);
-    } catch (error) {
-      console.error('Failed to fetch notifications:', error);
-    }
-  }, [user]);
-
-  const markRead = async (id: string) => {
-    try {
-      await notificationsApi.markRead(id);
-      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
-      setUnreadCount((prev) => Math.max(0, prev - 1));
-    } catch (error) {
-      console.error('Failed to mark notification as read:', error);
-    }
-  };
-
-  const markAllRead = async () => {
-    try {
-      await notificationsApi.markAllRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-      setUnreadCount(0);
-    } catch (error) {
-      console.error('Failed to mark all notifications as read:', error);
-    }
-  };
+  const userId = useAuth().user?.id;
+  const queryClient = useQueryClient();
+  const { data } = useQuery({
+    queryKey: ['notifications', 'recent'],
+    queryFn: () => notificationsApi.list({ limit: RECENT }),
+    enabled: Boolean(userId),
+  });
 
   useEffect(() => {
-    if (!authLoading && user) {
-      fetchNotifications();
+    if (!userId) return;
+    // The httpOnly session cookie goes along with the connection request.
+    const socket = io(`${WS_URL}/realtime`, { withCredentials: true, transports: ['websocket', 'polling'] });
+    let wasConnected = false;
+    let retryMs = FIRST_RETRY_MS;
+    let timer: ReturnType<typeof setTimeout>;
 
-      // Connect to the socket.io gateway for real-time notifications.
-      // Auth: the access_token httpOnly cookie is sent automatically with the
-      // handshake because withCredentials is true; the gateway verifies it.
-      const wsUrl = process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:3001';
-      const ws = io(`${wsUrl}/realtime`, { withCredentials: true, transports: ['websocket', 'polling'] });
+    socket.on('connect', () => {
+      retryMs = FIRST_RETRY_MS;
+      // Catch up on what was sent while there was no connection.
+      void queryClient.invalidateQueries(wasConnected ? {} : { queryKey: ['notifications'] });
+      wasConnected = true;
+    });
 
-      ws.on('connect', () => setIsConnected(true));
+    socket.on('notification', ({ type, title, body }: Notification) => {
+      // What it is about may be on screen, such as a list of appointments.
+      void queryClient.invalidateQueries();
+      const isOnScreen = type === 'NEW_MESSAGE' && window.location.pathname === '/messages';
+      if (!isOnScreen) toast({ title, description: body });
+    });
 
-      ws.on('notification', (notification: Notification) => {
-        setNotifications((prev) => [notification, ...prev]);
-        setUnreadCount((prev) => prev + 1);
-        toast({ title: notification.title, description: notification.body });
-      });
+    // socket.io reconnects by itself after a network failure, but not after a refusal. The server
+    // refuses, and ends, connections whose 15-minute session token is over; any API request renews it.
+    const retry = () => {
+      if (socket.active) return;
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        await notificationsApi.list({ limit: 1 }).catch(() => undefined);
+        socket.connect();
+      }, retryMs);
+      retryMs = Math.min(retryMs * 2, LAST_RETRY_MS);
+    };
+    socket.on('connect_error', retry);
+    socket.on('disconnect', retry);
 
-      ws.on('disconnect', () => setIsConnected(false));
-      ws.on('connect_error', () => setIsConnected(false));
+    return () => {
+      clearTimeout(timer);
+      socket.off();
+      socket.disconnect();
+    };
+  }, [userId, queryClient]);
 
-      setSocket(ws);
-
-      return () => {
-        ws.disconnect();
-      };
-    }
-  }, [user, authLoading, fetchNotifications]);
-
-  return (
-    <NotificationContext.Provider value={{ notifications, unreadCount, isConnected, markRead, markAllRead, refreshNotifications: fetchNotifications }}>
-      {children}
-    </NotificationContext.Provider>
-  );
+  const value = { recent: (userId && data?.items) || [], unread: (userId && data?.unread) || 0 };
+  return <NotificationContext.Provider value={value}>{children}</NotificationContext.Provider>;
 }
 
-export function useNotifications() {
-  const context = useContext(NotificationContext);
-  if (context === undefined) {
-    throw new Error('useNotifications must be used within a NotificationProvider');
-  }
-  return context;
-}
+export const useNotifications = () => useContext(NotificationContext);

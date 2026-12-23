@@ -68,6 +68,7 @@ describe('App (e2e)', () => {
     setex: jest.fn().mockResolvedValue(undefined),
     del: jest.fn().mockResolvedValue(undefined),
     ttl: jest.fn().mockResolvedValue(-1),
+    subscribe: jest.fn().mockResolvedValue(undefined),
     on: jest.fn(),
   };
 

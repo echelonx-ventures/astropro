@@ -116,7 +116,7 @@ astropro/
 - ✅ **AI chat** — persisted sessions/messages, OpenRouter or OpenAI provider, prompts from the database (`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `AI_*`)
 - ✅ **Notifications** — SendGrid email, Twilio SMS, in-app/push channels; missing keys degrade to log-only delivery (`SENDGRID_API_KEY`, `TWILIO_*`)
 - ✅ **Admin** — SUPER_ADMIN dashboard: platform counters, revenue aggregates, appointment trends, audit log, verification queue
-- ✅ **Websockets** — socket.io `/realtime` namespace, JWT-authenticated handshake, per-user and per-appointment rooms
+- ✅ **Websockets** — socket.io `/realtime` sends new in-app notifications to open pages; same session checks as the API; Redis carries them from the worker to every API process
 - ✅ **Search** — Elasticsearch when `ELASTICSEARCH_URL` is set, parameterised Postgres fallback when not; admin reindex endpoint
 
 ### Frontend

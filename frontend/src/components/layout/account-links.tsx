@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useAuth } from '@/components/providers/auth-provider';
+import { NotificationBell } from '@/components/ui/notification-bell';
 import { homePathForRole } from '@/lib/constants/roles';
 
 /** Header links for public pages: sign-in for visitors, the dashboard for members. */
@@ -11,9 +12,12 @@ export function AccountLinks() {
 
   if (user) {
     return (
-      <Link href={homePathForRole(user.role)} className="hover:underline">
-        Dashboard
-      </Link>
+      <>
+        <NotificationBell />
+        <Link href={homePathForRole(user.role)} className="hover:underline">
+          Dashboard
+        </Link>
+      </>
     );
   }
 

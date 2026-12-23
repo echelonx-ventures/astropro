@@ -11,6 +11,7 @@ import { StatusBadge } from '@/components/status-badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { NotificationBell } from '@/components/ui/notification-bell';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { appointmentsApi, documentsApi, paymentsApi } from '@/lib/api';
 import type { Appointment, Document } from '@/lib/api/types';
@@ -45,6 +46,7 @@ export default function UserDashboard() {
             Consultancy Platform
           </Link>
           <div className="flex items-center gap-3">
+            <NotificationBell />
             <Avatar className="h-8 w-8">
               <AvatarImage src={user.avatarUrl || undefined} alt="" />
               <AvatarFallback>

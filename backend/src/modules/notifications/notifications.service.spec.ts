@@ -4,6 +4,7 @@ import { NotificationsService } from './notifications.service';
 import { PrismaService } from '../../database/prisma.service';
 import { TemplateService } from './templates/template.service';
 import { QueueService } from '../../queue/queue.service';
+import { RedisService } from '../../redis/redis.service';
 import { NotificationChannel, NotificationStatus, UserStatus } from '@prisma/client';
 
 const mockPrisma: {
@@ -34,6 +35,8 @@ const mockQueueService = {
   addNotification: jest.fn().mockResolvedValue(undefined),
 };
 
+const mockRedis = { publish: jest.fn() };
+
 const makeConfig = (keys: Record<string, string>) => ({
   get: (path: string, def?: unknown) => keys[path] ?? def,
 });
@@ -49,6 +52,7 @@ describe('NotificationsService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: TemplateService, useValue: { render: jest.fn().mockReturnValue('<p>test</p>') } },
         { provide: QueueService, useValue: mockQueueService },
+        { provide: RedisService, useValue: mockRedis },
         // No SENDGRID / TWILIO keys: providers must fall back to log-only.
         { provide: ConfigService, useValue: makeConfig({}) },
       ],
@@ -144,7 +148,44 @@ describe('NotificationsService', () => {
     );
   });
 
+  it('lists in-app notifications the way the app shows them', async () => {
+    const createdAt = new Date();
+    const row = { id: 'n1', type: 'T', title: 'Hi', message: 'Text', readAt: null, createdAt };
+    const metadata = { appointmentId: 'apt-1', deliveryResults: [{ channel: 'email', ok: false, error: 'internal' }] };
+    mockPrisma.$transaction.mockResolvedValue([[{ ...row, metadata }], 21, 3]);
+
+    const page = await service.listUserNotifications('user-1', { page: 1, limit: 20 });
+
+    expect(page).toEqual({
+      items: [{ id: 'n1', type: 'T', title: 'Hi', body: 'Text', data: { appointmentId: 'apt-1' }, isRead: false, createdAt }],
+      total: 21,
+      unread: 3,
+      page: 1,
+      limit: 20,
+      pages: 2,
+    });
+  });
+
   describe('dispatch (queue processor delivery)', () => {
+    const inApp = { userId: 'user-1', type: 'T', title: 'Hi', body: 'Text', channels: ['in_app' as const] };
+
+    it('tells open pages about in-app notifications only', async () => {
+      mockPrisma.notification.create.mockResolvedValue({ id: 'n1', userId: 'user-1', message: 'Text', readAt: null });
+      await service.dispatch({ ...inApp, channels: ['email'] });
+      expect(mockRedis.publish).not.toHaveBeenCalled();
+
+      await service.dispatch(inApp);
+      const [channel, message] = mockRedis.publish.mock.calls[0];
+      expect(channel).toBe('realtime:notifications');
+      expect(JSON.parse(message)).toMatchObject({ userId: 'user-1', notification: { id: 'n1', body: 'Text', isRead: false } });
+    });
+
+    it('delivers although Redis is away', async () => {
+      mockPrisma.notification.create.mockResolvedValue({ id: 'n1', userId: 'user-1', readAt: null });
+      mockRedis.publish.mockRejectedValueOnce(new Error('away'));
+      await expect(service.dispatch(inApp)).resolves.toMatchObject({ results: [{ channel: 'in_app', ok: true }] });
+    });
+
     it('persists the notification and records a result per channel', async () => {
       const { notificationId, results } = await service.dispatch({
         userId: 'user-1',

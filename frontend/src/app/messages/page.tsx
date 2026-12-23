@@ -2,10 +2,11 @@
 
 import { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/components/providers/auth-provider';
 import { homePathForRole } from '@/lib/constants/roles';
 import { messagingApi } from '@/lib/api';
-import type { Conversation, ConversationMessage } from '@/lib/api/messaging';
+import type { Conversation } from '@/lib/api/messaging';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,93 +14,46 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Loader2, Send, MessageSquare } from 'lucide-react';
 import { format } from 'date-fns';
-import { toast } from '@/components/ui/use-toast';
+import { useAction } from '@/lib/hooks/use-action';
 
 export default function MessagesPage() {
   const { user } = useAuth();
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [selected, setSelected] = useState<Conversation | null>(null);
-  const [messages, setMessages] = useState<ConversationMessage[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadingMessages, setLoadingMessages] = useState(false);
+  const queryClient = useQueryClient();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const list = await messagingApi.listConversations();
-        setConversations(list);
-        if (list.length > 0) setSelected(list[0]);
-      } catch {
-        toast({
-          title: 'Error',
-          description: 'Failed to load conversations',
-          variant: 'destructive',
-        });
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, []);
-
-  useEffect(() => {
-    if (!selected) return;
-    (async () => {
-      try {
-        setLoadingMessages(true);
-        const list = await messagingApi.listMessages(selected.id);
-        setMessages(list);
-        await messagingApi.markRead(selected.id).catch(() => undefined);
-        setConversations((prev) =>
-          prev.map((c) =>
-            c.id === selected.id ? { ...c, _count: { messages: 0 } } : c,
-          ),
-        );
-      } catch {
-        toast({
-          title: 'Error',
-          description: 'Failed to load messages',
-          variant: 'destructive',
-        });
-      } finally {
-        setLoadingMessages(false);
-      }
-    })();
-  }, [selected?.id]);
+  // Both load again when a notification about a new message arrives.
+  const { data: conversations = [], isPending: loading } = useQuery({
+    queryKey: ['conversations'],
+    queryFn: () => messagingApi.listConversations(),
+    enabled: Boolean(user),
+  });
+  const selected = conversations.find(({ id }) => id === selectedId) ?? conversations[0];
+  const conversationId = selected?.id;
+  const { data: messages = [], isPending: loadingMessages } = useQuery({
+    queryKey: ['messages', conversationId],
+    queryFn: () => messagingApi.listMessages(conversationId!),
+    enabled: Boolean(conversationId),
+  });
+  const lastMessageId = messages.at(-1)?.id;
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'auto' });
-  }, [messages]);
+    if (!conversationId || !lastMessageId) return;
+    messagingApi
+      .markRead(conversationId)
+      .then(() => queryClient.invalidateQueries({ queryKey: ['notifications'] }))
+      .catch(() => undefined);
+  }, [conversationId, lastMessageId, queryClient]);
 
-  const handleSend = async () => {
+  const send = useAction((body: string) => messagingApi.sendMessage(conversationId!, body), {
+    onSuccess: () => setDraft(''),
+  });
+  const sending = send.isPending;
+  const handleSend = () => {
     const body = draft.trim();
-    if (!body || !selected || sending) return;
-    try {
-      setSending(true);
-      const msg = await messagingApi.sendMessage(selected.id, body);
-      setMessages((prev) => [...prev, msg]);
-      setDraft('');
-      setConversations((prev) =>
-        prev
-          .map((c) =>
-            c.id === selected.id
-              ? { ...c, lastMessageAt: msg.createdAt }
-              : c,
-          )
-          .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt)),
-      );
-    } catch (error: unknown) {
-      const err = error as { data?: { message?: string } };
-      toast({
-        title: 'Error',
-        description: err.data?.message || 'Failed to send message',
-        variant: 'destructive',
-      });
-    } finally {
-      setSending(false);
-    }
+    if (body && conversationId && !sending) send.mutate(body);
   };
 
   const otherPartyName = (c: Conversation): string => {
@@ -144,7 +98,7 @@ export default function MessagesPage() {
               conversations.map((c) => (
                 <button
                   key={c.id}
-                  onClick={() => setSelected(c)}
+                  onClick={() => setSelectedId(c.id)}
                   className={`w-full flex items-center gap-3 rounded-lg p-2 text-left transition-colors ${
                     selected?.id === c.id ? 'bg-accent' : 'hover:bg-accent/50'
                   }`}

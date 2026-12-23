@@ -98,13 +98,14 @@ export class MessagingService {
   }
 
   /** List a conversation's messages (participants only), oldest first. */
+  /** The newest messages, oldest of them first. */
   async listMessages(callerUserId: string, conversationId: string, limit = 50) {
     await this.participantConversation(conversationId, callerUserId);
 
     const safeLimit = Math.min(Math.max(limit, 1), 200);
     const messages = await this.prisma.message.findMany({
       where: { conversationId },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' },
       take: safeLimit,
     });
 
@@ -114,7 +115,7 @@ export class MessagingService {
       data: { readAt: new Date() },
     });
 
-    return messages;
+    return messages.reverse();
   }
 
   /** Send a message in a conversation (participants only). */
@@ -168,7 +169,17 @@ export class MessagingService {
     await this.participantConversation(conversationId, callerUserId);
 
     const result = await this.prisma.message.updateMany({
-      where: { conversationId, readAt: null },
+      where: { conversationId, readAt: null, senderId: { not: callerUserId } },
+      data: { readAt: new Date() },
+    });
+    // Whoever has read the messages does not need their notifications any more.
+    await this.prisma.notification.updateMany({
+      where: {
+        userId: callerUserId,
+        type: 'NEW_MESSAGE',
+        readAt: null,
+        metadata: { path: ['conversationId'], equals: conversationId },
+      },
       data: { readAt: new Date() },
     });
 

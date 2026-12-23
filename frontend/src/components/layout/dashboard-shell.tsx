@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { Button } from '@/components/ui/button';
+import { NotificationBell } from '@/components/ui/notification-bell';
 import { cn } from '@/lib/utils/cn';
 
 export interface NavItem {
@@ -51,6 +52,9 @@ export function DashboardShell({
           <Link href="/" className="font-semibold">
             Consultancy Platform
           </Link>
+          <div className="hidden lg:block">
+            <NotificationBell />
+          </div>
           <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Close menu" onClick={() => setIsOpen(false)}>
             <X className="h-5 w-5" />
           </Button>
@@ -99,7 +103,8 @@ export function DashboardShell({
           <Button variant="ghost" size="icon" aria-label="Open menu" aria-expanded={isOpen} onClick={() => setIsOpen(true)}>
             <Menu className="h-5 w-5" />
           </Button>
-          <span className="font-semibold">{title}</span>
+          <span className="flex-1 font-semibold">{title}</span>
+          <NotificationBell />
         </header>
         <div className="mx-auto w-full max-w-7xl flex-1 p-4 lg:p-8">{children}</div>
       </div>

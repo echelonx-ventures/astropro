@@ -201,21 +201,12 @@ export interface SendMessageDto {
 
 export interface Notification {
   id: string;
-  userId: string;
   type: string;
   title: string;
   body: string;
-  data: Record<string, unknown> | null;
+  data: Record<string, unknown>;
   isRead: boolean;
-  channels: string[];
   createdAt: string;
-}
-
-export interface NotificationFilters {
-  page?: number;
-  limit?: number;
-  isRead?: boolean;
-  type?: string;
 }
 
 type Counts = Record<string, number> & { total: number };

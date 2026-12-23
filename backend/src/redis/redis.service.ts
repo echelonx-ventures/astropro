@@ -5,6 +5,7 @@ import Redis from 'ioredis';
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   private client: Redis;
+  private readonly subscribers: Redis[] = [];
 
   constructor(private configService: ConfigService) {}
 
@@ -12,10 +13,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     const url = this.configService.get<string>('redis.url', 'redis://localhost:6379');
     this.client = new Redis(url, {
       maxRetriesPerRequest: 3,
-      retryStrategy: times => {
-        if (times > 3) return null;
-        return Math.min(times * 200, 1000);
-      },
+      // Never give up: a restart of Redis must not need a restart of the app.
+      retryStrategy: times => Math.min(times * 200, 2000),
     });
 
     this.client.on('error', err => {
@@ -24,7 +23,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
-    await this.client.quit();
+    await Promise.all([this.client, ...this.subscribers].map(client => client.quit().catch(() => undefined)));
   }
 
   getClient(): Redis {
@@ -107,10 +106,11 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   async subscribe(channel: string, callback: (message: string) => void): Promise<void> {
-    const subscriber = this.client.duplicate();
+    // A connection that listens cannot run other commands. It subscribes again by itself when it reconnects.
+    const subscriber = this.client.duplicate({ maxRetriesPerRequest: null });
+    this.subscribers.push(subscriber);
+    subscriber.on('error', err => console.error('Redis subscriber error:', err.message));
+    subscriber.on('message', (_channel, msg) => callback(msg));
     await subscriber.subscribe(channel);
-    subscriber.on('message', (ch, msg) => {
-      if (ch === channel) callback(msg);
-    });
   }
 }

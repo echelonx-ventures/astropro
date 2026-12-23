@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsNumber, IsObject, IsOptional, IsString, Min } from 'class-validator';
-import { Type } from 'class-transformer';
+import { IsBoolean, IsEnum, IsNumber, IsObject, IsOptional, IsString, Max, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
 import { NotificationChannel, NotificationPriority } from '@prisma/client';
 
 export class SendNotificationDto {
@@ -49,10 +49,13 @@ export class ListNotificationsQueryDto {
   @Type(() => Number)
   @IsNumber()
   @Min(1)
+  @Max(100)
   limit?: number = 20;
 
   @ApiPropertyOptional({ description: 'Only unread notifications' })
   @IsOptional()
-  @Type(() => Boolean)
+  // The text "false" would otherwise count as true.
+  @Transform(({ obj }) => obj.unreadOnly === true || obj.unreadOnly === 'true')
+  @IsBoolean()
   unreadOnly?: boolean;
 }

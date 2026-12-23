@@ -1,7 +1,7 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
-import { Prisma, NotificationChannel, NotificationStatus, NotificationPriority } from '@prisma/client';
+import { Notification, Prisma, NotificationChannel, NotificationStatus, NotificationPriority } from '@prisma/client';
 import {
   ChannelProvider,
   EmailProvider,
@@ -12,6 +12,7 @@ import {
 import { SendNotificationDto, ListNotificationsQueryDto } from './dto/notification.dto';
 import { TemplateService, TemplateData } from './templates/template.service';
 import { QueueService } from '../../queue/queue.service';
+import { RedisService } from '../../redis/redis.service';
 
 export interface CreateNotificationDto {
   userId: string;
@@ -21,6 +22,15 @@ export interface CreateNotificationDto {
   data?: Record<string, unknown>;
   channels: ('email' | 'push' | 'sms' | 'in_app')[];
   isRead: boolean;
+}
+
+/** Redis channel that carries new in-app notifications to every API process, which sends them to open pages. */
+export const REALTIME_CHANNEL = 'realtime:notifications';
+
+/** What the app shows. Delivery errors and other internals stay on the server. */
+function toClient({ id, type, title, message, metadata, readAt, createdAt }: Notification) {
+  const { deliveryResults: _omit, ...data } = (metadata ?? {}) as Record<string, unknown>;
+  return { id, type, title, body: message, data, isRead: readAt !== null, createdAt };
 }
 
 export interface DeliveryResult {
@@ -39,6 +49,7 @@ export interface DeliveryResult {
  */
 @Injectable()
 export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
   private providers: Map<NotificationChannel, ChannelProvider>;
 
   constructor(
@@ -46,6 +57,7 @@ export class NotificationsService {
     private config: ConfigService,
     private templateService: TemplateService,
     private queueService: QueueService,
+    private redis: RedisService,
   ) {
     const providers: Array<[NotificationChannel, ChannelProvider]> = [
       [NotificationChannel.EMAIL, new EmailProvider(config)],
@@ -212,6 +224,7 @@ export class NotificationsService {
       channels: job.channels,
       isRead: false,
     });
+    if (job.channels.includes('in_app')) await this.publish(notification);
 
     const results: DeliveryResult[] = [];
     for (const channel of job.channels) {
@@ -229,6 +242,16 @@ export class NotificationsService {
     });
 
     return { notificationId: notification.id, results };
+  }
+
+  /** Tells open pages. The notification is stored already, so a failure only means that it shows up later. */
+  private async publish(notification: Notification): Promise<void> {
+    try {
+      const message = { userId: notification.userId, notification: toClient(notification) };
+      await this.redis.publish(REALTIME_CHANNEL, JSON.stringify(message));
+    } catch (error) {
+      this.logger.warn(`Notification ${notification.id} was not sent live: ${(error as Error).message}`);
+    }
   }
 
   private async deliverToChannel(
@@ -444,6 +467,7 @@ export class NotificationsService {
     const limit = query.limit ?? 20;
     const where: Prisma.NotificationWhereInput = {
       userId,
+      channel: NotificationChannel.IN_APP, // Rows of other channels only record an email or SMS.
       ...(query.unreadOnly ? { readAt: null } : {}),
     };
     const [items, total, unread] = await this.prisma.$transaction([
@@ -454,9 +478,9 @@ export class NotificationsService {
         orderBy: { createdAt: 'desc' },
       }),
       this.prisma.notification.count({ where }),
-      this.prisma.notification.count({ where: { userId, readAt: null } }),
+      this.prisma.notification.count({ where: { userId, channel: NotificationChannel.IN_APP, readAt: null } }),
     ]);
-    return { items, total, unread, page, limit, pages: Math.ceil(total / limit) };
+    return { items: items.map(toClient), total, unread, page, limit, pages: Math.ceil(total / limit) };
   }
 
   async markRead(userId: string, notificationId: string) {
