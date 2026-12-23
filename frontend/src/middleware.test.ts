@@ -96,6 +96,10 @@ describe('middleware route guards', () => {
     }
   });
 
+  it('lets an unknown address through, so that it is not found', () => {
+    expect(middleware(makeRequest('/no-such-page')).status).toBe(200);
+  });
+
   it('ignores API routes (handled by the backend)', () => {
     const res = middleware(makeRequest('/api/admin/stats'));
     expect(res.status).toBe(200);

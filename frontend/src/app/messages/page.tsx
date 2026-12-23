@@ -1,10 +1,9 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/components/providers/auth-provider';
-import { homePathForRole } from '@/lib/constants/roles';
+import { SiteHeader } from '@/components/layout/site-header';
 import { messagingApi } from '@/lib/api';
 import type { Conversation } from '@/lib/api/messaging';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -75,11 +74,10 @@ export default function MessagesPage() {
   };
 
   return (
-    <div className="container mx-auto py-8 px-4 max-w-5xl">
-      <Link href={homePathForRole(user?.role)} className="text-sm text-muted-foreground hover:underline">
-        ← Back to your dashboard
-      </Link>
-      <h1 className="text-2xl font-bold mt-2 mb-6">Messages</h1>
+    <>
+    <SiteHeader />
+    <div className="mx-auto max-w-6xl px-4 py-8">
+      <h1 className="text-2xl font-bold sm:text-3xl mb-6">Messages</h1>
       <div className="grid grid-cols-1 md:grid-cols-[300px,1fr] gap-4 h-[70vh]">
         <Card className="overflow-hidden flex flex-col">
           <CardHeader>
@@ -174,7 +172,7 @@ export default function MessagesPage() {
                       }
                     }}
                   />
-                  <Button onClick={handleSend} disabled={!draft.trim() || sending}>
+                  <Button aria-label="Send" onClick={handleSend} disabled={!draft.trim() || sending}>
                     {sending ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
@@ -193,5 +191,6 @@ export default function MessagesPage() {
         </Card>
       </div>
     </div>
+    </>
   );
 }

@@ -17,7 +17,6 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   Calendar,
   Clock,
-  Star,
   Loader2,
   ChevronLeft,
   ChevronRight,
@@ -36,6 +35,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { refundIfCancelled } from '@/lib/refund';
 import { SiteFooter } from '@/components/layout/site-footer';
+import { SiteHeader } from '@/components/layout/site-header';
+import { formatMoney } from '@/lib/utils/format';
 
 export default function AppointmentsPage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -154,21 +155,7 @@ export default function AppointmentsPage() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="border-b">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-          <Link href="/" className="text-lg font-semibold">
-            Consultancy Platform
-          </Link>
-          <nav className="flex items-center gap-4 text-sm">
-            <Link href="/consultants" className="hover:underline">
-              Consultants
-            </Link>
-            <Link href="/user" className="font-medium">
-              Dashboard
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <SiteHeader />
 
       <main className="mx-auto max-w-6xl flex-1 px-4 py-8 w-full">
         <div className="w-full">
@@ -193,8 +180,7 @@ export default function AppointmentsPage() {
                 Past
               </TabsTrigger>
             </TabsList>
-          </Tabs>
-
+            <TabsContent value={activeTab} className="mt-6">
           {isLoading ? (
             <div className="space-y-4">
               {[...Array(5)].map((_, i) => (
@@ -221,9 +207,9 @@ export default function AppointmentsPage() {
                     <p className="text-muted-foreground mb-4">
                       Book a consultation with an expert consultant
                     </p>
-                    <Link href="/consultants">
-                      <Button>Browse Consultants</Button>
-                    </Link>
+                    <Button asChild>
+                      <Link href="/consultants">Browse Consultants</Link>
+                    </Button>
                   </>
                 ) : (
                   <>
@@ -256,13 +242,9 @@ export default function AppointmentsPage() {
                               {getStatusBadge(appointment.status)}
                             </div>
                             <p className="text-sm text-muted-foreground">{appointment.consultant.domain}</p>
-                            <div className="flex items-center gap-2 mt-1">
-                              <Star className="h-3 w-3 text-yellow-500 fill-current" />
-                              <span className="text-sm">{appointment.consultant.ratingAvg.toFixed(1)}</span>
-                            </div>
                           </div>
                         </div>
-                        <div className="flex flex-col sm:flex-row items-end sm:items-center gap-4">
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">
                           <div className="flex items-center gap-2 text-sm">
                             <Calendar className="h-4 w-4 text-muted-foreground" />
                             <span>{format(new Date(appointment.scheduledAt), 'MMM d, yyyy h:mm a')}</span>
@@ -272,7 +254,7 @@ export default function AppointmentsPage() {
                             <span>{appointment.durationMinutes} min</span>
                           </div>
                           <div className="flex items-center gap-2">
-                            <span className="font-medium text-lg">{appointment.price} {appointment.currency}</span>
+                            <span className="font-medium text-lg">{formatMoney(appointment.price, appointment.currency)}</span>
                           </div>
                           <div className="flex gap-2">
                             <Button variant="outline" size="sm" onClick={() => router.push(`/appointments/${appointment.id}`)}>
@@ -311,6 +293,7 @@ export default function AppointmentsPage() {
                   <Button
                     variant="outline"
                     size="sm"
+                    aria-label="Previous page"
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                     disabled={page === 1}
                   >
@@ -322,6 +305,7 @@ export default function AppointmentsPage() {
                   <Button
                     variant="outline"
                     size="sm"
+                    aria-label="Next page"
                     onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                     disabled={page === totalPages}
                   >
@@ -331,6 +315,8 @@ export default function AppointmentsPage() {
               )}
             </>
           )}
+            </TabsContent>
+          </Tabs>
         </div>
       </main>
 

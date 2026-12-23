@@ -1,27 +1,24 @@
 import { api } from './client';
-import type { AiSession, AiMessage, PaginatedResponse, CreateSessionDto, SendMessageDto } from './types';
+import type { AiMessage, AiSession, CreateSessionDto } from './types';
+import { toQuery } from '@/lib/utils/format';
 
 export const aiApi = {
   async createSession(data: CreateSessionDto): Promise<AiSession> {
     return api.post('/ai/sessions', data);
   },
 
-  async listSessions(filters: { page?: number; limit?: number; domain?: string } = {}): Promise<PaginatedResponse<AiSession>> {
-    const params = new URLSearchParams();
-    Object.entries(filters).forEach(([key, value]) => {
-      if (value !== undefined && value !== null) {
-        params.append(key, String(value));
-      }
-    });
-    return api.get(`/ai/sessions?${params.toString()}`);
+  /** Without the messages. */
+  async listSessions(filters: { page: number; limit: number }): Promise<{ items: AiSession[]; pages: number }> {
+    return api.get(`/ai/sessions${toQuery(filters)}`);
   },
 
-  async getSession(id: string): Promise<AiSession> {
+  async getSession(id: string): Promise<AiSession & { messages: AiMessage[] }> {
     return api.get(`/ai/sessions/${id}`);
   },
 
-  async sendMessage(sessionId: string, data: SendMessageDto): Promise<AiMessage> {
-    return api.post(`/ai/sessions/${sessionId}/messages`, data);
+  /** Answers when the reply is there. */
+  async sendMessage(sessionId: string, content: string): Promise<void> {
+    await api.post(`/ai/sessions/${sessionId}/messages`, { content });
   },
 
   async archiveSession(id: string): Promise<void> {

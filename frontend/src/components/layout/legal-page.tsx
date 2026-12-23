@@ -1,18 +1,12 @@
-import Link from 'next/link';
 import { LEGAL } from '@/lib/legal';
 import { SiteFooter } from './site-footer';
+import { SiteHeader } from './site-header';
 
 /** Shared frame of the public text pages. */
 export function PublicPage({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="border-b">
-        <div className="mx-auto max-w-3xl px-4 py-4">
-          <Link href="/" className="text-lg font-semibold">
-            {LEGAL.site}
-          </Link>
-        </div>
-      </header>
+      <SiteHeader />
       <article className="prose prose-slate mx-auto w-full max-w-3xl flex-1 px-4 py-10 dark:prose-invert">
         <h1>{title}</h1>
         {children}

@@ -1,5 +1,6 @@
 import { cn } from '@/lib/utils/cn';
 import { cva, type VariantProps } from 'class-variance-authority';
+import { Slot } from '@radix-ui/react-slot';
 import * as React from 'react';
 
 const buttonVariants = cva(
@@ -31,13 +32,15 @@ const buttonVariants = cva(
 export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
+  /** Gives the look to the element inside, such as a link, instead of adding a button around it. */
   asChild?: boolean;
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, ...props }, ref) => {
+  ({ className, variant, size, asChild, ...props }, ref) => {
+    const Element = asChild ? Slot : 'button';
     return (
-      <button
+      <Element
         className={cn(buttonVariants({ variant, size, className }))}
         ref={ref}
         {...props}

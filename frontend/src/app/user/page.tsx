@@ -4,14 +4,13 @@ import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Calendar, CreditCard, FileText, Loader2, LogOut } from 'lucide-react';
+import { Calendar, CreditCard, FileText, Loader2 } from 'lucide-react';
+import { SiteHeader } from '@/components/layout/site-header';
 import { DataTable, DataView, EmptyState, PageHeader, Pager } from '@/components/data-view';
 import { useAuth } from '@/components/providers/auth-provider';
 import { StatusBadge } from '@/components/status-badge';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { NotificationBell } from '@/components/ui/notification-bell';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { appointmentsApi, documentsApi, paymentsApi } from '@/lib/api';
 import type { Appointment, Document } from '@/lib/api/types';
@@ -23,7 +22,7 @@ const SHORT_LIST = 5;
 const DAY = 24 * 60 * 60 * 1000;
 
 export default function UserDashboard() {
-  const { user, isLoading, logout } = useAuth();
+  const { user, isLoading } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
@@ -40,34 +39,10 @@ export default function UserDashboard() {
 
   return (
     <div className="min-h-screen">
-      <header className="border-b">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4">
-          <Link href="/" className="text-lg font-semibold">
-            Consultancy Platform
-          </Link>
-          <div className="flex items-center gap-3">
-            <NotificationBell />
-            <Avatar className="h-8 w-8">
-              <AvatarImage src={user.avatarUrl || undefined} alt="" />
-              <AvatarFallback>
-                {user.firstName[0]}
-                {user.lastName[0]}
-              </AvatarFallback>
-            </Avatar>
-            <span className="hidden text-sm font-medium sm:block">
-              {user.firstName} {user.lastName}
-            </span>
-            <Button variant="ghost" size="icon" aria-label="Log out" onClick={logout}>
-              <LogOut className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-      </header>
+      <SiteHeader />
 
       <div className="mx-auto max-w-6xl space-y-8 px-4 py-8">
         <PageHeader title={`Welcome back, ${user.firstName}`} description="Your appointments, payments and documents">
-          <LinkButton href="/messages">Messages</LinkButton>
-          <LinkButton href="/settings">Settings</LinkButton>
           <LinkButton href={user.consultant ? '/consultant/dashboard' : '/consultant/onboarding'}>
             {user.consultant ? 'Consultant area' : 'Become a consultant'}
           </LinkButton>

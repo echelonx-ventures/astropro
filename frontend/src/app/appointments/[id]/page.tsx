@@ -29,11 +29,9 @@ import {
   CheckCircle,
   AlertCircle,
   Shield,
-  DollarSign,
   MapPin,
 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { endOfDay, format } from 'date-fns';
 import Link from 'next/link';
 import { toast } from '@/components/ui/use-toast';
@@ -45,6 +43,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { SiteFooter } from '@/components/layout/site-footer';
+import { SiteHeader } from '@/components/layout/site-header';
+import { Rating } from '@/components/rating';
+import { formatMoney } from '@/lib/utils/format';
 
 const GATEWAY_LABELS: Record<PaymentGateway, string> = {
   STRIPE: 'Card (Stripe)',
@@ -343,9 +344,9 @@ export default function AppointmentDetail() {
       <div className="flex min-h-screen items-center justify-center">
         <div className="text-center">
           <h2 className="text-xl font-semibold mb-2">Appointment not found</h2>
-          <Link href="/appointments">
-            <Button>Back to Appointments</Button>
-          </Link>
+          <Button asChild>
+            <Link href="/appointments">Back to Appointments</Link>
+          </Button>
         </div>
       </div>
     );
@@ -360,25 +361,14 @@ export default function AppointmentDetail() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="border-b">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-          <Link href="/appointments" className="flex items-center gap-2 hover:underline">
-            <ArrowLeft className="h-4 w-4" />
-            <span className="text-sm">Back to Appointments</span>
-          </Link>
-          <nav className="flex items-center gap-4 text-sm">
-            <Link href="/consultants" className="hover:underline">
-              Consultants
-            </Link>
-            <Link href="/user" className="hover:underline">
-              Dashboard
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <SiteHeader />
 
       <main className="mx-auto max-w-6xl flex-1 px-4 py-8 w-full">
         <div className="w-full">
+          <Link href="/appointments" className="mb-4 inline-flex items-center gap-2 text-sm text-muted-foreground hover:underline">
+            <ArrowLeft className="h-4 w-4" />
+            Back to Appointments
+          </Link>
           <div className="mb-8">
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
               <div>
@@ -395,15 +385,7 @@ export default function AppointmentDetail() {
           </div>
 
           <div className="grid gap-6 lg:grid-cols-3">
-            <div className="lg:col-span-2 space-y-6">
-              <Tabs defaultValue="details" className="w-full">
-                <TabsList className="grid w-full grid-cols-3">
-                  <TabsTrigger value="details">Details</TabsTrigger>
-                  <TabsTrigger value="documents">Documents</TabsTrigger>
-                  <TabsTrigger value="chat">AI Chat</TabsTrigger>
-                </TabsList>
-
-                <TabsContent value="details" className="mt-6 space-y-6">
+            <div className="min-w-0 lg:col-span-2 space-y-6">
                   <Card>
                     <CardHeader>
                       <CardTitle>Appointment Details</CardTitle>
@@ -422,11 +404,12 @@ export default function AppointmentDetail() {
                         </div>
                         <div className="space-y-1">
                           <p className="text-sm text-muted-foreground">Timezone</p>
-                          <p className="font-medium">{appointment.timezone}</p>
+                          {/* The times on this page are shown in it, wherever the booking was made. */}
+                          <p className="font-medium">{Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, ' ')}, as on this device</p>
                         </div>
                         <div className="space-y-1">
                           <p className="text-sm text-muted-foreground">Price</p>
-                          <p className="font-medium text-lg text-primary">{appointment.price} {appointment.currency}</p>
+                          <p className="font-medium text-lg text-primary">{formatMoney(appointment.price, appointment.currency)}</p>
                         </div>
                       </div>
 
@@ -444,15 +427,15 @@ export default function AppointmentDetail() {
                       <CardTitle>Consultant Information</CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <div className="flex items-center gap-4">
-                        <Avatar className="h-16 w-16">
+                      <div className="flex items-start gap-4">
+                        <Avatar className="h-16 w-16 flex-shrink-0">
                           <AvatarImage src={appointment.consultant.avatarUrl || undefined} alt={appointment.consultant.displayName} />
                           <AvatarFallback className="text-2xl">
                             {appointment.consultant.displayName[0]}
                           </AvatarFallback>
                         </Avatar>
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 mb-2">
                             <h3 className="text-lg font-semibold">{appointment.consultant.displayName}</h3>
                             <Badge variant="outline" className={domainColors[appointment.consultant.domain]}>
                               {appointment.consultant.domain}
@@ -466,63 +449,35 @@ export default function AppointmentDetail() {
                           </div>
                           <p className="text-muted-foreground mb-2">{appointment.consultant.bio || 'No description available'}</p>
                           <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
-                            <div className="flex items-center gap-1">
-                              <Star className="h-4 w-4 text-yellow-500 fill-current" />
-                              <span>{appointment.consultant.ratingAvg.toFixed(1)} ({appointment.consultant.ratingCount} reviews)</span>
-                            </div>
+                            <Rating average={appointment.consultant.ratingAvg} count={appointment.consultant.ratingCount} />
                             <div className="flex items-center gap-1">
                               <MapPin className="h-4 w-4" />
                               <span>{appointment.consultant.timezone}</span>
                             </div>
                             <div className="flex items-center gap-1">
-                              <DollarSign className="h-4 w-4" />
-                              <span>{appointment.consultant.consultationFee} {appointment.consultant.currency} / {appointment.consultant.appointmentDurationMinutes} min session</span>
+                              <span>{formatMoney(appointment.consultant.consultationFee, appointment.consultant.currency)} / {appointment.consultant.appointmentDurationMinutes} min session</span>
                             </div>
                           </div>
                         </div>
                       </div>
                     </CardContent>
                   </Card>
-                </TabsContent>
-
-                <TabsContent value="documents" className="mt-6">
                   <Card>
-                    <CardHeader className="flex flex-row items-center justify-between">
+                    <CardHeader>
                       <CardTitle>Documents</CardTitle>
-                      <Button variant="outline" size="sm">
-                        <FileText className="h-4 w-4 mr-2" />
-                        Upload
-                      </Button>
                     </CardHeader>
-                    <CardContent className="py-12 text-center">
-                      <FileText className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-                      <h3 className="text-lg font-semibold mb-2">No documents yet</h3>
-                      <p className="text-muted-foreground mb-4">
-                        Upload relevant documents for this consultation
+                    <CardContent className="space-y-4">
+                      <p className="text-muted-foreground">
+                        Something {appointment.consultant.displayName} should read first? Upload it, then choose Share.
                       </p>
+                      <Button asChild variant="outline">
+                        <Link href="/documents">
+                          <FileText className="h-4 w-4 mr-2" />
+                          Upload and share documents
+                        </Link>
+                      </Button>
                     </CardContent>
                   </Card>
-                </TabsContent>
-
-                <TabsContent value="chat" className="mt-6">
-                  <Card>
-                    <CardHeader className="flex flex-row items-center justify-between">
-                      <CardTitle>AI Assistant</CardTitle>
-                      <Button variant="outline" size="sm">
-                        <MessageSquare className="h-4 w-4 mr-2" />
-                        New Chat
-                      </Button>
-                    </CardHeader>
-                    <CardContent className="py-12 text-center">
-                      <MessageSquare className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-                      <h3 className="text-lg font-semibold mb-2">AI Chat coming soon</h3>
-                      <p className="text-muted-foreground mb-4">
-                        Get AI-powered insights for your consultation
-                      </p>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-              </Tabs>
             </div>
 
             <div className="space-y-6">
@@ -538,7 +493,7 @@ export default function AppointmentDetail() {
                       disabled={paying}
                     >
                       <CreditCard className="h-4 w-4 mr-2" />
-                      {paying ? 'Processing...' : `Pay ${appointment.price} ${appointment.currency}`}
+                      {paying ? 'Processing...' : `Pay ${formatMoney(appointment.price, appointment.currency)}`}
                     </Button>
                   )}
                   {needsPayment && appointment.paymentDueAt && (
@@ -772,7 +727,7 @@ export default function AppointmentDetail() {
             <div className="space-y-4 py-4">
               <div className="space-y-2">
                 <Label>Amount</Label>
-                <p className="text-2xl font-bold text-primary">{appointment.price} {appointment.currency}</p>
+                <p className="text-2xl font-bold text-primary">{formatMoney(appointment.price, appointment.currency)}</p>
               </div>
               <div className="space-y-2">
                 <Label>Payment Method</Label>

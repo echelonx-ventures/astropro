@@ -65,7 +65,8 @@ export function StatCard({ label, value, hint }: { label: string; value: ReactNo
 /** A table that scrolls sideways on small screens instead of breaking the page. */
 export function DataTable({ head, children }: { head: string[]; children: ReactNode }) {
   return (
-    <div className="overflow-x-auto">
+    // In the tab order, so that the arrow keys can scroll it.
+    <div className="overflow-x-auto" role="region" aria-label="Table" tabIndex={0}>
       <table className="w-full text-left text-sm [&_td]:px-4 [&_td]:py-3 [&_th]:px-4 [&_th]:py-3">
         <thead className="border-b bg-muted/50 text-muted-foreground">
           <tr>

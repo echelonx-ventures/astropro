@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Loader2, X } from 'lucide-react';
 import { ConfirmDialog, type Confirmation } from '@/components/confirm-dialog';
 import { DataTable, DataView, EmptyState, PageHeader, Pager } from '@/components/data-view';
+import { SiteHeader } from '@/components/layout/site-header';
 import { useAuth } from '@/components/providers/auth-provider';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -80,18 +80,13 @@ export default function DocumentsPage() {
     );
   }
 
-  const isConsultant = user.role === 'CONSULTANT';
   // Taken from the list, so that the dialog follows each change.
   const shared = query.data?.items.find(({ id }) => id === sharing);
 
   return (
+    <>
+    <SiteHeader />
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-      <Link
-        href={isConsultant ? '/consultant/dashboard' : '/user'}
-        className="text-sm text-muted-foreground hover:underline"
-      >
-        ← Back to your dashboard
-      </Link>
       <PageHeader title="Documents" description="Only you and the people you share with can open these files.">
         <input
           ref={picker}
@@ -180,6 +175,7 @@ export default function DocumentsPage() {
       </Dialog>
       <ConfirmDialog request={request} onClose={() => setRequest(null)} />
     </div>
+    </>
   );
 }
 

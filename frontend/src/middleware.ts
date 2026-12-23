@@ -1,21 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const PUBLIC_ROUTES = [
-  '/',
-  '/about',
-  '/consultants',
-  '/pricing',
-  '/contact',
-  '/terms',
-  '/privacy',
-  '/refunds',
-  '/login',
-  '/register',
-  '/forgot-password',
-  '/reset-password',
-  '/verify-email',
-  '/astrology',
-];
+/** Pages that need an account. Any other address is shown, or is not found. */
+const MEMBER_ROUTES = ['/user', '/appointments', '/documents', '/messages', '/notifications', '/settings', '/ai-chat'];
 
 const ADMIN_ROUTES = ['/admin'];
 const CONSULTANT_ROUTES = ['/consultant'];
@@ -23,7 +9,7 @@ const CONSULTANT_ROUTES = ['/consultant'];
 export default function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  const isPublicRoute = PUBLIC_ROUTES.some(
+  const isMemberRoute = MEMBER_ROUTES.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`),
   );
 
@@ -58,13 +44,8 @@ export default function middleware(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  // Authenticated users only: /2fa-setup, /2fa-verify, /auth (OAuth callbacks).
-  // These are handled by the server-side auth check (would redirect to login
-  // if unauthenticated even without the middleware guard below).
-  const isAuthRoute = pathname.startsWith('/2fa-') || pathname.startsWith('/auth');
-
   // Unauthenticated users are sent to login, preserving the target page.
-  if (!hasAuthCookie && !isPublicRoute && !isAdminRoute && !isConsultantRoute && !isAuthRoute && !pathname.startsWith('/api/')) {
+  if (isMemberRoute && !hasAuthCookie) {
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('callbackUrl', pathname);
     return NextResponse.redirect(loginUrl);
