@@ -40,7 +40,10 @@ WORK=
 log() { echo "[backup] $(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
 fail() { log "ERROR: $*" >&2; return 1; }
 
-last_success() { cat "$LAST_SUCCESS_FILE" 2>/dev/null || echo 0; }
+# 0 when there is none, also when the backups are gone but their status is not.
+last_success() {
+  ls "$BACKUP_DIR"/db_*.dump >/dev/null 2>&1 && cat "$LAST_SUCCESS_FILE" 2>/dev/null || echo 0
+}
 
 # Read by the API (GET /admin/backup/health and the admin alerts). It holds no
 # customer data; the API container never gets the backups themselves.
