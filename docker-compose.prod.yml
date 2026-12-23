@@ -59,6 +59,8 @@ services:
     # docker-compose.yml is merged in and hides the built app.
     volumes: !override
       - documents_data:/data/documents
+      # Result of the last backup only; the backups stay out of reach.
+      - backup_status:/backup-status:ro
     deploy:
       resources:
         limits:
@@ -85,6 +87,7 @@ services:
       # Public web-app URL for emailed links (password reset) and OAuth redirects
       FRONTEND_URL: ${NEXT_PUBLIC_APP_URL:?NEXT_PUBLIC_APP_URL is required}
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      BACKUP_STATUS_FILE: /backup-status/status.json
 
       # Database (internal compose network — Postgres runs without TLS here;
       # sslmode=require would fail against a non-TLS postgres:16-alpine)
@@ -202,8 +205,8 @@ services:
       # No HTTP server: only BullMQ job processing (reminders, notifications,
       # payment retries, document jobs).
       WORKER_MODE: "true"
-      # Scheduled jobs run once, in the API process.
-      BACKUP_VERIFICATION_ENABLED: "false"
+      # The API process watches the backups; one alert is enough.
+      BACKUP_MONITOR_ENABLED: "false"
 
       # Application
       APP_URL: ${APP_URL:?APP_URL is required}
@@ -386,29 +389,42 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # Database backup service — runs pg_dump on a schedule via cron
+  # Daily backup of the database and the uploaded documents, with a test
+  # restore of every dump (scripts/backup.sh). Off-site copies need
+  # BACKUP_S3_BUCKET; without it, losing this server loses the backups too.
   db-backup:
-    image: postgres:16-alpine
+    build:
+      context: ./scripts
+      dockerfile: backup.Dockerfile
     environment:
       PGHOST: postgres
       PGUSER: postgres
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: consultancy_platform
-      BACKUP_DIR: /backups
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
-      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET}
-      # AWS credentials for offsite S3 backup (optional)
+      BACKUP_DOCUMENTS_RETENTION_DAYS: ${BACKUP_DOCUMENTS_RETENTION_DAYS:-7}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
       AWS_REGION: ${AWS_REGION:-us-east-1}
     volumes:
       - db_backups:/backups
-      - ./scripts/backup.sh:/usr/local/bin/backup.sh:ro
-    entrypoint: ["/bin/sh", "-c"]
-    command: ["chmod +x /usr/local/bin/backup.sh && /usr/local/bin/backup.sh"]
+      - backup_status:/backup-status
+      - documents_data:/documents:ro
+    healthcheck:
+      test: ["CMD", "backup.sh", "check"]
+      interval: 1m
+      timeout: 10s
+      retries: 1
+      start_period: 15m
     depends_on:
       postgres:
         condition: service_healthy
+      # So the first backup already has the tables.
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   # TLS-terminating reverse proxy. Certificates live in ./nginx/ssl
@@ -430,5 +446,6 @@ services:
 
 volumes:
   db_backups:
+  backup_status:
   documents_data:
   certbot_www:

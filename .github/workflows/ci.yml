@@ -116,6 +116,9 @@ jobs:
           docker build --target worker -t astropro-worker:ci backend/
           docker build --target migrate-deps -t astropro-migrate:ci backend/
 
+      - name: Build backup image
+        run: docker build -t astropro-backup:ci -f scripts/backup.Dockerfile scripts/
+
       - name: Build frontend image
         run: docker build -t astropro-frontend:ci frontend/
 

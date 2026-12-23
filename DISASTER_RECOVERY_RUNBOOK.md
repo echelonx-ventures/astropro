@@ -9,7 +9,7 @@ This runbook defines the Disaster Recovery (DR) procedures for the AstroPro cons
 
 | Service | RTO (Recovery Time Objective) | RPO (Recovery Point Objective) | Priority |
 |---------|-------------------------------|--------------------------------|----------|
-| **Primary Database (PostgreSQL)** | 30 minutes | 5 minutes | P0 - Critical |
+| **Primary Database (PostgreSQL)** | 30 minutes | 24 hours (daily backup) | P0 - Critical |
 | **Redis Cache** | 15 minutes | 0 minutes (ephemeral) | P1 - High |
 | **Application Servers (Backend)** | 10 minutes | N/A (stateless) | P0 - Critical |
 | **Frontend (Next.js)** | 5 minutes | N/A (static) | P0 - Critical |
@@ -117,7 +117,7 @@ kubectl apply -k overlays/dr
 ```
 
 **RTO**: 45-60 minutes (depends on DR infrastructure provisioning time)
-**RPO**: Up to 5 minutes (last verified backup)
+**RPO**: Up to 24 hours (last verified backup)
 
 ---
 
@@ -243,52 +243,65 @@ kubectl patch configmap storage-config -p '{"data":{"bucket":"astropro-dr-files"
 
 ## 4. Backup & Restore Procedures
 
-### 4.1 Automated Backups (Current Implementation)
-- **Frequency**: Every 6 hours (configurable via `BACKUP_SCHEDULE`)
-- **Method**: `pg_dump` custom format with compression
-- **Retention**: 30 days (configurable via `BACKUP_RETENTION_DAYS`)
-- **Storage**: S3 bucket with versioning + cross-region replication
-- **Verification**: Daily at 3 AM via `BackupVerificationService`
+These steps match the Docker Compose setup in this repository. The Kubernetes,
+standby and multi-region steps elsewhere in this document describe
+infrastructure that is **not** set up.
 
-### 4.2 Manual Backup Trigger
+### 4.1 What is backed up
+- **Service**: `db-backup` (`scripts/backup.sh`), daily (`BACKUP_INTERVAL_SECONDS`). Up to 24 hours of data can be lost.
+- **Database**: `db_<time>.dump`, kept `BACKUP_RETENTION_DAYS` (30). Each one is test-restored before it counts.
+- **Documents**: `documents_<time>.tar`, the files on the documents volume, still encrypted, kept `BACKUP_DOCUMENTS_RETENTION_DAYS` (7). Documents stored in S3 are not included: turn on versioning for that bucket.
+- **Off-site**: both files go to `s3://$BACKUP_S3_BUCKET/backups/` when it is set. Nothing is deleted there by the script, so add a lifecycle rule (30 days). Deleted accounts stay in backups until those expire.
+- **Not included**: `.env`, TLS certificates and Redis (queued jobs). Store `.env` safely elsewhere: without `DOCUMENTS_ENCRYPTION_KEY` and `CRYPTO_MASTER_KEY`, restored documents and stored secrets can't be read.
+- **Alerts**: super admins get an email and an in-app notification when a backup fails or is overdue. State: `GET /api/v1/admin/backup/health`.
+
+In the commands below:
 ```bash
-# Trigger immediate backup
-curl -X POST https://api.astropro.com/admin/backup/trigger \
-  -H "Authorization: Bearer <admin-token>"
+alias dc='docker compose -f docker-compose.yml -f docker-compose.prod.yml'
 ```
 
-### 4.3 Restore Procedure
+### 4.2 Back up now
 ```bash
-# 1. Identify backup to restore (from verification history)
-curl https://api.astropro.com/admin/backup/verify/history \
-  -H "Authorization: Bearer <admin-token>"
-
-# 2. Download backup from S3
-aws s3 cp s3://astropro-backups/db_20240115_030000.dump /tmp/restore.dump
-
-# 3. Restore to target database
-pg_restore -h target-db -U postgres -d astropro \
-  --clean --if-exists --no-owner --no-privileges \
-  /tmp/restore.dump
-
-# 4. Run migrations (if schema version differs)
-npm run migration:run
-
-# 5. Verify data integrity
-npm run db:verify
+dc run --rm db-backup once
 ```
 
-### 4.4 Point-in-Time Recovery (PITR)
-If WAL archiving is enabled:
+### 4.3 Restore the database
 ```bash
-# 1. Stop writes to primary
-# 2. Base backup + WAL files up to target timestamp
-# 3. Restore base backup
-# 4. Configure recovery.signal with recovery_target_time
-# 5. Start PostgreSQL in recovery mode
+# 1. Pick a backup (or copy an off-site one back first)
+dc run --rm db-backup list
+dc run --rm db-backup fetch db_20260101_030000.dump
+
+# 2. Restore it into a new database, next to the live one
+dc run --rm db-backup restore db_20260101_030000.dump
+
+# 3. Look at it before switching
+dc exec postgres psql -U postgres -d consultancy_platform_restored -c 'select count(*) from users'
+
+# 4. Switch over. The old database is kept as consultancy_platform_old.
+dc stop backend worker db-backup
+dc exec postgres psql -U postgres \
+  -c 'alter database consultancy_platform rename to consultancy_platform_old' \
+  -c 'alter database consultancy_platform_restored rename to consultancy_platform'
+
+# 5. Start again. This also applies any newer migrations.
+dc up -d
+```
+On a new server, start only Postgres first (`dc up -d postgres`). Then run step 1,
+and restore straight into the empty database's place:
+```bash
+dc exec postgres psql -U postgres -c 'alter database consultancy_platform rename to consultancy_platform_empty'
+dc run --rm --no-deps db-backup restore db_20260101_030000.dump consultancy_platform
+dc up -d
 ```
 
----
+Payments, bookings and accounts made after the backup are missing from the
+restored database. Compare with the payment gateways before reopening.
+
+### 4.4 Restore the documents
+```bash
+dc run --rm -T --entrypoint cat db-backup /backups/documents_20260101_030000.tar \
+  | dc exec -T backend tar -xf - -C /data/documents
+```
 
 ## 5. Failover Checklists
 
@@ -418,17 +431,11 @@ This runbook is stored in the repository at `DISASTER_RECOVERY_RUNBOOK.md` and v
 ## 9. Quick Reference Commands
 
 ```bash
-# Check backup verification status
-curl -H "Authorization: Bearer $TOKEN" https://api.astropro.com/admin/backup/verify
+# Check the last backup
+curl -H "Authorization: Bearer $TOKEN" https://api.astropro.com/api/v1/admin/backup/health
 
-# Trigger manual backup verification
-curl -X POST -H "Authorization: Bearer $TOKEN" https://api.astropro.com/admin/backup/verify/trigger
-
-# Check backup stats
-curl -H "Authorization: Bearer $TOKEN" https://api.astropro.com/admin/backup/verify/stats
-
-# List recent backups
-aws s3 ls s3://astropro-backups/ --recursive | tail -20
+# List recent off-site backups
+aws s3 ls "s3://$BACKUP_S3_BUCKET/backups/" | tail -20
 
 # Check replication lag (if using streaming replication)
 psql -h postgres-primary -c "SELECT * FROM pg_stat_replication;"

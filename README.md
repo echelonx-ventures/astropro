@@ -214,10 +214,18 @@ production unless `SWAGGER_ENABLED=true`.
 analytics access and starts on `/user`. Users with two-factor authentication
 enter their code on the login page.
 
-**Backups** — the `db-backup` service dumps daily to the `db_backups` volume
-(`pg_dump -Fc`; restore with `pg_restore -d <db> <file>`). Set `BACKUP_S3_BUCKET`
-or copy dumps off-host for disaster recovery; retention is
-`BACKUP_RETENTION_DAYS` (default 30).
+**Backups** — `db-backup` backs up the database and the uploaded documents
+daily, and restores every database backup into a throwaway Postgres to prove it
+works. Super admins get an email if a backup fails or is overdue; the state is
+at `GET /api/v1/admin/backup/health`.
+- Set `BACKUP_S3_BUCKET` before launch. Without it the backups exist only on the
+  server they are meant to protect.
+- Keep a copy of `.env` somewhere safe, away from the server. Backups don't
+  include it, and without `DOCUMENTS_ENCRYPTION_KEY` and `CRYPTO_MASTER_KEY`
+  the documents and stored secrets can't be read.
+- Before each deploy, make a fresh backup:
+  `docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm db-backup once`
+- To restore, follow section 4 of `DISASTER_RECOVERY_RUNBOOK.md`.
 
 ### CI
 `.github/workflows/ci.yml` runs on push/PR to `main`:
