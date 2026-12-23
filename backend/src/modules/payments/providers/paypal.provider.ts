@@ -21,7 +21,7 @@ export class PayPalProvider implements PaymentProvider {
   readonly gateway = PaymentGateway.PAYPAL;
   readonly method = PaymentMethod.PAYPAL;
   private readonly logger = new Logger(PayPalProvider.name);
-  private token?: { value: string; expiresAt: number };
+  private token?: { value: string; expiresAt: number; account: string };
 
   constructor(private config: ConfigService) {}
 
@@ -38,7 +38,8 @@ export class PayPalProvider implements PaymentProvider {
   }
 
   private async accessToken(): Promise<string> {
-    if (this.token && this.token.expiresAt > Date.now()) return this.token.value;
+    const account = [this.baseUrl, this.setting('paypalClientId'), this.setting('paypalClientSecret')].join();
+    if (this.token?.account === account && this.token.expiresAt > Date.now()) return this.token.value;
     const credentials = Buffer.from(`${this.setting('paypalClientId')}:${this.setting('paypalClientSecret')}`);
     const response = await fetch(`${this.baseUrl}/v1/oauth2/token`, {
       method: 'POST',
@@ -51,7 +52,7 @@ export class PayPalProvider implements PaymentProvider {
     });
     if (!response.ok) throw new PayPalError(`PayPal refused our credentials (${response.status})`, response.status);
     const body = (await response.json()) as { access_token: string; expires_in: number };
-    this.token = { value: body.access_token, expiresAt: Date.now() + (body.expires_in - 60) * 1000 };
+    this.token = { value: body.access_token, expiresAt: Date.now() + (body.expires_in - 60) * 1000, account };
     return this.token.value;
   }
 

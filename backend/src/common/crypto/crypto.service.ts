@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
+import { secretFromEnv } from '../../config/production-secret';
 
 export interface EncryptedData {
   iv: string;
@@ -22,6 +23,7 @@ export class CryptoService {
     if (!secret) {
       throw new Error('CRYPTO_MASTER_KEY must be set in environment');
     }
+    secretFromEnv('CRYPTO_MASTER_KEY', ''); // Refuses the example value in production.
     this.masterKey = crypto.scryptSync(secret, 'astropro-salt', this.keyLength);
   }
 

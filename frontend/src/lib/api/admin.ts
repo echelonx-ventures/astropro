@@ -11,6 +11,8 @@ import type {
   KycRecord,
   PaginatedResponse,
   PendingConsultant,
+  SettingGroup,
+  SettingValue,
 } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -73,4 +75,10 @@ export const adminApi = {
     api.get<{ templates: Array<{ templateName: string; html: string; error?: string }> }>(
       '/admin/emails/preview?format=json',
     ),
+
+  // Settings
+  getSettings: () => api.get<SettingGroup[]>('/admin/settings'),
+  /** null removes what was saved. */
+  updateSettings: (changes: Record<string, SettingValue>) => api.patch<SettingGroup[]>('/admin/settings', { changes }),
+  testService: (id: string) => api.post<{ ok: boolean; message: string }>(`/admin/settings/test/${id}`, {}),
 };

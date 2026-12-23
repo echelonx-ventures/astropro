@@ -4,6 +4,7 @@ import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common';
 import { AppointmentReminderJob } from '../queue.service';
 import { NotificationsService } from '../../modules/notifications/notifications.service';
 import { PrismaService } from '../../database/prisma.service';
+import { PlatformSettingsService } from '../../modules/platform-settings/platform-settings.service';
 
 @Processor('appointment-reminders')
 @Injectable()
@@ -14,6 +15,7 @@ export class AppointmentReminderProcessor extends WorkerHost {
     @Inject(forwardRef(() => NotificationsService))
     private notificationsService: NotificationsService,
     private prisma: PrismaService,
+    private platformSettings: PlatformSettingsService,
   ) {
     super();
   }
@@ -22,6 +24,7 @@ export class AppointmentReminderProcessor extends WorkerHost {
     const { appointmentId, type, userId, scheduledAt, meetingUrl } = job.data;
 
     this.logger.log(`Processing ${type} reminder for appointment ${appointmentId}`);
+    if (!(await this.platformSettings.getBoolean(`appointment.reminder_${type}_enabled`, true))) return;
 
     // The job carries the consultant *profile* id; notifications are keyed by
     // user id. Also skip reminders for appointments cancelled since queueing.

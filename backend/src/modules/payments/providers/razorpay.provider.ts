@@ -26,7 +26,6 @@ export class RazorpayProvider implements PaymentProvider {
   readonly gateway = PaymentGateway.RAZORPAY;
   readonly method = PaymentMethod.RAZORPAY_CARD;
   private readonly logger = new Logger(RazorpayProvider.name);
-  private cachedClient?: any;
 
   constructor(private config: ConfigService) {}
 
@@ -42,10 +41,13 @@ export class RazorpayProvider implements PaymentProvider {
     return Boolean(this.keyId && this.keySecret);
   }
 
+  private client(): any {
+    return new Razorpay({ key_id: this.keyId, key_secret: this.keySecret });
+  }
+
   private async call<T>(request: (client: any) => Promise<T>): Promise<T> {
-    this.cachedClient ??= new Razorpay({ key_id: this.keyId, key_secret: this.keySecret });
     try {
-      return await request(this.cachedClient);
+      return await request(this.client());
     } catch (error) {
       throw toError(error);
     }

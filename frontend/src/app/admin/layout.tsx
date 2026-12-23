@@ -2,7 +2,7 @@
 
 import { useEffect, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Banknote, CreditCard, FileText, LayoutDashboard, Loader2, Mail, ScrollText, UserCheck, Users } from 'lucide-react';
+import { Banknote, CreditCard, FileText, LayoutDashboard, Loader2, Mail, ScrollText, Settings, UserCheck, Users } from 'lucide-react';
 import { DashboardShell, type NavItem } from '@/components/layout/dashboard-shell';
 import { useAuth } from '@/components/providers/auth-provider';
 import { homePathForRole } from '@/lib/constants/roles';
@@ -17,6 +17,7 @@ const NAVIGATION: NavItem[] = [
   { name: 'Audit log', href: '/admin/audit', icon: ScrollText },
   { name: 'Email templates', href: '/admin/emails/preview', icon: Mail },
 ];
+const SUPER_ADMIN_ONLY: NavItem[] = [{ name: 'Settings', href: '/admin/settings', icon: Settings }];
 
 /** Only decides what is shown: the API checks the role on every request. */
 export default function AdminLayout({ children }: { children: ReactNode }) {
@@ -28,7 +29,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     if (!isLoading && !isAdmin) router.replace(user ? homePathForRole(user.role) : '/login?callbackUrl=/admin&reauth=1');
   }, [isLoading, isAdmin, user, router]);
 
-  if (!isAdmin) {
+  if (!user || !isAdmin) {
     return (
       <div className="flex min-h-screen items-center justify-center" role="status" aria-label="Loading">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -36,7 +37,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     );
   }
   return (
-    <DashboardShell title="Admin" home="/admin" navigation={NAVIGATION}>
+    <DashboardShell title="Admin" home="/admin" navigation={user.role === 'SUPER_ADMIN' ? [...NAVIGATION, ...SUPER_ADMIN_ONLY] : NAVIGATION}>
       {children}
     </DashboardShell>
   );

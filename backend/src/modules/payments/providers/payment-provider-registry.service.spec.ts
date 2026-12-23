@@ -76,7 +76,7 @@ describe('StripeProvider', () => {
   it('counts an already refunded charge as refunded and passes on other failures', async () => {
     const provider = new StripeProvider(config());
     const create = jest.fn();
-    (provider as any).cachedClient = { refunds: { create } };
+    (provider as any).cached = { key: config().get('payment.stripeSecretKey'), client: { refunds: { create } } };
     create.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'charge_already_refunded' }));
     await expect(provider.refund(payment, 'pi_1')).resolves.toBeUndefined();
     create.mockRejectedValueOnce(new Error('insufficient balance'));
@@ -89,7 +89,7 @@ describe('StripeProvider', () => {
 describe('RazorpayProvider', () => {
   const withClient = (client: any) => {
     const provider = new RazorpayProvider(config());
-    (provider as any).cachedClient = client;
+    (provider as any).client = () => client;
     return provider;
   };
   const charge = (status: string) => ({ id: 'pay_rzp', status, amount: 49950, currency: 'INR' });

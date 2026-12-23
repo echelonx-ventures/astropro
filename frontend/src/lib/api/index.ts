@@ -8,5 +8,6 @@ export { documentsApi } from './documents';
 export { aiApi } from './ai';
 export { notificationsApi } from './notifications';
 export { adminApi } from './admin';
+export { siteApi } from './site';
 export { astrologyApi } from './astrology';
 export { messagingApi } from './messaging';

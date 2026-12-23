@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
+import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import Link from 'next/link';
 import { authApi } from '@/lib/api';
 import { passwordProblem } from '@/lib/password';
@@ -71,6 +72,7 @@ interface FormErrors {
 
 export default function SettingsPage() {
   const { user, isLoading: authLoading, refreshUser } = useAuth();
+  const googleSignIn = useSiteSettings()?.googleSignIn;
   const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'notifications' | 'danger'>('profile');
   const [isSaving, setIsSaving] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -464,7 +466,7 @@ export default function SettingsPage() {
                     </div>
                     <Button
                       variant="outline"
-                      disabled={process.env.NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED !== 'true'}
+                      disabled={!googleSignIn}
                       onClick={() => window.location.href = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1'}/auth/oauth/google?link=1`}
                     >
                       Connect

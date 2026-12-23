@@ -54,17 +54,12 @@ interface DailyTokenResponse {
 @Injectable()
 export class DailyProvider implements MeetingProvider {
   private readonly logger = new Logger(DailyProvider.name);
-  private readonly apiKey: string;
   private readonly baseUrl = 'https://api.daily.co/v1';
-  private readonly domain: string;
 
-  constructor(private configService: ConfigService) {
-    this.apiKey = this.configService.get<string>('DAILY_API_KEY') || '';
-    this.domain = this.configService.get<string>('DAILY_DOMAIN') || 'your-domain.daily.co';
+  constructor(private configService: ConfigService) {}
 
-    if (!this.apiKey) {
-      this.logger.warn('DAILY_API_KEY not configured. Daily.co provider will not work.');
-    }
+  private get apiKey(): string {
+    return this.configService.get<string>('meeting.dailyApiKey') ?? '';
   }
 
   readonly name = 'daily';

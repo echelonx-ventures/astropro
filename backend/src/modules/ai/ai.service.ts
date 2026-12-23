@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { Prisma, ChatRole, ChatSessionStatus } from '@prisma/client';
 import { CreateSessionDto, SendMessageDto, ListSessionsQueryDto } from './dto/ai.dto';
 
@@ -29,7 +30,14 @@ export class AiService {
   constructor(
     private prisma: PrismaService,
     private config: ConfigService,
+    private platformSettings: PlatformSettingsService,
   ) {}
+
+  private async assertEnabled(): Promise<void> {
+    if (!(await this.platformSettings.getBoolean('feature.enable_ai_chat', true))) {
+      throw new BadRequestException('The AI chat is switched off at the moment.');
+    }
+  }
 
   private get provider(): 'openrouter' | 'openai' | null {
     if (this.config.get<string>('ai.openrouterApiKey')) return 'openrouter';
@@ -45,6 +53,7 @@ export class AiService {
 
   /** Create a chat session for a user and domain. */
   async createSession(userId: string, dto: CreateSessionDto) {
+    await this.assertEnabled();
     return this.prisma.aiChatSession.create({
       data: {
         userId,
@@ -86,6 +95,7 @@ export class AiService {
 
   /** Persist a user message and get a model reply appended to the session. */
   async sendMessage(userId: string, sessionId: string, dto: SendMessageDto) {
+    await this.assertEnabled();
     const session = await this.prisma.aiChatSession.findFirst({
       where: { id: sessionId, userId },
     });

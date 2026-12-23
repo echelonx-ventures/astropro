@@ -37,6 +37,9 @@ export class AppointmentsService {
   ) {}
 
   async create(userId: string, data: CreateAppointmentDto) {
+    if (!(await this.platformSettings.getBoolean('feature.enable_appointments', true))) {
+      throw new BadRequestException('New bookings are paused at the moment. Please try again later.');
+    }
     const consultant = await this.prisma.consultant.findUnique({
       where: { id: data.consultantId },
       include: { user: { select: { timezone: true, status: true } } },
