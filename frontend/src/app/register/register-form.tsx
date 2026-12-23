@@ -99,11 +99,21 @@ export function RegisterForm() {
         </div>
         <label className="flex items-start gap-2 text-sm">
           <input name="consentTerms" type="checkbox" required className="mt-1" />
-          <span>I accept the Terms of Service</span>
+          <span>
+            I am at least 18 years old and accept the{' '}
+            <Link href="/terms" target="_blank" className="underline">
+              Terms of Service
+            </Link>
+          </span>
         </label>
         <label className="flex items-start gap-2 text-sm">
           <input name="consentPrivacy" type="checkbox" required className="mt-1" />
-          <span>I accept the Privacy Policy</span>
+          <span>
+            I accept the{' '}
+            <Link href="/privacy" target="_blank" className="underline">
+              Privacy Policy
+            </Link>
+          </span>
         </label>
         <button
           type="submit"

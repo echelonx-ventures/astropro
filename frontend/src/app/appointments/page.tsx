@@ -34,6 +34,7 @@ import { toast } from '@/components/ui/use-toast';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { SiteFooter } from '@/components/layout/site-footer';
 
 export default function AppointmentsPage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -363,9 +364,7 @@ export default function AppointmentsPage() {
         </Dialog>
       )}
 
-      <footer className="border-t py-6 text-center text-sm text-muted-foreground">
-        © {new Date().getFullYear()} Consultancy Platform
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

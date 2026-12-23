@@ -33,6 +33,7 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils/cn';
 import { AccountLinks } from '@/components/layout/account-links';
+import { SiteFooter } from '@/components/layout/site-footer';
 
 const DOMAINS = [
   { value: 'LEGAL', label: 'Legal' },
@@ -397,9 +398,7 @@ export default function ConsultantsDirectory() {
         </div>
       </main>
 
-      <footer className="border-t py-6 text-center text-sm text-muted-foreground">
-        © {new Date().getFullYear()} Consultancy Platform
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

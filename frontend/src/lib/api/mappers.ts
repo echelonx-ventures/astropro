@@ -42,6 +42,7 @@ export function toConsultant(raw: any): Consultant {
     yearsOfExperience: raw.yearsOfExperience ?? null,
     consultationFee: Number(raw.consultationFee ?? 0),
     appointmentDurationMinutes: raw.appointmentDurationMinutes ?? 30,
+    cancellationPolicyHours: raw.cancellationPolicyHours,
     currency: raw.currency,
     ratingAvg: Number(raw.ratingAvg ?? 0),
     ratingCount: raw.ratingCount ?? 0,

@@ -90,6 +90,12 @@ describe('middleware route guards', () => {
     }
   });
 
+  it('shows the legal pages to everyone', () => {
+    for (const path of ['/terms', '/privacy', '/refunds']) {
+      expect(middleware(makeRequest(path)).status).toBe(200);
+    }
+  });
+
   it('ignores API routes (handled by the backend)', () => {
     const res = middleware(makeRequest('/api/admin/stats'));
     expect(res.status).toBe(200);

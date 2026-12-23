@@ -25,6 +25,8 @@ export interface Consultant {
   /** Price of one session of `appointmentDurationMinutes`. */
   consultationFee: number;
   appointmentDurationMinutes: number;
+  /** Free cancellation until this many hours before the start. Only on a single consultant, not in lists. */
+  cancellationPolicyHours?: number;
   currency: string;
   ratingAvg: number;
   ratingCount: number;

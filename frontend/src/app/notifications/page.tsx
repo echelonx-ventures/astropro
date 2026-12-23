@@ -25,6 +25,7 @@ import { Separator } from '@/components/ui/separator';
 import { format, formatDistanceToNow } from 'date-fns';
 import { toast } from '@/components/ui/use-toast';
 import { cn } from '@/lib/utils/cn';
+import { SiteFooter } from '@/components/layout/site-footer';
 
 export default function NotificationsPage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -256,9 +257,7 @@ export default function NotificationsPage() {
         </div>
       </main>
 
-      <footer className="border-t py-6 text-center text-sm text-muted-foreground">
-        © {new Date().getFullYear()} Consultancy Platform
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

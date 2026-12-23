@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { TimezoneSelect, WeeklyHours } from '@/components/consultant/weekly-hours';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -231,6 +232,13 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
           {problem}
         </p>
       )}
+      <p className="text-sm text-muted-foreground">
+        By sending this you accept the{' '}
+        <Link href="/terms#consultants" target="_blank" className="underline">
+          terms for consultants
+        </Link>
+        .
+      </p>
       <Button type="submit" size="lg" disabled={apply.isPending}>
         {apply.isPending ? 'Sending…' : previous ? 'Send again' : 'Send application'}
       </Button>

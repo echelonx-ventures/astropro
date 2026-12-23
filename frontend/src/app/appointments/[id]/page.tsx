@@ -43,6 +43,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
+import { SiteFooter } from '@/components/layout/site-footer';
 
 const GATEWAY_LABELS: Record<PaymentGateway, string> = {
   STRIPE: 'Card (Stripe)',
@@ -844,9 +845,7 @@ export default function AppointmentDetail() {
         </Dialog>
       )}
 
-      <footer className="border-t py-6 text-center text-sm text-muted-foreground">
-        © {new Date().getFullYear()} Consultancy Platform
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

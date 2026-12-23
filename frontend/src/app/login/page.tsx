@@ -100,6 +100,18 @@ function LoginForm() {
               </svg>
               Continue with Google
             </button>
+            {/* The first Google sign-in creates an account, and records this consent. */}
+            <p className="text-center text-xs text-muted-foreground">
+              If you are new here, continuing means you are at least 18 and accept the{' '}
+              <Link href="/terms" target="_blank" className="underline">
+                Terms
+              </Link>{' '}
+              and{' '}
+              <Link href="/privacy" target="_blank" className="underline">
+                Privacy Policy
+              </Link>
+              .
+            </p>
 
             <div className="relative">
               <div className="absolute inset-0 flex items-center">

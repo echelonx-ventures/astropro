@@ -19,6 +19,7 @@ import { SessionService } from './session.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { LEGAL_VERSION } from './legal-version';
 
 export interface OAuthUserData {
   provider: string;
@@ -124,14 +125,14 @@ export class AuthService {
           {
             userId: newUser.id,
             consentType: 'TERMS_OF_SERVICE',
-            version: '2.1',
+            version: LEGAL_VERSION,
             ipAddress: ipAddress || null,
             userAgent: userAgent || null,
           },
           {
             userId: newUser.id,
             consentType: 'PRIVACY_POLICY',
-            version: '2.1',
+            version: LEGAL_VERSION,
             ipAddress: ipAddress || null,
             userAgent: userAgent || null,
           },
@@ -593,7 +594,7 @@ export class AuthService {
         data: ['TERMS_OF_SERVICE' as const, 'PRIVACY_POLICY' as const].map((consentType) => ({
           userId: user.id,
           consentType,
-          version: '2.1',
+          version: LEGAL_VERSION,
           ipAddress: null,
           userAgent: 'OAuth registration',
         })),

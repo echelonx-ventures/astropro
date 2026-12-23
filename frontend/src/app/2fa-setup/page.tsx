@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { toast } from '@/components/ui/use-toast';
 import { Loader2, Shield, CheckCircle, Copy, Eye, EyeOff } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
+import { SiteFooter } from '@/components/layout/site-footer';
 
 export default function TwoFactorSetupPage() {
   const { user, isLoading: authLoading, refreshUser } = useAuth();
@@ -190,9 +191,7 @@ export default function TwoFactorSetupPage() {
         </div>
       </main>
 
-      <footer className="border-t py-6 text-center text-sm text-muted-foreground">
-        © {new Date().getFullYear()} Consultancy Platform
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

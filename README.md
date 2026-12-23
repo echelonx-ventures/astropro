@@ -167,7 +167,8 @@ API at `/api/v1` and websockets at `/socket.io/`.
    `CORS_ORIGINS`), `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `APP_SECRET`,
    `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `CRYPTO_MASTER_KEY`,
    `DOCUMENTS_ENCRYPTION_KEY`, `SENDGRID_API_KEY`, `EMAIL_FROM`,
-   `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `OPENAI_API_KEY`.
+   `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `OPENAI_API_KEY`, and
+   the business details for the legal pages (`NEXT_PUBLIC_LEGAL_*`).
    Google sign-in, Razorpay, PayPal, Daily.co, Twilio, S3 and Sentry are optional.
    `NEXT_PUBLIC_*` and `NEXT_PUBLIC_CSP_*` values are baked in at build time:
    rebuild the frontend image after changing them.

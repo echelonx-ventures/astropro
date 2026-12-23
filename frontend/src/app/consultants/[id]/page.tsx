@@ -35,6 +35,7 @@ import { toast } from '@/components/ui/use-toast';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { SiteFooter } from '@/components/layout/site-footer';
 
 /** Monday to Sunday of the week containing `date`. */
 function getWeekDays(date: Date) {
@@ -463,6 +464,13 @@ export default function ConsultantProfile() {
                   rows={3}
                 />
               </div>
+              <p className="text-sm text-muted-foreground">
+                Full refund if you cancel at least {consultant.cancellationPolicyHours ?? 24} hours before the start, none after
+                that.{' '}
+                <Link href="/refunds" target="_blank" className="underline">
+                  Refund policy
+                </Link>
+              </p>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowBookingDialog(false)}>
@@ -476,9 +484,7 @@ export default function ConsultantProfile() {
         </Dialog>
       )}
 
-      <footer className="border-t py-6 text-center text-sm text-muted-foreground">
-        © {new Date().getFullYear()} Consultancy Platform
-      </footer>
+      <SiteFooter />
     </div>
   );
 }
