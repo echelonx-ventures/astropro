@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { AppointmentStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
@@ -16,6 +16,15 @@ const ROOM_OPEN_MINUTES = 15;
 
 /** Consultants have this long to mark a no-show; then the consultation counts as completed. */
 const AUTO_COMPLETE_HOURS = 24;
+
+/** Booked, but not paid for yet. */
+const UNPAID: AppointmentStatus[] = ['PENDING', 'RESCHEDULED'];
+
+/**
+ * A checkout started just before the payment deadline still gets this long. It
+ * has to outlast the gateway's own limit and the first recheck in PaymentsService.
+ */
+const CHECKOUT_GRACE_MINUTES = 40;
 
 /** Appointments in any other state are finished and can no longer change. */
 const CHANGEABLE: AppointmentStatus[] = ['PENDING', 'CONFIRMED', 'RESCHEDULED'];
@@ -53,13 +62,17 @@ export class AppointmentsService {
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { timezone: true },
+      select: { timezone: true, emailVerifiedAt: true },
     });
     if (!user) throw new NotFoundException('User not found');
+    if (!user.emailVerifiedAt && (await this.platformSettings.getBoolean('feature.require_verified_email', true))) {
+      throw new ForbiddenException('Please confirm your email address before booking. The link is in the email we sent you.');
+    }
 
     const duration = consultant.appointmentDurationMinutes;
     const appointment = await this.prisma.$transaction(async (tx) => {
       await this.lockConsultant(tx, consultant.id);
+      await this.assertMayHoldAnother(tx, userId);
       await this.availability.assertSlotOpen(consultant.id, data.scheduledAt, { db: tx });
 
       return tx.appointment.create({
@@ -119,7 +132,31 @@ export class AppointmentsService {
       );
     }
 
-    return { ...appointment, meetingUrl: meetingUrl ?? null };
+    return { ...appointment, meetingUrl: meetingUrl ?? null, paymentDueAt: await this.paymentDueAt(appointment) };
+  }
+
+  /** Until when the slot is kept for a customer who has not paid. Null when nothing is due. */
+  private async paymentDueAt({ status, createdAt }: { status: AppointmentStatus; createdAt: Date }) {
+    return UNPAID.includes(status) ? this.payments.paymentDeadline(createdAt) : null;
+  }
+
+  /** Bookings that cost nothing to make are limited, or one person could fill a whole calendar. */
+  private async assertMayHoldAnother(tx: Prisma.TransactionClient, userId: string) {
+    // Bookings by one person wait for each other, so the limit also holds for simultaneous ones.
+    await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
+    const limit = await this.platformSettings.getNumber('appointment.max_unpaid_bookings', 3);
+    const held = await tx.appointment.count({
+      where: {
+        userId,
+        endsAt: { gt: new Date() },
+        OR: [{ status: { in: UNPAID } }, { status: 'CONFIRMED', amountCharged: 0 }],
+      },
+    });
+    if (held >= limit) {
+      throw new BadRequestException(
+        `You already have ${held} upcoming bookings that are free or not paid yet. Pay for or cancel one before booking another.`,
+      );
+    }
   }
 
   /** Makes bookings for one consultant wait for each other, so a slot cannot be taken twice. */
@@ -228,7 +265,7 @@ export class AppointmentsService {
     if (!appointment) throw new NotFoundException('Appointment not found');
     // The consultant's private notes are not for the customer.
     const { consultantNotes: _, ...visible } = appointment;
-    return visible;
+    return { ...visible, paymentDueAt: await this.paymentDueAt(appointment) };
   }
 
   /** Otherwise someone who did not turn up could still move the appointment for free. */
@@ -476,6 +513,50 @@ export class AppointmentsService {
   }
 
   /**
+   * Gives the time back when a booking was not paid for soon enough. Money that
+   * still arrives afterwards is refunded by PaymentsService. Safe to run on
+   * several servers at once: only one of them gets to change each row.
+   */
+  @Cron(CronExpression.EVERY_MINUTE)
+  async releaseUnpaidAppointments(): Promise<void> {
+    const now = Date.now();
+    const holdMinutes = await this.platformSettings.getNumber('appointment.payment_hold_minutes', 30);
+    const overdue: Prisma.AppointmentWhereInput = {
+      status: { in: UNPAID },
+      createdAt: { lt: new Date(now - holdMinutes * 60_000) },
+      payments: {
+        none: {
+          OR: [
+            // Money was taken, or the customer may be paying right now.
+            { status: { in: ['PROCESSING', 'SUCCEEDED'] } },
+            { status: 'PENDING', createdAt: { gt: new Date(now - CHECKOUT_GRACE_MINUTES * 60_000) } },
+          ],
+        },
+      },
+    };
+    const appointments = await this.prisma.appointment.findMany({
+      where: overdue,
+      select: { id: true, userId: true, bookingReference: true },
+      take: 200,
+    });
+    for (const { id, userId, bookingReference } of appointments) {
+      const { count } = await this.prisma.appointment.updateMany({
+        where: { AND: [{ id }, overdue] },
+        data: { status: 'CANCELLED', cancellationReason: 'Not paid in time', cancelledAt: new Date() },
+      });
+      if (count === 0) continue;
+      await this.queueService.cancelAppointmentReminders(id);
+      await this.notify(
+        userId,
+        'appointment_expired',
+        'Your booking has expired',
+        `Appointment ${bookingReference} was not paid in time, so the time was released. You have not been charged. You can book again at any time.`,
+        id,
+      );
+    }
+  }
+
+  /**
    * Closes appointments nobody closed: paid ones count as completed, unpaid
    * ones lapse. Every row is changed only if it is still open, so several
    * servers can run this at the same time.
@@ -484,7 +565,7 @@ export class AppointmentsService {
   async closePastAppointments(): Promise<void> {
     const now = Date.now();
     const lapsed = await this.prisma.appointment.updateMany({
-      where: { status: { in: ['PENDING', 'RESCHEDULED'] }, endsAt: { lt: new Date(now) } },
+      where: { status: { in: UNPAID }, endsAt: { lt: new Date(now) } },
       data: { status: 'CANCELLED', cancellationReason: 'Not paid before the appointment', cancelledAt: new Date(now) },
     });
     const due = await this.prisma.appointment.findMany({

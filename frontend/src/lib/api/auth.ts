@@ -32,6 +32,14 @@ export const authApi = {
     await api.post('/auth/reset-password', data);
   },
 
+  async verifyEmail(token: string): Promise<void> {
+    await api.post('/auth/verify-email', { token });
+  },
+
+  async resendVerificationEmail(): Promise<void> {
+    await api.post('/auth/verify-email/resend', {});
+  },
+
   async setupTwoFactor(): Promise<TwoFactorSetupResponse> {
     return api.post('/auth/2fa/setup', {});
   },

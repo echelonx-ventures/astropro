@@ -164,24 +164,8 @@ export class ApmService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async initializeSentry(): Promise<void> {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const Sentry = require('@sentry/node');
-
-      if (this.config.sentry?.dsn) {
-        Sentry.init({
-          dsn: this.config.sentry.dsn,
-          environment: this.config.environment,
-          release: this.config.version,
-          tracesSampleRate: this.config.sentry.tracesSampleRate,
-          profileSessionSampleRate: 0.1,
-        });
-
-        this.logger.log('Sentry APM initialized');
-      }
-    } catch (error) {
-      this.logger.warn('Sentry not available, falling back to no-op', error);
-    }
+    // Started in main.ts, before anything can fail: see error-reporting.ts.
+    if (!this.config.sentry?.dsn) this.logger.warn('SENTRY_DSN is not set: errors are only written to the log');
   }
 
   /**

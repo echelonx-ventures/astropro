@@ -59,7 +59,7 @@ describe('middleware route guards', () => {
   });
 
   it('does not guard public routes', () => {
-    for (const path of ['/', '/about', '/consultants', '/pricing', '/contact', '/login', '/register', '/forgot-password', '/reset-password']) {
+    for (const path of ['/', '/about', '/consultants', '/pricing', '/contact', '/login', '/register', '/forgot-password', '/reset-password', '/verify-email']) {
       const res = middleware(makeRequest(path));
       expect(res.status).toBe(200);
     }

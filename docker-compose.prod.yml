@@ -467,10 +467,12 @@ services:
     restart: unless-stopped
 
   # TLS-terminating reverse proxy. Certificates live in ./nginx/ssl
-  # (fullchain.pem / privkey.pem — e.g. from certbot). Plain HTTP on :80
+  # (fullchain.pem / privkey.pem; setup.sh can get them). Plain HTTP on :80
   # redirects to HTTPS for the app domain.
   nginx:
     image: nginx:1.27-alpine
+    # Reads the certificate again every 6 hours, so that a renewed one is used.
+    command: ["/bin/sh", "-c", "while sleep 6h; do nginx -t -q && nginx -s reload; done & exec nginx -g 'daemon off;'"]
     ports:
       - "80:80"
       - "443:443"
@@ -483,7 +485,20 @@ services:
       - backend
     restart: unless-stopped
 
+  # Renews the certificate that setup.sh got from Let's Encrypt, a month before
+  # it runs out. Does nothing when you put your own certificate in nginx/ssl.
+  certbot:
+    image: certbot/certbot:v5.12.1
+    entrypoint: ["/bin/sh", "-c", "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $$!; done"]
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - certbot_www:/var/www/certbot
+      - ./nginx/ssl:/ssl
+      - ./scripts/install-certificate.sh:/install-certificate.sh:ro
+    restart: unless-stopped
+
 volumes:
+  letsencrypt:
   db_backups:
   backup_status:
   documents_data:

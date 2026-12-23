@@ -12,6 +12,7 @@ function setup(options: { appointment?: any; payments?: any[] } = {}) {
     status: 'PENDING',
     paymentStatus: 'PENDING',
     scheduledAt: FUTURE,
+    createdAt: new Date(),
     amountCharged: new Prisma.Decimal('100'),
     currency: 'usd',
     bookingReference: 'BK1',
@@ -83,6 +84,7 @@ function setup(options: { appointment?: any; payments?: any[] } = {}) {
     },
     $queryRaw: jest.fn(),
   };
+  prisma.user = { findMany: jest.fn().mockResolvedValue([{ id: 'admin-1' }]) };
   prisma.$transaction = jest.fn(async (work: any) => work(prisma));
 
   const provider = {
@@ -274,5 +276,33 @@ describe('PaymentsService', () => {
     expect(queue.addPaymentRetry).toHaveBeenCalledWith(expect.objectContaining({ attempt: 2 }), expect.any(Number));
     await service.recheck({ kind: 'checkout', paymentId: 'old-0', attempt: 4 });
     expect(payments[0].status).toBe('FAILED');
+  });
+
+  it('starts no checkout after the time to pay has run out', async () => {
+    const { service, provider } = setup({ appointment: { createdAt: new Date(Date.now() - 31 * 60_000) } });
+    await expect(service.createCheckout('user-1', request)).rejects.toThrow('run out');
+    expect(provider.createCheckout).not.toHaveBeenCalled();
+  });
+
+  it('tells the admins when a refund fails for good, not before', async () => {
+    const { service, provider, queue } = setup({
+      payments: [{ status: 'SUCCEEDED', refundReason: 'Cancelled', metadata: { chargeId: 'pi_1' } }],
+    });
+    provider.refund.mockRejectedValue(new Error('gateway says no'));
+    await service.recheck({ kind: 'refund', paymentId: 'old-0', attempt: 5 });
+    expect(queue.addNotification).not.toHaveBeenCalled();
+    await service.recheck({ kind: 'refund', paymentId: 'old-0', attempt: 6 });
+    expect(queue.addNotification).toHaveBeenCalledTimes(1);
+    expect(queue.addNotification.mock.calls[0][0]).toMatchObject({ userId: 'admin-1', type: 'payment_problem', priority: 'high' });
+  });
+
+  it('tells the admins once when the gateway took a different amount', async () => {
+    const { service, provider, queue, payments, appointment } = setup({ payments: [{}] });
+    provider.getState.mockResolvedValue(paid('90'));
+    await service.confirmPayment('user-1', 'old-0');
+    await service.confirmPayment('user-1', 'old-0');
+    expect(payments[0].status).toBe('PROCESSING');
+    expect(appointment.status).toBe('PENDING');
+    expect(queue.addNotification).toHaveBeenCalledTimes(1);
   });
 });

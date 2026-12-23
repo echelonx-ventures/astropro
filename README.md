@@ -157,13 +157,10 @@ make dev-up
 One host, one domain: nginx terminates TLS and serves the web app at `/`, the
 API at `/api/v1` and websockets at `/socket.io/`.
 
-1. **TLS certificates** — place `fullchain.pem` and `privkey.pem` in `nginx/ssl/`
-   (git-ignored), e.g.:
-   ```bash
-   certbot certonly --standalone -d your-domain.com
-   cp /etc/letsencrypt/live/your-domain.com/fullchain.pem nginx/ssl/
-   cp /etc/letsencrypt/live/your-domain.com/privkey.pem nginx/ssl/
-   ```
+1. **Point the domain to the server** and open ports 80 and 443. `setup.sh` then
+   gets a free Let's Encrypt certificate, and the `certbot` service renews it.
+   To use your own certificate instead, put `fullchain.pem` and `privkey.pem` in
+   `nginx/ssl/` (git-ignored) first; you then have to replace it yourself in time.
 
 2. **Set up and start**
    ```bash
@@ -192,6 +189,14 @@ API at `/api/v1` and websockets at `/socket.io/`.
    should show every service healthy. `https://your-domain.com/api/v1/health`
    also shows the virus scanner: `ok`, `outdated` (no new virus definitions for
    a week: check that the server can reach `database.clamav.net`) or `error`.
+
+**Errors** — set `SENTRY_DSN` in `.env` to get every error of the API and the worker
+in Sentry; without it they are only in the container logs. Super admins also get an
+email when a payment needs a person, for example a refund that keeps failing.
+
+**Email has to work before customers can book**: they confirm their address with a
+link first. The rule, and how long an unpaid booking is kept (30 minutes), can be
+changed under Admin > Settings > Appointments.
 
 What the production stack runs: the API (`backend`), a background `worker`
 (`WORKER_MODE=true`: notifications, email, appointment reminders, document

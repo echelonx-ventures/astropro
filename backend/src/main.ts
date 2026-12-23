@@ -11,26 +11,7 @@ import { GlobalExceptionFilter } from './common/filters/global-exception.filter'
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import { TimeoutInterceptor } from './common/interceptors/timeout.interceptor';
-
-/**
- * Initialise Sentry only when SENTRY_DSN is configured.
- * The SDK is loaded lazily so the app still boots without it installed.
- */
-function initSentry(dsn: string, environment: string): void {
-  if (!dsn) return;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const Sentry = require('@sentry/node');
-    Sentry.init({
-      dsn,
-      environment,
-      tracesSampleRate: environment === 'production' ? 0.1 : 1.0,
-    });
-    console.log('Sentry initialised');
-  } catch {
-    console.warn('SENTRY_DSN is set but @sentry/node is not installed — skipping');
-  }
-}
+import { initErrorReporting, ReportingLogger } from './common/monitoring/error-reporting';
 
 /**
  * Nest log levels from LOG_LEVEL (error | warn | info | debug | verbose).
@@ -47,10 +28,14 @@ function logLevels(): LogLevel[] {
 }
 
 async function bootstrap() {
+  initErrorReporting();
   const app = await NestFactory.create(AppModule, {
-    logger: logLevels(),
+    logger: new ReportingLogger('', { logLevels: logLevels() }),
     rawBody: true, // required for payment webhook signature verification
   });
+
+  // Again, for a SENTRY_DSN that comes from a .env file: Nest has read it by now.
+  initErrorReporting();
 
   const configService = app.get(ConfigService);
   const port = configService.get<number>('PORT', 3001);
@@ -79,9 +64,6 @@ async function bootstrap() {
   }
 
   const corsOrigins = configService.get<string[]>('app.corsOrigins', ['http://localhost:3000']);
-
-  // Sentry (only when DSN is configured)
-  initSentry(configService.get<string>('app.sentryDsn', ''), nodeEnv ?? 'development');
 
   // Security
   app.use(helmet({

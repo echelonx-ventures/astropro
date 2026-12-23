@@ -186,6 +186,44 @@ describe('AuthService', () => {
     });
   });
 
+  // ===================== email address =====================
+  describe('confirming the email address', () => {
+    const user = makeUser({ emailVerifiedAt: null });
+
+    it('sends a link that confirms exactly the address it was sent to', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(user);
+      await service.resendVerificationEmail(user.id);
+
+      const [, template, data] = mockNotifications.sendTemplatedEmail.mock.calls.at(-1);
+      expect(template).toBe('verify-email');
+      const token = new URL(data.verifyUrl).searchParams.get('token')!;
+      const [key, , stored] = mockRedis.setex.mock.calls.at(-1);
+      expect(key).toBe(`verify_email:${createHash('sha256').update(token).digest('hex')}`);
+
+      mockRedis.get.mockResolvedValueOnce(stored);
+      mockPrisma.user.updateMany.mockResolvedValueOnce({ count: 1 });
+      await service.verifyEmail(token);
+      expect(mockRedis.get).toHaveBeenLastCalledWith(key);
+      expect(mockPrisma.user.updateMany).toHaveBeenLastCalledWith({
+        where: { id: user.id, email: user.email, emailVerifiedAt: null },
+        data: { emailVerifiedAt: expect.any(Date) },
+      });
+      expect(mockNotifications.sendTemplatedEmail.mock.calls.at(-1)[1]).toBe('welcome');
+    });
+
+    it('refuses an unknown or expired link', async () => {
+      mockRedis.get.mockResolvedValueOnce(null);
+      await expect(service.verifyEmail('nope')).rejects.toThrow(BadRequestException);
+    });
+
+    it('sends nothing when the address is confirmed already', async () => {
+      mockNotifications.sendTemplatedEmail.mockClear();
+      mockPrisma.user.findUnique.mockResolvedValueOnce(makeUser({ emailVerifiedAt: new Date() }));
+      await service.resendVerificationEmail(user.id);
+      expect(mockNotifications.sendTemplatedEmail).not.toHaveBeenCalled();
+    });
+  });
+
   // ===================== login =====================
   describe('login', () => {
     const dto = { email: 'test@example.com', password: 'correct-password' } as any;

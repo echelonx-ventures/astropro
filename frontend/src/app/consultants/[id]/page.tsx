@@ -128,7 +128,7 @@ export default function ConsultantProfile() {
 
       toast({
         title: 'Success',
-        description: 'Appointment booked successfully!',
+        description: appointment.paymentDueAt ? 'The time is reserved for you. Pay now to confirm it.' : 'Appointment booked successfully!',
       });
       setShowBookingDialog(false);
       setSelectedSlot(null);

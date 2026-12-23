@@ -20,6 +20,7 @@ interface ConsultantProfile {
 interface User {
   id: string;
   email: string;
+  emailVerified: boolean;
   firstName: string;
   lastName: string;
   role: 'SUPER_ADMIN' | 'ADMIN' | 'CONSULTANT' | 'USER';

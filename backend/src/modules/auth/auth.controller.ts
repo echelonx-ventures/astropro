@@ -11,6 +11,7 @@ import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/password.dto';
+import { VerifyEmailDto } from './dto/verify-email.dto';
 import { VerifyTwoFactorDto, SecondFactorDto } from './dto/two-factor.dto';
 import { GoogleOAuthGuard } from './google-oauth.guard';
 
@@ -156,6 +157,25 @@ export class AuthController {
   ) {
     await this.authService.resetPassword(body.token, body.password);
     return { data: { message: 'Password reset successfully' } };
+  }
+
+  @Public()
+  @Post('verify-email')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Confirm an email address with the link that was sent to it' })
+  async verifyEmail(@Body() { token }: VerifyEmailDto) {
+    await this.authService.verifyEmail(token);
+    return { data: { verified: true } };
+  }
+
+  @Post('verify-email/resend')
+  @Throttle({ default: { limit: 5, ttl: 600_000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send the confirmation link again' })
+  async resendVerificationEmail(@Req() req: Request) {
+    await this.authService.resendVerificationEmail(req.user!.id);
+    return { data: { sent: true } };
   }
 
   // ============================================

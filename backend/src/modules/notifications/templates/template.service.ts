@@ -13,6 +13,7 @@ export interface TemplateData {
   // Welcome
   // Password reset
   resetUrl?: string;
+  verifyUrl?: string;
   expiryHours?: number;
   // Appointment
   consultantName?: string;
@@ -40,10 +41,11 @@ export interface TemplateData {
 @Injectable()
 export class TemplateService {
   private templates: Map<string, HandlebarsTemplateDelegate> = new Map();
+  /** nest-cli.json copies the .hbs files next to the compiled code. */
   private templatesPath: string;
 
   constructor(private config: ConfigService) {
-    this.templatesPath = path.join(process.cwd(), 'src/modules/notifications/templates');
+    this.templatesPath = __dirname;
     this.loadTemplates();
   }
 
@@ -51,6 +53,7 @@ export class TemplateService {
     const templateFiles = [
       'welcome.hbs',
       'password-reset.hbs',
+      'verify-email.hbs',
       'appointment-reminder.hbs',
       'booking-confirmation.hbs',
       'payment-receipt.hbs',
@@ -61,12 +64,9 @@ export class TemplateService {
 
     for (const file of templateFiles) {
       const filePath = path.join(this.templatesPath, file);
-      if (fs.existsSync(filePath)) {
-        const source = fs.readFileSync(filePath, 'utf-8');
-        const template = Handlebars.compile(source);
-        const name = file.replace('.hbs', '');
-        this.templates.set(name, template);
-      }
+      // Fails at startup when a file is missing: otherwise emails would silently not be sent.
+      const source = fs.readFileSync(filePath, 'utf-8');
+      this.templates.set(file.replace('.hbs', ''), Handlebars.compile(source));
     }
   }
 
@@ -94,6 +94,10 @@ export class TemplateService {
 
   renderPasswordReset(data: TemplateData): string {
     return this.render('password-reset', data);
+  }
+
+  renderVerifyEmail(data: TemplateData): string {
+    return this.render('verify-email', data);
   }
 
   renderAppointmentReminder(data: TemplateData): string {

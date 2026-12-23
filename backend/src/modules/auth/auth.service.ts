@@ -48,6 +48,7 @@ export interface AuthResponse {
     role: string;
     status: string;
     avatarUrl: string | null;
+    emailVerified: boolean;
     lastLoginAt: Date | null;
   };
   tokens: TokenPair;
@@ -64,6 +65,7 @@ const TWO_FACTOR_ATTEMPTS = 5;
 const TWO_FACTOR_LOCK_SECONDS = 1800;
 const OAUTH_TWO_FACTOR_SECONDS = 300;
 const REFRESH_OVERLAP_MS = 30_000;
+const EMAIL_LINK_HOURS = 24;
 
 @Injectable()
 export class AuthService {
@@ -153,10 +155,10 @@ export class AuthService {
       userAgent,
     );
 
-    // Send welcome email after registration
-    await this.sendWelcomeEmail(user.id, user.firstName, user.email).catch((err) => {
-      this.configService.get('NODE_ENV') !== 'production' && console.error('Welcome email failed:', err);
-    });
+    // The account works without it, and the page offers to send the link again.
+    await this.sendVerificationEmail(user).catch((err: Error) =>
+      console.error(`Verification email could not be sent to user ${user.id}: ${err.message}`),
+    );
 
     return {
       user: this.mapUserResponse(user),
@@ -405,6 +407,49 @@ export class AuthService {
   /**
    * Send welcome email to newly registered user
    */
+  private async sendVerificationEmail(user: Pick<User, 'id' | 'email' | 'firstName'>): Promise<void> {
+    const token = randomBytes(32).toString('hex');
+    await this.redis.setex(
+      `verify_email:${this.hashToken(token)}`,
+      EMAIL_LINK_HOURS * 3600,
+      JSON.stringify({ userId: user.id, email: user.email }),
+    );
+    const frontendUrl = this.configService.get<string>('app.frontendUrl') || 'http://localhost:3000';
+    const verifyUrl = `${frontendUrl}/verify-email?token=${token}`;
+    // Usually no email is set up during development.
+    if (process.env.NODE_ENV === 'development') console.log(`Email confirmation link: ${verifyUrl}`);
+    await this.notificationsService.sendTemplatedEmail(user.id, 'verify-email', {
+      firstName: user.firstName,
+      verifyUrl,
+      expiryHours: EMAIL_LINK_HOURS,
+    });
+  }
+
+  async resendVerificationEmail(userId: string): Promise<void> {
+    const user = await this.requireUser(userId);
+    if (!user.emailVerifiedAt) await this.sendVerificationEmail(user);
+  }
+
+  /** The link can be used again until it expires: a second click must not look like a failure. */
+  async verifyEmail(token: string): Promise<void> {
+    const stored = await this.redis.get(`verify_email:${this.hashToken(token)}`);
+    if (!stored) throw new BadRequestException('This link is invalid or has expired. Please ask for a new one.');
+
+    const { userId, email } = JSON.parse(stored) as { userId: string; email: string };
+    // Only for the address the link was sent to.
+    const { count } = await this.prisma.user.updateMany({
+      where: { id: userId, email, emailVerifiedAt: null },
+      data: { emailVerifiedAt: new Date() },
+    });
+    if (count === 0) return;
+
+    await this.audit(userId, 'EMAIL_VERIFIED');
+    const { firstName } = await this.requireUser(userId);
+    await this.sendWelcomeEmail(userId, firstName, email).catch((err: Error) =>
+      console.error(`Welcome email could not be sent to user ${userId}: ${err.message}`),
+    );
+  }
+
   private async sendWelcomeEmail(userId: string, firstName: string, email: string): Promise<void> {
     await this.notificationsService.sendTemplatedEmail(
       userId,
@@ -702,6 +747,7 @@ export class AuthService {
       role: user.role,
       status: user.status,
       avatarUrl: user.avatarUrl,
+      emailVerified: Boolean(user.emailVerifiedAt),
       lastLoginAt: user.lastLoginAt,
     };
   }

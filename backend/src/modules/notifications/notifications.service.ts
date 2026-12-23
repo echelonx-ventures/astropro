@@ -321,6 +321,10 @@ export class NotificationsService {
         html = this.templateService.renderPasswordReset(templateData);
         subject = options?.subject ?? 'Reset your password';
         break;
+      case 'verify-email':
+        html = this.templateService.renderVerifyEmail(templateData);
+        subject = options?.subject ?? 'Confirm your email address';
+        break;
       case 'appointment-reminder':
         html = this.templateService.renderAppointmentReminder(templateData);
         subject = options?.subject ?? `Appointment reminder: ${templateData.timeUntilAppointment} until your appointment`;

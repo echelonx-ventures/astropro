@@ -451,6 +451,8 @@ export class AdminController {
         return { ...baseSampleData, firstName: 'John' };
       case 'password-reset':
         return { ...baseSampleData, firstName: 'John', resetUrl: baseSampleData.resetUrl, expiryHours: baseSampleData.expiryHours };
+      case 'verify-email':
+        return { ...baseSampleData, firstName: 'John', verifyUrl: 'https://example.com/verify-email?token=sample', expiryHours: 24 };
       case 'appointment-reminder':
         return {
           ...baseSampleData,

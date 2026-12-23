@@ -73,6 +73,12 @@ yes_no() {
   [[ "$answer" =~ ^[Yy] ]]
 }
 
+# Present, and valid for at least another day.
+has_certificate() {
+  [ -s nginx/ssl/privkey.pem ] && [ -s nginx/ssl/fullchain.pem ] &&
+    openssl x509 -checkend 86400 -noout -in nginx/ssl/fullchain.pem >/dev/null 2>&1
+}
+
 check() {
   local key bad=0
   [ -f "$ENV_FILE" ] || stop "there is no .env yet. Run ./setup.sh"
@@ -154,8 +160,22 @@ check
 
 say ""
 say "4 of 4: Start the site"
-if [ ! -s nginx/ssl/fullchain.pem ] || [ ! -s nginx/ssl/privkey.pem ]; then
-  say "First put the certificate for $domain into nginx/ssl/ as fullchain.pem and privkey.pem"
+if ! has_certificate; then
+  say "The site needs a certificate for $domain. Let's Encrypt gives one for free, and it is"
+  say "renewed automatically. The domain has to point to this server already, and port 80 has"
+  say "to be open. Their terms: https://letsencrypt.org/repository/"
+  if yes_no "Do you accept their terms and want to get one now?"; then
+    mkdir -p nginx/ssl
+    # Port 80 has to be free for a moment.
+    compose stop nginx >/dev/null 2>&1 || true
+    compose run --rm --no-deps -p 80:80 --entrypoint certbot certbot certonly --standalone \
+      --non-interactive --agree-tos --email "$(read_value NEXT_PUBLIC_LEGAL_EMAIL)" \
+      -d "$domain" --deploy-hook /install-certificate.sh ||
+      say "That did not work. The lines above say why."
+  fi
+fi
+if ! has_certificate; then
+  say "Without that, put a certificate for $domain into nginx/ssl/ as fullchain.pem and privkey.pem"
   say "(README, \"Production deployment\"). Then run ./setup.sh again."
   exit 0
 fi
