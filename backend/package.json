@@ -38,17 +38,14 @@
     "seed": "ts-node prisma/seed.ts"
   },
   "dependencies": {
-    "@apollo/server": "^4.10.0",
     "@aws-sdk/client-kms": "^3.500.0",
     "@aws-sdk/client-s3": "^3.500.0",
     "@aws-sdk/s3-presigned-post": "^3.1185.0",
     "@aws-sdk/s3-request-presigner": "^3.500.0",
-    "@nestjs/apollo": "^12.1.0",
     "@nestjs/bullmq": "^10.2.0",
     "@nestjs/common": "^10.3.0",
     "@nestjs/config": "^3.2.0",
     "@nestjs/core": "^10.3.0",
-    "@nestjs/graphql": "^12.1.0",
     "@nestjs/jwt": "^10.2.0",
     "@nestjs/passport": "^10.0.3",
     "@nestjs/platform-express": "^10.3.0",
@@ -57,7 +54,6 @@
     "@nestjs/swagger": "^7.3.0",
     "@nestjs/throttler": "^5.1.0",
     "@nestjs/websockets": "^10.3.0",
-    "@paypal/checkout-server-sdk": "^1.0.3",
     "@prisma/client": "^6.0.0",
     "@sendgrid/mail": "^8.1.0",
     "@sentry/node": "^11.23.0",
@@ -70,7 +66,6 @@
     "helmet": "^7.1.0",
     "ioredis": "^5.11.1",
     "multer": "^2.5.0",
-    "openai": "^4.28.0",
     "passport": "^0.7.0",
     "passport-google-oauth20": "^2.0.0",
     "passport-jwt": "^4.0.1",
@@ -84,9 +79,8 @@
     "stripe": "^14.15.0",
     "swisseph": "^0.5.17",
     "twilio": "^4.23.0",
-    "uuid": "^9.0.1",
-    "winston": "^3.11.0",
-    "zod": "^3.22.4"
+    "uuid": "^11.1.1",
+    "winston": "^3.11.0"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.3.0",
@@ -101,7 +95,6 @@
     "@types/pdfkit": "^0.13.3",
     "@types/speakeasy": "^2.0.10",
     "@types/supertest": "^7.2.1",
-    "@types/uuid": "^9.0.7",
     "@typescript-eslint/eslint-plugin": "^6.21.0",
     "@typescript-eslint/parser": "^6.21.0",
     "eslint": "^8.56.0",
@@ -134,5 +127,25 @@
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node"
+  },
+  "overrides": {
+    "body-parser": "^1.20.9",
+    "qs": "^6.17.2",
+    "multer": "$multer",
+    "lodash": "^4.18.1",
+    "file-type": "^21.3.4",
+    "semver@^7": "^7.8.6",
+    "uuid": "$uuid",
+    "@nestjs/swagger": {
+      "js-yaml": "^4.3.3"
+    },
+    "@prisma/config": {
+      "effect": "^3.22.6",
+      "deepmerge-ts": "^8.0.3"
+    },
+    "swisseph": {
+      "node-gyp": "^13.2.0"
+    },
+    "picomatch@^4": "^4.0.4"
   }
 }
