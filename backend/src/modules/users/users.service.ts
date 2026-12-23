@@ -78,6 +78,7 @@ export class UsersService {
     return {
       id: user.id,
       email: user.email,
+      emailVerified: Boolean(user.emailVerifiedAt),
       firstName: user.firstName,
       lastName: user.lastName,
       phone: user.phone,

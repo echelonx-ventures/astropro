@@ -88,7 +88,7 @@ export default function AppointmentDetail() {
     if (!paymentId) return;
     window.history.replaceState(null, '', window.location.pathname);
     if (query.has('cancelled')) {
-      toast({ title: 'Payment cancelled', description: 'You have not been charged. You can pay whenever you are ready.' });
+      toast({ title: 'Payment cancelled', description: 'You have not been charged. You can try again until the booking expires.' });
     } else {
       checkPayment(paymentId);
     }
@@ -540,6 +540,13 @@ export default function AppointmentDetail() {
                       <CreditCard className="h-4 w-4 mr-2" />
                       {paying ? 'Processing...' : `Pay ${appointment.price} ${appointment.currency}`}
                     </Button>
+                  )}
+                  {needsPayment && appointment.paymentDueAt && (
+                    <p className="text-sm text-muted-foreground">
+                      Pay by{' '}
+                      {new Date(appointment.paymentDueAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.
+                      After that, the time is released for others.
+                    </p>
                   )}
 
                   {canReschedule && (

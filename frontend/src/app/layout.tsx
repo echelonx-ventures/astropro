@@ -5,6 +5,7 @@ import { QueryProvider } from '@/components/providers/query-provider';
 import { AuthProvider } from '@/components/providers/auth-provider';
 import { NotificationProvider } from '@/components/providers/notification-provider';
 import { Toaster } from '@/components/ui/toaster';
+import { VerifyEmailBanner } from '@/components/verify-email-banner';
 import { SentryErrorBoundary } from '@/components/SentryErrorBoundary';
 import '@/styles/globals.css';
 
@@ -68,6 +69,7 @@ export default function RootLayout({
             <AuthProvider>
               <NotificationProvider>
                 <SentryErrorBoundary>
+                  <VerifyEmailBanner />
                   <main id="main-content" role="main">
                     {children}
                   </main>

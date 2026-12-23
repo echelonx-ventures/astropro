@@ -20,6 +20,7 @@ async function main() {
     create: {
       email: process.env.SEED_ADMIN_EMAIL || 'admin@example.com',
       passwordHash: adminPasswordHash,
+      emailVerifiedAt: new Date(),
       firstName: 'Admin',
       lastName: 'User',
       role: UserRole.SUPER_ADMIN,
@@ -38,6 +39,7 @@ async function main() {
     create: {
       email: 'demo@astropro.com',
       passwordHash: demoPasswordHash,
+      emailVerifiedAt: new Date(),
       firstName: 'Demo',
       lastName: 'User',
       role: UserRole.USER,

@@ -55,7 +55,7 @@ export default function TermsPage() {
       <ul>
         <li>The price and length of an appointment are shown before you book.</li>
         <li>
-          An appointment is confirmed only once it is paid. One that is still unpaid when it should start is cancelled.
+          An appointment is confirmed only once it is paid. One that is not paid by the time shown on its page is cancelled.
         </li>
         <li>
           Payments are handled by the payment company you choose at checkout. Your bank may add its own fees or exchange

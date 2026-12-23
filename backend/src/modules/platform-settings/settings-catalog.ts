@@ -158,6 +158,30 @@ export const SETTING_GROUPS: SettingGroup[] = [
     settings: [
       { key: 'feature.enable_appointments', label: 'Customers can book', type: 'boolean', default: true },
       {
+        key: 'feature.require_verified_email',
+        label: 'Only customers with a confirmed email address can book',
+        hint: 'Needs working email: without it nobody can confirm',
+        type: 'boolean',
+        default: true,
+      },
+      {
+        key: 'appointment.payment_hold_minutes',
+        label: 'Keep an unpaid booking for this many minutes',
+        hint: 'Then the time is free for others again',
+        type: 'number',
+        default: 30,
+        min: 5,
+        max: 1440,
+      },
+      {
+        key: 'appointment.max_unpaid_bookings',
+        label: 'Upcoming bookings a customer can have that are free or not paid',
+        type: 'number',
+        default: 3,
+        min: 1,
+        max: 100,
+      },
+      {
         key: 'appointment.cancellation_window_hours',
         label: 'Free cancellation until this many hours before',
         hint: 'Used for consultants who have not chosen their own',

@@ -85,6 +85,8 @@ export interface Appointment {
   paymentStatus: PaymentStatus;
   /** Set when it was moved after the free cancellation deadline: no refund any more. */
   refundWindowClosedAt?: string | null;
+  /** An unpaid booking is released after this time. Null when nothing is due. */
+  paymentDueAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

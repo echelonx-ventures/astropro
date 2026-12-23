@@ -1,4 +1,5 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { AppointmentsService } from './appointments.service';
 
 const HOUR = 3_600_000;
@@ -144,5 +145,84 @@ describe('AppointmentsService, after booking', () => {
   it('hides appointments of others', async () => {
     row = null;
     await expect(service.finish('a1', 'stranger', 'COMPLETED')).rejects.toThrow(NotFoundException);
+  });
+});
+
+describe('AppointmentsService, unpaid bookings', () => {
+  const SLOT = new Date(Date.now() + 48 * HOUR);
+
+  function setup({ verified = true, requireVerified = true, held = 0, fee = 50 } = {}) {
+    const db: any = {
+      $transaction: jest.fn((work: any) => work(db)),
+      $queryRaw: jest.fn(),
+      consultant: {
+        findUnique: async () => ({
+          id: 'c1', userId: 'expert', verificationStatus: 'VERIFIED', isAvailable: true, appointmentDurationMinutes: 30,
+          consultationFee: new Prisma.Decimal(fee), currency: 'USD', user: { timezone: 'UTC', status: 'ACTIVE' },
+        }),
+      },
+      user: { findUnique: async () => ({ timezone: 'UTC', emailVerifiedAt: verified ? new Date() : null }) },
+      appointment: {
+        count: jest.fn().mockResolvedValue(held),
+        create: jest.fn(async ({ data }: any) => ({ id: 'a1', createdAt: new Date(), ...data })),
+        update: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const queue = { addNotification: jest.fn(), scheduleAppointmentReminders: jest.fn(), cancelAppointmentReminders: jest.fn() };
+    const service = new AppointmentsService(
+      db,
+      { assertSlotOpen: jest.fn() } as any,
+      { generateBookingReference: () => 'APT-1', generateMeetingUrl: async () => 'https://video.test' } as any,
+      queue as any,
+      {
+        getNumber: async (_: string, fallback: number) => fallback,
+        getBoolean: async (key: string, fallback: boolean) => (key === 'feature.require_verified_email' ? requireVerified : fallback),
+      } as any,
+      { paymentDeadline: async (from: Date) => new Date(from.getTime() + HOUR / 2) } as any,
+      {} as any,
+    );
+    return { db, queue, service, book: () => service.create('customer', { consultantId: 'c1', scheduledAt: SLOT }) };
+  }
+
+  it('needs a confirmed email address, unless that is switched off', async () => {
+    const refused = setup({ verified: false });
+    await expect(refused.book()).rejects.toThrow(ForbiddenException);
+    expect(refused.db.appointment.create).not.toHaveBeenCalled();
+    await expect(setup({ verified: false, requireVerified: false }).book()).resolves.toBeDefined();
+  });
+
+  it('limits the bookings that cost nothing to make', async () => {
+    await expect(setup({ held: 2 }).book()).resolves.toBeDefined();
+    const full = setup({ held: 3 });
+    await expect(full.book()).rejects.toThrow('already have 3');
+    expect(full.db.appointment.create).not.toHaveBeenCalled();
+  });
+
+  it('says until when to pay, and only when there is something to pay', async () => {
+    expect((await setup().book()).paymentDueAt).toBeInstanceOf(Date);
+    expect((await setup({ fee: 0 }).book()).paymentDueAt).toBeNull();
+  });
+
+  it('releases overdue bookings, but not while money may be on its way', async () => {
+    const { db, queue, service } = setup();
+    db.appointment.findMany.mockResolvedValue([
+      { id: 'a1', userId: 'customer', bookingReference: 'APT-1' },
+      { id: 'a2', userId: 'customer', bookingReference: 'APT-2' },
+    ]);
+    // a2 was paid for, or released by another server, in the meantime.
+    db.appointment.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+
+    await service.releaseUnpaidAppointments();
+
+    const { where } = db.appointment.findMany.mock.calls[0][0];
+    expect(where.status.in).toEqual(['PENDING', 'RESCHEDULED']);
+    expect(Date.now() - where.createdAt.lt.getTime()).toBeGreaterThanOrEqual(HOUR / 2);
+    expect(where.payments.none.OR[0].status.in).toEqual(['PROCESSING', 'SUCCEEDED']);
+    // Checked again at the moment of writing.
+    expect(db.appointment.updateMany.mock.calls[0][0].where).toEqual({ AND: [{ id: 'a1' }, where] });
+    expect(queue.cancelAppointmentReminders.mock.calls).toEqual([['a1']]);
+    expect(queue.addNotification).toHaveBeenCalledTimes(1);
   });
 });

@@ -10,7 +10,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AppointmentStatus, Payment, PaymentGateway, PaymentStatus, PaymentType, Prisma } from '@prisma/client';
+import { AppointmentStatus, Payment, PaymentGateway, PaymentStatus, PaymentType, Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { NotificationJob, PaymentRetryJob, QueueService } from '../../queue/queue.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
@@ -60,6 +60,12 @@ export class PaymentsService {
   // Paying
   // ---------------------------------------------------------------------
 
+  /** Until when a booking made at this time can be paid. */
+  async paymentDeadline(bookedAt: Date): Promise<Date> {
+    const minutes = await this.platformSettings.getNumber('appointment.payment_hold_minutes', 30);
+    return new Date(bookedAt.getTime() + minutes * MINUTE);
+  }
+
   async createCheckout(userId: string, { appointmentId, gateway }: CreateCheckoutDto) {
     const provider = this.registry.get(gateway);
 
@@ -81,6 +87,9 @@ export class PaymentsService {
 
     const reusable = await this.findOpenCheckout(appointmentId, gateway, amount);
     if (reusable) return reusable;
+    if ((await this.paymentDeadline(appointment.createdAt)) <= new Date()) {
+      throw new BadRequestException('The time to pay for this booking has run out. Please book again.');
+    }
 
     const fee = roundPrice(amount.times(await this.resolveFeePercentage()).div(100), appointment.currency);
     const payment = await this.prisma.payment.create({
@@ -222,6 +231,14 @@ export class PaymentsService {
           metadata: this.withChargeId(payment, paid.chargeId),
         },
       });
+      // It is checked again on every webhook; one message is enough.
+      if (payment.status !== PaymentStatus.PROCESSING) {
+        await this.alertAdmins(
+          payment,
+          `${payment.paymentGateway} took ${paid.amount} ${paid.currency} instead of ${payment.amount} ${payment.currency}. ` +
+            'The appointment is not confirmed. Compare the payment at the gateway, then refund or confirm it by hand.',
+        );
+      }
       return;
     }
 
@@ -377,6 +394,11 @@ export class PaymentsService {
       await this.scheduleRecheck({ kind, paymentId, attempt: attempt + 1 });
     } else if (kind === 'refund') {
       this.logger.error(`Refund of payment ${paymentId} still fails after ${attempts} attempts. Needs a manual refund.`);
+      await this.alertAdmins(
+        current,
+        `The refund of ${current.amount} ${current.currency} still fails after ${attempts} attempts. ` +
+          `The customer is waiting for this money: refund it by hand at ${current.paymentGateway}.`,
+      );
     } else {
       await this.prisma.payment.updateMany({
         where: { id: paymentId, status: PaymentStatus.PENDING },
@@ -531,6 +553,28 @@ export class PaymentsService {
     const fromSettings = await this.platformSettings.getNumber('payment.platform_fee_percentage', NaN);
     if (Number.isFinite(fromSettings)) return fromSettings;
     return this.config.get<number>('payment.platformFeePercentage') ?? 0;
+  }
+
+  /** Something about money that only a person can put right. */
+  private async alertAdmins({ id, paymentReference }: Payment, problem: string): Promise<void> {
+    try {
+      const admins = await this.prisma.user.findMany({
+        where: { role: UserRole.SUPER_ADMIN, status: 'ACTIVE', deletedAt: null },
+        select: { id: true },
+      });
+      for (const admin of admins) {
+        await this.notify({
+          userId: admin.id,
+          type: 'payment_problem',
+          title: 'A payment needs your attention',
+          body: `Payment ${paymentReference}: ${problem}`,
+          data: { paymentId: id },
+          priority: 'high',
+        });
+      }
+    } catch (error) {
+      this.logger.error(`Admins could not be told about payment ${id}: ${(error as Error).message}`);
+    }
   }
 
   /** A message that cannot be queued must not undo a payment. */
