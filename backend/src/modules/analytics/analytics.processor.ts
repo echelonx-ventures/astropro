@@ -118,8 +118,6 @@ export class AnalyticsProcessor extends WorkerHost {
 
   private async forwardToSegment(events: AnalyticsEvent[]): Promise<void> {
     try {
-      const fetch = (await import('node-fetch')).default;
-
       const batch = events.map((event) => ({
         event: event.event,
         userId: event.userId,
@@ -151,8 +149,6 @@ export class AnalyticsProcessor extends WorkerHost {
 
   private async forwardToMixpanel(events: AnalyticsEvent[]): Promise<void> {
     try {
-      const fetch = (await import('node-fetch')).default;
-
       const batch = events.map((event) => ({
         event: event.event,
         properties: {
@@ -183,8 +179,6 @@ export class AnalyticsProcessor extends WorkerHost {
 
   private async forwardToAmplitude(events: AnalyticsEvent[]): Promise<void> {
     try {
-      const fetch = (await import('node-fetch')).default;
-
       const batch = events.map((event) => ({
         event_type: event.event,
         user_id: event.userId,
@@ -220,8 +214,6 @@ export class AnalyticsProcessor extends WorkerHost {
 
   private async forwardToWebhook(events: AnalyticsEvent[]): Promise<void> {
     try {
-      const fetch = (await import('node-fetch')).default;
-
       await fetch(process.env.ANALYTICS_WEBHOOK_URL!, {
         method: 'POST',
         headers: {

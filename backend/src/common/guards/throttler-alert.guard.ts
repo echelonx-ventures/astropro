@@ -6,7 +6,7 @@ import {
   CallHandler,
   NestInterceptor,
 } from '@nestjs/common';
-import { ThrottlerGuard, ThrottlerOptions } from '@nestjs/throttler';
+import { ThrottlerGuard, type ThrottlerRequest } from '@nestjs/throttler';
 import { Observable, tap } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
 
@@ -16,7 +16,7 @@ import { ConfigService } from '@nestjs/config';
  */
 @Injectable()
 export class ThrottlerAlertGuard extends ThrottlerGuard {
-  private readonly logger = new Logger(ThrottlerAlertGuard.name);
+  protected readonly logger = new Logger(ThrottlerAlertGuard.name);
   /** Shown to the person as it is. */
   protected errorMessage = 'Too many attempts. Please wait a minute and try again.';
 
@@ -24,26 +24,13 @@ export class ThrottlerAlertGuard extends ThrottlerGuard {
   @Inject(ConfigService)
   private readonly configService: ConfigService;
 
-  protected async handleRequest(
-    context: ExecutionContext,
-    limit: number,
-    ttl: number,
-    throttler: ThrottlerOptions,
-    getTracker: (req: Record<string, any>) => Promise<string>,
-    generateKey: (context: ExecutionContext, suffix: string, name: string) => string,
-  ): Promise<boolean> {
+  protected async handleRequest(props: ThrottlerRequest): Promise<boolean> {
+    const { context, limit, ttl } = props;
     const request = context.switchToHttp().getRequest();
-    const ip = await getTracker(request);
+    const ip = await props.getTracker(request, context);
 
     try {
-      const result = await super.handleRequest(
-        context,
-        limit,
-        ttl,
-        throttler,
-        getTracker,
-        generateKey,
-      );
+      const result = await super.handleRequest(props);
 
       // If we get here, the request passed the throttle check
       return result;

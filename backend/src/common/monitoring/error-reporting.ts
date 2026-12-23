@@ -1,12 +1,29 @@
 import { ConsoleLogger } from '@nestjs/common';
 import * as Sentry from '@sentry/node';
 
+/**
+ * Sentry 11 collects all of this unless told not to. Bodies, cookies, addresses
+ * and query values can hold personal data, so they stay here.
+ */
+const PRIVATE_HEADERS = { deny: ['forwarded', '-ip', 'remote-', 'via', '-user'] };
+export const DATA_COLLECTION: Sentry.NodeOptions['dataCollection'] = {
+  userInfo: false,
+  cookies: false,
+  httpHeaders: { request: PRIVATE_HEADERS, response: PRIVATE_HEADERS },
+  httpBodies: [],
+  urlQueryParams: false,
+  genAI: { inputs: false, outputs: false },
+  databaseQueryData: false,
+  stackFrameVariables: false,
+};
+
 /** Starts Sentry once SENTRY_DSN is known. Without it errors are only logged. */
 export function initErrorReporting(): void {
   const dsn = process.env.SENTRY_DSN;
   if (!dsn || Sentry.isInitialized()) return;
   Sentry.init({
     dsn,
+    dataCollection: DATA_COLLECTION,
     environment: process.env.NODE_ENV || 'development',
     release: process.env.APP_VERSION || undefined,
     tracesSampleRate: Number(process.env.SENTRY_TRACES_SAMPLE_RATE || 0.1),

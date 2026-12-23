@@ -1,4 +1,5 @@
-import { Module } from '@nestjs/common';
+import { Module, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
+import type { NextFunction, Request, Response } from 'express';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtGlobalModule } from './common/jwt-global.module';
@@ -127,4 +128,17 @@ import {
     { provide: APP_GUARD, useClass: VersioningGuard },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  /**
+   * Express 5 leaves `body` undefined when a request has none, such as signing
+   * out. Handlers read fields of it, so give them an empty one.
+   */
+  configure(consumer: MiddlewareConsumer) {
+    consumer
+      .apply((req: Request, _res: Response, next: NextFunction) => {
+        req.body ??= {};
+        next();
+      })
+      .forRoutes('{*splat}');
+  }
+}
