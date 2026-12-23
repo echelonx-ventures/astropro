@@ -1,542 +1,260 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { consultantsApi } from '@/lib/api';
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { DataTable, DataView, EmptyState, PageHeader, Pager, StatCard } from '@/components/data-view';
+import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Card, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import {
-  DollarSign,
-  TrendingUp,
-  TrendingDown,
-  Loader2,
-  Download,
-  Banknote,
-  CreditCard,
-  AlertCircle,
-  CheckCircle,
-  Clock,
-  ArrowUpRight,
-  ArrowDownRight,
-} from 'lucide-react';
-import { format, parseISO, startOfMonth, endOfMonth, subMonths } from 'date-fns';
-import { cn } from '@/lib/utils/cn';
-
-interface EarningsOverview {
-  total: number;
-  thisMonth: number;
-  lastMonth: number;
-  pending: number;
-  currency: string;
-  trend: number;
-}
-
-interface EarningItem {
-  id: string;
-  amount: number;
-  consultantEarning: number;
-  currency: string;
-  status: string;
-  paidAt: string | null;
-  appointment: {
-    id: string;
-    bookingReference: string;
-    scheduledAt: string;
-    user: {
-      firstName: string;
-      lastName: string;
-    };
-  };
-}
-
-interface PaginatedEarnings {
-  items: EarningItem[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
-}
-
-interface PayoutRequest {
-  amount: number;
-  currency: string;
-  bankDetails: {
-    accountName: string;
-    accountNumber: string;
-    bankName: string;
-    ifscCode: string;
-  };
-}
-
-interface Payout {
-  id: string;
-  amount: number;
-  currency: string;
-  status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
-  bankDetails: any;
-  createdAt: string;
-  processedAt: string | null;
-}
+import { Label } from '@/components/ui/label';
+import { consultantsApi } from '@/lib/api';
+import type { Balance, BankDetails } from '@/lib/api/types';
+import { useAction } from '@/lib/hooks/use-action';
+import { formatDate, formatMoney } from '@/lib/utils/format';
 
 export default function EarningsPage() {
-  const [overview, setOverview] = useState<EarningsOverview | null>(null);
-  const [earnings, setEarnings] = useState<EarningItem[]>([]);
-  const [payouts, setPayouts] = useState<Payout[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [pagination, setPagination] = useState({
-    page: 1,
-    limit: 10,
-    total: 0,
-    totalPages: 0,
-  });
-  const [filters, setFilters] = useState({
-    fromDate: '',
-    toDate: '',
-  });
-  const [activeTab, setActiveTab] = useState<string>('overview');
-  const [showPayoutModal, setShowPayoutModal] = useState(false);
-  const [isRequestingPayout, setIsRequestingPayout] = useState(false);
-  const [payoutForm, setPayoutForm] = useState<PayoutRequest>({
-    amount: 0,
-    currency: 'USD',
-    bankDetails: {
-      accountName: '',
-      accountNumber: '',
-      bankName: '',
-      ifscCode: '',
-    },
-  });
-  const [availableBalance, setAvailableBalance] = useState(0);
-
-  useEffect(() => {
-    fetchEarningsOverview();
-    fetchEarnings();
-    fetchPayouts();
-  }, [pagination.page, filters.fromDate, filters.toDate, activeTab]);
-
-  const fetchEarningsOverview = async () => {
-    try {
-      const response = await consultantsApi.getDashboardOverview();
-      const earningsData = response.earnings;
-      const trend = earningsData.lastMonth > 0
-        ? ((earningsData.thisMonth - earningsData.lastMonth) / earningsData.lastMonth) * 100
-        : earningsData.thisMonth > 0 ? 100 : 0;
-
-      setOverview({
-        total: earningsData.total,
-        thisMonth: earningsData.thisMonth,
-        lastMonth: earningsData.lastMonth,
-        pending: earningsData.pending,
-        currency: earningsData.currency,
-        trend,
-      });
-      setAvailableBalance(earningsData.pending);
-    } catch (err) {
-      console.error('Failed to fetch earnings overview:', err);
-    }
-  };
-
-  const fetchEarnings = async () => {
-    try {
-      const params = {
-        page: pagination.page,
-        limit: pagination.limit,
-        fromDate: filters.fromDate,
-        toDate: filters.toDate,
-      };
-      const response = await consultantsApi.getConsultantEarnings(params);
-      setEarnings(response.items);
-      setPagination(prev => ({
-        ...prev,
-        total: response.total,
-        totalPages: response.totalPages,
-      }));
-    } catch (err) {
-      console.error('Failed to fetch earnings:', err);
-    }
-  };
-
-  const fetchPayouts = async () => {
-    try {
-      const response = await consultantsApi.getConsultantPayouts({ page: 1, limit: 10 });
-      setPayouts(response.items || []);
-    } catch (err) {
-      console.error('Failed to fetch payouts:', err);
-    }
-  };
-
-  const handleFilterChange = (key: string, value: string) => {
-    setFilters(prev => ({ ...prev, [key]: value }));
-    setPagination(prev => ({ ...prev, page: 1 }));
-  };
-
-  const handleRequestPayout = async () => {
-    try {
-      setIsRequestingPayout(true);
-      await consultantsApi.requestPayout(payoutForm.amount, payoutForm.bankDetails);
-      setShowPayoutModal(false);
-      fetchEarningsOverview();
-      fetchPayouts();
-    } catch (err) {
-      console.error('Failed to request payout:', err);
-      setError('Failed to request payout. Please try again.');
-    } finally {
-      setIsRequestingPayout(false);
-    }
-  };
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'SUCCEEDED':
-        return <Badge variant="success"><CheckCircle className="h-3 w-3 mr-1" /> Completed</Badge>;
-      case 'PENDING':
-        return <Badge variant="warning"><Clock className="h-3 w-3 mr-1" /> Pending</Badge>;
-      case 'FAILED':
-        return <Badge variant="destructive"><AlertCircle className="h-3 w-3 mr-1" /> Failed</Badge>;
-      case 'REFUNDED':
-        return <Badge variant="secondary">Refunded</Badge>;
-      default:
-        return <Badge variant="outline">{status}</Badge>;
-    }
-  };
-
-  const getPayoutStatusBadge = (status: string) => {
-    switch (status) {
-      case 'COMPLETED':
-        return <Badge variant="success"><CheckCircle className="h-3 w-3 mr-1" /> Completed</Badge>;
-      case 'PROCESSING':
-        return <Badge variant="warning"><Clock className="h-3 w-3 mr-1" /> Processing</Badge>;
-      case 'FAILED':
-        return <Badge variant="destructive"><AlertCircle className="h-3 w-3 mr-1" /> Failed</Badge>;
-      case 'PENDING':
-        return <Badge variant="secondary">Pending</Badge>;
-      default:
-        return <Badge variant="outline">{status}</Badge>;
-    }
-  };
-
-  const formatCurrency = (amount: number, currency: string) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: 2,
-    }).format(amount);
-  };
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
-  }
+  const [payoutFrom, setPayoutFrom] = useState<Balance | null>(null);
+  const dashboard = useQuery({ queryKey: ['consultant', 'dashboard'], queryFn: consultantsApi.getDashboard });
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold">Earnings</h1>
-          <p className="text-muted-foreground">Track your revenue and manage payouts</p>
-        </div>
-        <Button onClick={() => setShowPayoutModal(true)} disabled={availableBalance <= 0}>
-          <Banknote className="h-4 w-4 mr-2" />
-          Request Payout
-        </Button>
-      </div>
+      <PageHeader title="Earnings" description="Your share after the platform fee. It is yours once the consultation is over." />
 
-      {error && (
-        <div className="rounded-lg border border-destructive bg-destructive/10 p-4 text-destructive">
-          {error}
-        </div>
-      )}
-
-      {/* Overview Stats */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="transactions">Transactions</TabsTrigger>
-          <TabsTrigger value="payouts">Payouts</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="overview">
-          {overview && (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">Total Earnings</CardTitle>
-                  <DollarSign className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{formatCurrency(overview.total, overview.currency)}</div>
-                  <p className="text-xs text-muted-foreground">All time</p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">This Month</CardTitle>
-                  <DollarSign className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{formatCurrency(overview.thisMonth, overview.currency)}</div>
-                  <div className="flex items-center gap-1 mt-2">
-                    {overview.trend >= 0 ? (
-                      <TrendingUp className="h-3 w-3 text-green-500" />
-                    ) : (
-                      <TrendingDown className="h-3 w-3 text-red-500" />
-                    )}
-                    <span className={cn('text-xs font-medium', overview.trend >= 0 ? 'text-green-500' : 'text-red-500')}>
-                      {Math.abs(overview.trend).toFixed(1)}% vs last month
-                    </span>
+      <DataView query={dashboard}>
+        {({ earnings }) =>
+          earnings.balances.length === 0 ? (
+            <Card>
+              <EmptyState title="Nothing earned yet">Paid appointments show up here.</EmptyState>
+            </Card>
+          ) : (
+            <>
+              {earnings.balances.map((balance) => (
+                <section key={balance.currency} aria-label={`Balance in ${balance.currency}`} className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-semibold">{balance.currency}</h2>
+                    <Button disabled={balance.available <= 0} onClick={() => setPayoutFrom(balance)}>
+                      Request payout
+                    </Button>
                   </div>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">Available for Payout</CardTitle>
-                  <Banknote className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-green-600">{formatCurrency(overview.pending, overview.currency)}</div>
-                  <p className="text-xs text-muted-foreground">Pending clearance</p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">Last Month</CardTitle>
-                  <DollarSign className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{formatCurrency(overview.lastMonth, overview.currency)}</div>
-                  <p className="text-xs text-muted-foreground">Previous period</p>
-                </CardContent>
-              </Card>
-            </div>
-          )}
-        </TabsContent>
-
-        <TabsContent value="transactions">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle>Transaction History</CardTitle>
-              <div className="flex gap-2">
-                <Input
-                  type="date"
-                  placeholder="From Date"
-                  value={filters.fromDate}
-                  onChange={(e) => handleFilterChange('fromDate', e.target.value)}
-                  className="w-[160px]"
-                />
-                <Input
-                  type="date"
-                  placeholder="To Date"
-                  value={filters.toDate}
-                  onChange={(e) => handleFilterChange('toDate', e.target.value)}
-                  className="w-[160px]"
-                />
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              {earnings.length === 0 ? (
-                <div className="text-center py-12">
-                  <DollarSign className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-                  <h3 className="text-lg font-semibold mb-2">No transactions found</h3>
-                  <p className="text-muted-foreground">Completed payments will appear here</p>
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="border-b bg-muted/50">
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Date</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Client</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Appointment</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Amount</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Your Earning</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {earnings.map((earning) => (
-                        <tr key={earning.id} className="hover:bg-accent/50 transition-colors">
-                          <td className="px-4 py-4">
-                            <p className="font-medium">{format(parseISO(earning.paidAt || earning.appointment.scheduledAt), 'MMM d, yyyy')}</p>
-                            <p className="text-sm text-muted-foreground">{format(parseISO(earning.paidAt || earning.appointment.scheduledAt), 'h:mm a')}</p>
-                          </td>
-                          <td className="px-4 py-4">
-                            <p className="font-medium">{earning.appointment.user.firstName} {earning.appointment.user.lastName}</p>
-                          </td>
-                          <td className="px-4 py-4">
-                            <p className="text-sm text-muted-foreground">Ref: {earning.appointment.bookingReference}</p>
-                            <p className="text-xs text-muted-foreground">{format(parseISO(earning.appointment.scheduledAt), 'MMM d, yyyy')}</p>
-                          </td>
-                          <td className="px-4 py-4">
-                            <span className="font-medium">{formatCurrency(earning.amount, earning.currency)}</span>
-                          </td>
-                          <td className="px-4 py-4">
-                            <span className="font-medium text-green-600">{formatCurrency(earning.consultantEarning, earning.currency)}</span>
-                          </td>
-                          <td className="px-4 py-4">
-                            {getStatusBadge(earning.status)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {pagination.totalPages > 1 && (
-                <div className="flex items-center justify-between p-4 border-t">
-                  <p className="text-sm text-muted-foreground">
-                    Showing {(pagination.page - 1) * pagination.limit + 1} to {Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total} transactions
-                  </p>
-                  <div className="flex gap-2">
-                    <Button variant="outline" size="sm" onClick={() => setPagination(prev => ({ ...prev, page: prev.page - 1 }))} disabled={pagination.page === 1}>Previous</Button>
-                    <span className="px-3 text-sm">Page {pagination.page} of {pagination.totalPages}</span>
-                    <Button variant="outline" size="sm" onClick={() => setPagination(prev => ({ ...prev, page: prev.page + 1 }))} disabled={pagination.page === pagination.totalPages}>Next</Button>
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <StatCard
+                      label="Available"
+                      value={formatMoney(balance.available, balance.currency)}
+                      hint={
+                        balance.available < 0
+                          ? 'A refund came after you were paid. It comes off your next earnings.'
+                          : 'Ready to be paid out'
+                      }
+                    />
+                    <StatCard
+                      label="Upcoming"
+                      value={formatMoney(balance.upcoming, balance.currency)}
+                      hint="Paid, but the consultation is still to come"
+                    />
+                    <StatCard label="Payouts in progress" value={formatMoney(balance.inPayout, balance.currency)} />
+                    <StatCard
+                      label="Paid out"
+                      value={formatMoney(balance.paidOut, balance.currency)}
+                      hint={`Earned in total: ${formatMoney(balance.earned, balance.currency)}`}
+                    />
                   </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
+                </section>
+              ))}
+            </>
+          )
+        }
+      </DataView>
 
-        <TabsContent value="payouts">
-          <Card>
-            <CardHeader>
-              <CardTitle>Payout History</CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              {payouts.length === 0 ? (
-                <div className="text-center py-12">
-                  <CreditCard className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-                  <h3 className="text-lg font-semibold mb-2">No payouts yet</h3>
-                  <p className="text-muted-foreground">Request your first payout when you have available balance</p>
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="border-b bg-muted/50">
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Requested</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Amount</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Bank Details</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Status</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Processed</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {payouts.map((payout) => (
-                        <tr key={payout.id} className="hover:bg-accent/50 transition-colors">
-                          <td className="px-4 py-4">
-                            <p className="font-medium">{format(parseISO(payout.createdAt), 'MMM d, yyyy')}</p>
-                            <p className="text-sm text-muted-foreground">{format(parseISO(payout.createdAt), 'h:mm a')}</p>
-                          </td>
-                          <td className="px-4 py-4">
-                            <span className="font-medium">{formatCurrency(payout.amount, payout.currency)}</span>
-                          </td>
-                          <td className="px-4 py-4">
-                            <p className="text-sm">{payout.bankDetails?.bankName}</p>
-                            <p className="text-xs text-muted-foreground">****{payout.bankDetails?.accountNumber?.slice(-4)}</p>
-                          </td>
-                          <td className="px-4 py-4">
-                            {getPayoutStatusBadge(payout.status)}
-                          </td>
-                          <td className="px-4 py-4">
-                            {payout.processedAt ? (
-                              <p className="text-sm">{format(parseISO(payout.processedAt), 'MMM d, yyyy')}</p>
-                            ) : (
-                              <p className="text-sm text-muted-foreground">—</p>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
+      <Payouts />
+      <Transactions />
 
-      {/* Payout Modal */}
-      {showPayoutModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <Card className="w-full max-w-md">
-            <CardHeader>
-              <CardTitle>Request Payout</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">Available Balance</label>
-                <p className="text-2xl font-bold text-green-600">{overview ? formatCurrency(overview.pending, overview.currency) : '$0.00'}</p>
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Amount to Withdraw</label>
-                <Input
-                  type="number"
-                  min="1"
-                  max={overview?.pending || 0}
-                  step="0.01"
-                  value={payoutForm.amount}
-                  onChange={(e) => setPayoutForm(prev => ({ ...prev, amount: parseFloat(e.target.value) || 0 }))}
-                  placeholder="Enter amount"
-                />
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="block text-sm font-medium mb-1">Account Name</label>
-                  <Input
-                    value={payoutForm.bankDetails.accountName}
-                    onChange={(e) => setPayoutForm(prev => ({ ...prev, bankDetails: { ...prev.bankDetails, accountName: e.target.value } }))}
-                    placeholder="John Doe"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1">Bank Name</label>
-                  <Input
-                    value={payoutForm.bankDetails.bankName}
-                    onChange={(e) => setPayoutForm(prev => ({ ...prev, bankDetails: { ...prev.bankDetails, bankName: e.target.value } }))}
-                    placeholder="Bank Name"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-sm font-medium mb-1">Account Number</label>
-                  <Input
-                    value={payoutForm.bankDetails.accountNumber}
-                    onChange={(e) => setPayoutForm(prev => ({ ...prev, bankDetails: { ...prev.bankDetails, accountNumber: e.target.value } }))}
-                    placeholder="Account Number"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-sm font-medium mb-1">IFSC Code</label>
-                  <Input
-                    value={payoutForm.bankDetails.ifscCode}
-                    onChange={(e) => setPayoutForm(prev => ({ ...prev, bankDetails: { ...prev.bankDetails, ifscCode: e.target.value } }))}
-                    placeholder="IFSC Code"
-                  />
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <Button variant="outline" className="flex-1" onClick={() => setShowPayoutModal(false)}>Cancel</Button>
-                <Button className="flex-1" onClick={handleRequestPayout} disabled={isRequestingPayout || payoutForm.amount <= 0 || !payoutForm.bankDetails.accountName || !payoutForm.bankDetails.accountNumber || !payoutForm.bankDetails.bankName || !payoutForm.bankDetails.ifscCode}>
-                  {isRequestingPayout ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : ''}Request Payout
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
+      <Dialog open={payoutFrom !== null} onOpenChange={(open) => !open && setPayoutFrom(null)}>
+        {payoutFrom && <PayoutForm balance={payoutFrom} onDone={() => setPayoutFrom(null)} />}
+      </Dialog>
     </div>
+  );
+}
+
+const BANK_FIELDS: Array<{ name: keyof BankDetails; label: string; pattern?: string; maxLength: number }> = [
+  { name: 'accountName', label: 'Account holder', maxLength: 120 },
+  { name: 'bankName', label: 'Bank', maxLength: 120 },
+  { name: 'accountNumber', label: 'Account number or IBAN', pattern: '[A-Za-z0-9 \\-]{4,42}', maxLength: 42 },
+  { name: 'bankCode', label: 'IFSC, SWIFT, routing or sort code', pattern: '[A-Za-z0-9 \\-]{4,20}', maxLength: 20 },
+];
+
+function PayoutForm({ balance, onDone }: { balance: Balance; onDone: () => void }) {
+  const [amount, setAmount] = useState(balance.available.toFixed(2));
+  const [bank, setBank] = useState<BankDetails>({ accountName: '', accountNumber: '', bankName: '', bankCode: '' });
+  const request = useAction(consultantsApi.requestPayout, { success: 'Payout requested', onSuccess: onDone });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    request.mutate({ amount: Number(amount), currency: balance.currency, bankDetails: bank });
+  };
+
+  return (
+    <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
+      <DialogHeader>
+        <DialogTitle>Request a payout</DialogTitle>
+        <DialogDescription>
+          {formatMoney(balance.available, balance.currency)} is available. We transfer it to your bank account after a check.
+        </DialogDescription>
+      </DialogHeader>
+      <form onSubmit={submit} className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor="payout-amount">Amount in {balance.currency}</Label>
+          <Input
+            id="payout-amount"
+            type="number"
+            min={0.01}
+            max={balance.available}
+            step={0.01}
+            required
+            value={amount}
+            onChange={(event) => setAmount(event.target.value)}
+          />
+        </div>
+        {BANK_FIELDS.map(({ name, label, pattern, maxLength }) => (
+          <div key={name} className="space-y-2">
+            <Label htmlFor={name}>{label}</Label>
+            <Input
+              id={name}
+              required
+              autoComplete="off"
+              pattern={pattern}
+              maxLength={maxLength}
+              value={bank[name]}
+              onChange={(event) => setBank({ ...bank, [name]: event.target.value })}
+            />
+          </div>
+        ))}
+        <DialogFooter className="gap-2">
+          <Button type="button" variant="outline" onClick={onDone}>
+            Back
+          </Button>
+          <Button type="submit" disabled={request.isPending}>
+            {request.isPending ? 'Sending…' : 'Request payout'}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
+function Payouts() {
+  const [page, setPage] = useState(1);
+  const query = useQuery({
+    queryKey: ['consultant', 'payouts', page],
+    queryFn: () => consultantsApi.getPayouts({ page }),
+    placeholderData: keepPreviousData,
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Payouts</CardTitle>
+      </CardHeader>
+      <DataView query={query}>
+        {({ items, totalPages }) =>
+          items.length === 0 ? (
+            <EmptyState title="No payouts yet" />
+          ) : (
+            <>
+              <DataTable head={['Requested', 'Amount', 'To', 'Status']}>
+                {items.map((payout) => (
+                  <tr key={payout.id}>
+                    <td className="whitespace-nowrap">{formatDate(payout.createdAt)}</td>
+                    <td>{formatMoney(payout.amount, payout.currency)}</td>
+                    <td>
+                      {payout.bankDetails.bankName} {payout.bankDetails.accountNumber}
+                    </td>
+                    <td>
+                      <StatusBadge status={payout.status} />
+                      {payout.failureReason && <p className="mt-1 text-muted-foreground">{payout.failureReason}</p>}
+                    </td>
+                  </tr>
+                ))}
+              </DataTable>
+              <Pager page={page} totalPages={totalPages} onChange={setPage} />
+            </>
+          )
+        }
+      </DataView>
+    </Card>
+  );
+}
+
+function Transactions() {
+  const [page, setPage] = useState(1);
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const query = useQuery({
+    queryKey: ['consultant', 'earnings', { page, fromDate, toDate }],
+    queryFn: () => consultantsApi.getEarnings({ page, fromDate, toDate }),
+    placeholderData: keepPreviousData,
+  });
+  return (
+    <Card>
+      <CardHeader className="flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
+        <CardTitle>Payments</CardTitle>
+        <div className="flex gap-2">
+          <Input
+            type="date"
+            aria-label="From date"
+            value={fromDate}
+            onChange={(event) => {
+              setFromDate(event.target.value);
+              setPage(1);
+            }}
+          />
+          <Input
+            type="date"
+            aria-label="To date"
+            value={toDate}
+            onChange={(event) => {
+              setToDate(event.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
+      </CardHeader>
+      <DataView query={query}>
+        {({ items, totalPages }) =>
+          items.length === 0 ? (
+            <EmptyState title="No payments here" />
+          ) : (
+            <>
+              <DataTable head={['Paid', 'Customer', 'Appointment', 'Customer paid', 'Platform fee', 'Your share', 'Status']}>
+                {items.map((earning) => (
+                  <tr key={earning.id}>
+                    <td className="whitespace-nowrap">{earning.paidAt ? formatDate(earning.paidAt) : '–'}</td>
+                    <td>
+                      {earning.appointment.user.firstName} {earning.appointment.user.lastName}
+                    </td>
+                    <td>
+                      <Link
+                        href={`/consultant/appointments/${earning.appointment.id}`}
+                        className="text-primary hover:underline"
+                      >
+                        {earning.appointment.bookingReference}
+                      </Link>
+                    </td>
+                    <td>{formatMoney(earning.amount, earning.currency)}</td>
+                    <td>{formatMoney(earning.platformFee, earning.currency)}</td>
+                    <td className="font-medium">{formatMoney(earning.consultantEarning, earning.currency)}</td>
+                    <td>
+                      <StatusBadge status={earning.status} />
+                    </td>
+                  </tr>
+                ))}
+              </DataTable>
+              <Pager page={page} totalPages={totalPages} onChange={setPage} />
+            </>
+          )
+        }
+      </DataView>
+    </Card>
   );
 }

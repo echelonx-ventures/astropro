@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { authApi } from '@/lib/api';
+import { passwordProblem } from '@/lib/password';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -41,8 +42,9 @@ function ResetPasswordContent() {
       toast({ title: 'Error', description: 'Passwords do not match', variant: 'destructive' });
       return;
     }
-    if (password.length < 8) {
-      toast({ title: 'Error', description: 'Password must be at least 8 characters', variant: 'destructive' });
+    const problem = passwordProblem(password);
+    if (problem) {
+      toast({ title: 'Error', description: problem, variant: 'destructive' });
       return;
     }
 

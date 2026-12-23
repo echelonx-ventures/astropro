@@ -7,9 +7,11 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1
 async function send<T>(
   endpoint: string,
   options: RequestInit = {},
+  asFile = false,
 ): Promise<T> {
   const headers: HeadersInit = {
-    'Content-Type': 'application/json',
+    // The browser sets the type of a form itself, boundary included.
+    ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     ...options.headers,
   };
 
@@ -18,6 +20,8 @@ async function send<T>(
     headers,
     credentials: 'include',
   });
+
+  if (response.ok && asFile) return (await response.blob()) as T;
 
   let data: unknown = null;
   try {
@@ -91,14 +95,16 @@ const CREDENTIAL_ENDPOINTS = [
   '/auth/refresh',
   '/auth/forgot-password',
   '/auth/reset-password',
+  '/auth/oauth/2fa',
 ];
 
 async function request<T>(
   endpoint: string,
   options: RequestInit = {},
+  asFile = false,
 ): Promise<T> {
   try {
-    return await send<T>(endpoint, options);
+    return await send<T>(endpoint, options, asFile);
   } catch (error) {
     const status = (error as { status?: number }).status;
     if (status !== 401) throw error;
@@ -111,7 +117,7 @@ async function request<T>(
     }
 
     try {
-      return await send<T>(endpoint, options);
+      return await send<T>(endpoint, options, asFile);
     } catch (retryError) {
       if ((retryError as { status?: number }).status === 401) {
         redirectToLogin();
@@ -129,4 +135,6 @@ export const api = {
     request<T>(endpoint, { method: 'PATCH', body: JSON.stringify(body) }),
   delete: <T>(endpoint: string) =>
     request<T>(endpoint, { method: 'DELETE' }),
+  upload: <T>(endpoint: string, form: FormData) => request<T>(endpoint, { method: 'POST', body: form }),
+  file: (endpoint: string) => request<Blob>(endpoint, { method: 'GET' }, true),
 };

@@ -430,6 +430,7 @@ model Consultant {
   verificationStatus          VerificationStatus @default(PENDING) @map("verification_status")
   verifiedAt                  DateTime?          @map("verified_at")
   verifiedBy                  String?            @map("verified_by")
+  rejectionReason             String?            @map("rejection_reason")
   licenseNumber               String?            @map("license_number")
   licenseExpiry               DateTime?          @map("license_expiry")
   isAvailable                 Boolean            @default(true) @map("is_available")
@@ -544,6 +545,7 @@ model Appointment {
   cancellationReason        String?           @map("cancellation_reason")
   cancelledBy               String?           @map("cancelled_by")
   cancelledAt               DateTime?         @map("cancelled_at")
+  completedAt               DateTime?         @map("completed_at")
   rescheduledFrom           String?           @map("rescheduled_from")
   paymentStatus             PaymentStatus     @default(PENDING) @map("payment_status")
   amountCharged             Decimal           @default(0) @map("amount_charged")
@@ -565,7 +567,7 @@ model Appointment {
 
   @@index([consultantId, scheduledAt])
   @@index([userId, scheduledAt])
-  @@index([status])
+  @@index([status, endsAt])
   @@index([scheduledAt(sort: Desc)])
   @@index([domain])
   @@index([bookingReference])
@@ -785,6 +787,8 @@ model Review {
   comment       String?
   isVerified    Boolean  @default(true) @map("is_verified")
   status        String   @default("published")
+  response      String?
+  respondedAt   DateTime? @map("responded_at")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 

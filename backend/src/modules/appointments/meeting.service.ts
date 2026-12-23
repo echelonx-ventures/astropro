@@ -1,6 +1,6 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { MeetingProvider, CreateMeetingParams, MeetingResult, MeetingInfo } from './meeting.provider';
+import { JoinParams, MeetingProvider, CreateMeetingParams, MeetingResult, MeetingInfo } from './meeting.provider';
 import { DailyProvider } from './daily.provider';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 
@@ -46,6 +46,12 @@ export class MeetingService {
   async createMeeting(params: CreateMeetingParams, providerName?: string): Promise<MeetingResult> {
     const provider = await this.getProvider(providerName);
     return provider.createMeeting(params);
+  }
+
+  /** A fresh link for one person. Links made when booking expire within a day. */
+  async createJoinUrl(roomUrl: string, params: JoinParams): Promise<string> {
+    const provider = await this.getProvider();
+    return provider.createJoinUrl(roomUrl, params);
   }
 
   async endMeeting(meetingId: string, providerName?: string): Promise<void> {

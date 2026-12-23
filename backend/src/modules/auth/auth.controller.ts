@@ -1,16 +1,20 @@
-import { Controller, Post, Body, Req, Res, HttpCode, HttpStatus, Get, Query, Delete, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { Controller, Post, Body, Req, Res, HttpCode, HttpStatus, Get, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { Public } from '../../common/decorators/public.decorator';
-import { AuthService } from './auth.service';
+import { clearSessionCookies, sessionCookieOptions } from './session-cookies';
+import { AuthService, OAuthResult } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
-import { VerifyTwoFactorDto, DisableTwoFactorDto } from './dto/two-factor.dto';
+import { ResetPasswordDto } from './dto/password.dto';
+import { VerifyTwoFactorDto, SecondFactorDto } from './dto/two-factor.dto';
 import { GoogleOAuthGuard } from './google-oauth.guard';
+
+const OAUTH_TWO_FACTOR_COOKIE = 'oauth_2fa';
 
 @ApiTags('Authentication')
 @Controller('auth')
@@ -80,7 +84,7 @@ export class AuthController {
     const refreshToken = dto?.refreshToken || (req.cookies?.refresh_token as string | undefined);
 
     if (!refreshToken) {
-      this.clearCookies(res);
+      clearSessionCookies(res);
       throw new UnauthorizedException('Refresh token missing');
     }
 
@@ -90,7 +94,7 @@ export class AuthController {
     } catch (err) {
       // A dead session must not leave stale cookies behind: the web app's
       // middleware treats their presence as "signed in".
-      this.clearCookies(res);
+      clearSessionCookies(res);
       throw err;
     }
 
@@ -128,7 +132,7 @@ export class AuthController {
 
     await this.authService.logout(req.user!.id, jti, refreshToken, body.allDevices || false);
 
-    this.clearCookies(res);
+    clearSessionCookies(res);
     return { data: { success: true } };
   }
 
@@ -148,7 +152,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reset password with token' })
   async resetPassword(
-    @Body() body: { token: string; password: string },
+    @Body() body: ResetPasswordDto,
   ) {
     await this.authService.resetPassword(body.token, body.password);
     return { data: { message: 'Password reset successfully' } };
@@ -177,30 +181,44 @@ export class AuthController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    // GoogleStrategy.validate() attaches { user, tokens } to req.user on
-    // success; on a denied or failed sign-in it is empty.
-    const authResult = req.user as { user: any; tokens: any } | undefined;
+    // What GoogleStrategy.validate() returned; empty on a denied or failed sign-in.
+    const result = req.user as unknown as OAuthResult | undefined;
     const frontendUrl = this.configService.get<string>('app.frontendUrl') || 'http://localhost:3000';
 
-    if (!authResult || !authResult.tokens) {
-      return res.redirect(`${frontendUrl}/login?error=oauth_failed`);
+    if (!result) return res.redirect(`${frontendUrl}/login?error=oauth_failed`);
+    if ('error' in result) {
+      return res.redirect(`${frontendUrl}/${result.linking ? 'settings' : 'login'}?error=${result.error}`);
+    }
+    if ('linked' in result) return res.redirect(`${frontendUrl}/settings?linked=google`);
+    if ('twoFactorToken' in result) {
+      res.cookie(OAUTH_TWO_FACTOR_COOKIE, result.twoFactorToken, { ...sessionCookieOptions(), maxAge: 5 * 60 * 1000 });
+      return res.redirect(`${frontendUrl}/2fa-verify`);
     }
 
-    this.setCookies(res, authResult.tokens);
+    this.setCookies(res, result.tokens);
     // /auth/callback sends the user to the home page for their role.
     return res.redirect(`${frontendUrl}/auth/callback`);
   }
 
-  @Post('oauth/link')
-  @ApiOperation({ summary: 'Link OAuth account to current user' })
+  @Public()
+  @Post('oauth/2fa')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
-  async linkOAuthAccount(
+  @ApiOperation({ summary: 'Finish a Google sign-in with a two-factor code' })
+  async oauthTwoFactor(
+    @Body() dto: SecondFactorDto,
     @Req() req: Request,
-    @Body() body: { provider: string; providerId: string; accessToken: string; refreshToken?: string },
+    @Res({ passthrough: true }) res: Response,
   ) {
-    // This would be used for account linking from settings
-    // For now, just return success
-    return { data: { success: true } };
+    const result = await this.authService.completeOAuthTwoFactor(
+      String(req.cookies?.[OAUTH_TWO_FACTOR_COOKIE] ?? ''),
+      dto.code,
+      req.ip,
+      req.headers['user-agent'],
+    );
+    res.clearCookie(OAUTH_TWO_FACTOR_COOKIE, sessionCookieOptions());
+    this.setCookies(res, result.tokens);
+    return { data: result };
   }
 
   // ============================================
@@ -231,25 +249,18 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async disableTwoFactor(
     @Req() req: Request,
-    @Body() dto: DisableTwoFactorDto,
+    @Body() dto: SecondFactorDto,
   ) {
     const result = await this.authService.disableTwoFactor(req.user!.id, dto.code);
     return { data: result };
   }
 
-  @Get('2fa/backup-codes')
-  @ApiOperation({ summary: 'Generate fresh backup codes' })
-  async getBackupCodes(@Req() req: Request) {
-    const result = await this.authService.regenerateBackupCodes(req.user!.id);
+  @Post('2fa/backup-codes/regenerate')
+  @ApiOperation({ summary: 'Replace the backup codes' })
+  @HttpCode(HttpStatus.OK)
+  async regenerateBackupCodes(@Req() req: Request, @Body() dto: SecondFactorDto) {
+    const result = await this.authService.regenerateBackupCodes(req.user!.id, dto.code);
     return { data: result };
-  }
-
-  /** Clears the session cookies with the same attributes they were set with. */
-  private clearCookies(res: Response) {
-    const isProd = (process.env.NODE_ENV || 'development') === 'production';
-    for (const name of ['access_token', 'refresh_token']) {
-      res.clearCookie(name, { httpOnly: true, secure: isProd, sameSite: 'lax', path: '/' });
-    }
   }
 
   private setCookies(res: Response, tokens: { accessToken: string; refreshToken: string; expiresIn: number }) {

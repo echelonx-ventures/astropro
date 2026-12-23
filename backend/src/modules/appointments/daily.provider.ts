@@ -1,6 +1,7 @@
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, BadGatewayException, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  JoinParams,
   MeetingProvider,
   CreateMeetingParams,
   MeetingResult,
@@ -128,6 +129,26 @@ export class DailyProvider implements MeetingProvider {
     } catch (error) {
       this.logger.error('Failed to create Daily.co room', error);
       throw new BadRequestException('Failed to create video meeting room');
+    }
+  }
+
+  async createJoinUrl(roomUrl: string, { isHost, name, opensAt, closesAt }: JoinParams): Promise<string> {
+    if (!this.apiKey) throw new BadRequestException('Video meetings are not set up yet');
+
+    const url = new URL(roomUrl);
+    const roomName = url.pathname.split('/').filter(Boolean).pop() ?? '';
+    const nbf = Math.floor(opensAt.getTime() / 1000);
+    const exp = Math.floor(closesAt.getTime() / 1000);
+    try {
+      // The appointment may have been moved after the room was made.
+      await this.makeRequest('POST', `/rooms/${encodeURIComponent(roomName)}`, { properties: { nbf, exp } });
+      const { token } = await this.makeRequest<DailyTokenResponse>('POST', '/meeting-tokens', {
+        properties: { room_name: roomName, is_owner: isHost, user_name: name, nbf, exp },
+      });
+      return `${url.origin}${url.pathname}?t=${encodeURIComponent(token)}`;
+    } catch (error) {
+      this.logger.error(`Failed to create a join link for Daily.co room ${roomName}`, error);
+      throw new BadGatewayException('The video room could not be opened. Please try again.');
     }
   }
 

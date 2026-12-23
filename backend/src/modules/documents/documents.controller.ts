@@ -19,7 +19,7 @@ import { IsString, IsOptional, IsNumber, Min, IsNotEmpty } from 'class-validator
 import { AuthenticatedUser } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { DocumentsService, UploadedFileData } from './documents.service';
-import { ListDocumentsQueryDto, ShareDocumentDto } from './dto/document.dto';
+import { ListDocumentsQueryDto, ShareDocumentDto, UploadDocumentDto } from './dto/document.dto';
 
 export class PresignedUploadDto {
   @IsString()
@@ -62,13 +62,10 @@ export class DocumentsController {
   @ApiOperation({ summary: 'Upload a document (encrypted at rest)' })
   upload(
     @Req() req: { user: AuthenticatedUser; ip?: string },
-    @UploadedFile() file: UploadedFileData,
-    @Body() body: { name?: string; appointmentId?: string },
+    @UploadedFile() file: UploadedFileData | undefined,
+    @Body() body: UploadDocumentDto,
   ) {
-    return this.documentsService.uploadDocument(req.user.id, file, {
-      name: body?.name,
-      appointmentId: body?.appointmentId,
-    });
+    return this.documentsService.uploadDocument(req.user.id, file, body);
   }
 
   @Post('presigned-url')
@@ -87,6 +84,12 @@ export class DocumentsController {
   @ApiOperation({ summary: 'List my documents (owned + shared with me)' })
   list(@Req() req: { user: AuthenticatedUser }, @Query() query: ListDocumentsQueryDto) {
     return this.documentsService.listUserDocuments(req.user.id, query);
+  }
+
+  @Get('contacts')
+  @ApiOperation({ summary: 'People I have an appointment with, to share a document with' })
+  contacts(@Req() req: { user: AuthenticatedUser }) {
+    return this.documentsService.listContacts(req.user.id);
   }
 
   @Get(':id/download')
@@ -130,6 +133,12 @@ export class DocumentsController {
     @Body() dto: ShareDocumentDto,
   ) {
     return this.documentsService.shareDocument(req.user.id, id, dto);
+  }
+
+  @Delete(':id/share/:userId')
+  @ApiOperation({ summary: 'Stop sharing my document with a person' })
+  unshare(@Req() req: { user: AuthenticatedUser }, @Param('id') id: string, @Param('userId') userId: string) {
+    return this.documentsService.unshareDocument(req.user.id, id, userId);
   }
 
   @Delete(':id')

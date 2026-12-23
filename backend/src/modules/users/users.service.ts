@@ -51,11 +51,12 @@ export class UsersService {
     await this.prisma.user.update({
       where: { id },
       data: {
-        firstName: dto.firstName,
-        lastName: dto.lastName,
+        firstName: dto.firstName?.trim(),
+        lastName: dto.lastName?.trim(),
         phone: dto.phone,
         timezone: dto.timezone,
         locale: dto.locale,
+        currency: dto.currency,
       },
     });
 
@@ -73,64 +74,6 @@ export class UsersService {
     });
   }
 
-  async findAll(page = 1, limit = 20, filters: Record<string, any> = {}) {
-    const skip = (page - 1) * limit;
-    const where: Record<string, any> = { deletedAt: null };
-
-    if (filters.role) where.role = filters.role;
-    if (filters.status) where.status = filters.status;
-    if (filters.search) {
-      where.OR = [
-        { firstName: { contains: filters.search, mode: 'insensitive' } },
-        { lastName: { contains: filters.search, mode: 'insensitive' } },
-        { email: { contains: filters.search, mode: 'insensitive' } },
-      ];
-    }
-
-    const [items, total] = await Promise.all([
-      this.prisma.user.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { createdAt: 'desc' },
-        select: {
-          id: true,
-          email: true,
-          firstName: true,
-          lastName: true,
-          phone: true,
-          avatarUrl: true,
-          role: true,
-          status: true,
-          timezone: true,
-          locale: true,
-          currency: true,
-          createdAt: true,
-          lastLoginAt: true,
-        },
-      }),
-      this.prisma.user.count({ where }),
-    ]);
-
-    return {
-      items,
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-      },
-    };
-  }
-
-  async updateStatus(id: string, status: string) {
-    await this.findById(id);
-    return this.prisma.user.update({
-      where: { id },
-      data: { status: status as any },
-    });
-  }
-
   private mapUserResponse(user: any) {
     return {
       id: user.id,
@@ -144,12 +87,15 @@ export class UsersService {
       timezone: user.timezone,
       locale: user.locale,
       currency: user.currency,
+      twoFactorEnabled: user.twoFactorEnabled,
+      hasPassword: Boolean(user.passwordHash),
       preferences: user.preferences || null,
       consultant: user.consultant
         ? {
             id: user.consultant.id,
             domain: user.consultant.domain,
             verificationStatus: user.consultant.verificationStatus,
+            rejectionReason: user.consultant.rejectionReason,
             isAvailable: user.consultant.isAvailable,
             ratingAvg: Number(user.consultant.ratingAvg),
             ratingCount: user.consultant.ratingCount,

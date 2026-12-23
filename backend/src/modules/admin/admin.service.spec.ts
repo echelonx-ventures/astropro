@@ -1,226 +1,157 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { AdminService } from './admin.service';
-import { PrismaService } from '../../database/prisma.service';
-import { JwtService } from '@nestjs/jwt';
-import { ConfigService } from '@nestjs/config';
-import { PayoutStatus } from '@prisma/client';
-import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
-import { NotificationsService } from '../notifications/notifications.service';
 
-/**
- * Payout fulfilment admin workflow: REQUESTED → PROCESSING → COMPLETED,
- * with minimum-payout validation, notification to the consultant on
- * completion, and correct rejection of invalid transitions.
- */
-describe('AdminService payout fulfilment', () => {
-  let service: AdminService;
+const decimal = (n: number) => new Prisma.Decimal(n);
 
-  const mockPrisma = {
+describe('AdminService', () => {
+  let payout: any;
+  let user: any;
+  let available: number;
+  const db: any = {
+    $transaction: jest.fn((work: any) => work(db)),
     consultantPayout: {
-      findUnique: jest.fn(),
-      update: jest.fn(),
-      create: jest.fn(),
+      // Behaves like the database: changes the row only when the condition holds.
+      updateMany: jest.fn(async ({ where, data }: any) => {
+        if (!payout || !where.status.in.includes(payout.status)) return { count: 0 };
+        Object.assign(payout, data);
+        return { count: 1 };
+      }),
+      findUnique: jest.fn(async () => payout),
     },
+    user: { findUnique: jest.fn(async () => user), update: jest.fn(async ({ data }: any) => ({ ...user, ...data })) },
+    refreshToken: { updateMany: jest.fn() },
+    oauthAccount: { deleteMany: jest.fn() },
+    consultant: { updateMany: jest.fn() },
+    appointment: { count: jest.fn() },
+    platformSetting: { upsert: jest.fn(async ({ create }: any) => create) },
     auditLog: { create: jest.fn() },
-    consultant: { findUnique: jest.fn() },
   };
-
-  const mockSettings = {
-    getNumber: jest.fn(async (_key: string, fallback: number) => fallback),
-    getBoolean: jest.fn(async (_key: string, fallback: boolean) => fallback),
-    getString: jest.fn(async (_key: string, fallback: string) => fallback),
-    invalidate: jest.fn(),
+  const notifications = { queueNotification: jest.fn() };
+  const earnings: any = {
+    getBalances: jest.fn(async () => [{ currency: 'USD', available, inPayout: 0 }]),
+    createPayout: jest.fn(),
+    toListItem: (p: any) => p,
   };
+  const service = new AdminService(
+    db,
+    {} as any,
+    {} as any,
+    { invalidate: jest.fn() } as any,
+    notifications as any,
+    {} as any,
+    earnings,
+    {} as any,
+  );
+  const lastAudit = () => db.auditLog.create.mock.calls.at(-1)?.[0].data;
 
-  const mockNotifications = {
-    queueNotification: jest.fn().mockResolvedValue(undefined),
-  };
-
-  beforeEach(async () => {
+  beforeEach(() => {
     jest.clearAllMocks();
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        AdminService,
-        { provide: PrismaService, useValue: mockPrisma },
-        { provide: JwtService, useValue: {} },
-        { provide: ConfigService, useValue: { get: () => undefined } },
-        { provide: PlatformSettingsService, useValue: mockSettings },
-        { provide: NotificationsService, useValue: mockNotifications },
-      ],
-    }).compile();
-    service = module.get(AdminService);
+    notifications.queueNotification.mockResolvedValue(undefined);
+    db.appointment.count.mockResolvedValue(0);
+    available = 0;
+    payout = {
+      id: 'p1',
+      consultantId: 'c1',
+      amount: decimal(500),
+      currency: 'USD',
+      status: 'REQUESTED',
+      payoutReference: 'PO-1',
+      consultant: { id: 'c1', userId: 'u-c1' },
+    };
+    user = { id: 'u1', email: 'a@test.com', role: 'USER', status: 'ACTIVE', consultant: null };
   });
 
-  const requestedPayout = {
-    id: 'payout-1',
-    consultantId: 'consultant-1',
-    amount: { toString: () => '500' },
-    currency: 'USD',
-    status: PayoutStatus.REQUESTED,
-    payoutReference: 'PO-1',
-    consultant: {
-      id: 'consultant-1',
-      userId: 'user-c1',
-      user: { email: 'c@test.com', firstName: 'Ann', lastName: 'Lee' },
-    },
-  };
-
-  const processingPayout = {
-    ...requestedPayout,
-    status: PayoutStatus.PROCESSING,
-  };
-
-  describe('processPayout', () => {
-    it('moves a REQUESTED payout to PROCESSING and writes an audit log', async () => {
-      mockPrisma.consultantPayout.findUnique.mockResolvedValue(requestedPayout);
-      mockPrisma.consultantPayout.update.mockResolvedValue({ ...requestedPayout, status: PayoutStatus.PROCESSING });
-      mockPrisma.auditLog.create.mockResolvedValue({});
-
-      const result = await service.processPayout('payout-1', 'admin-1');
-
-      expect(mockPrisma.consultantPayout.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'payout-1' },
-          data: expect.objectContaining({ status: PayoutStatus.PROCESSING }),
-        }),
-      );
-      expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ action: 'PAYOUT_PROCESS', userId: 'admin-1' }),
-        }),
-      );
-      expect(result.status).toBe(PayoutStatus.PROCESSING);
+  describe('payouts', () => {
+    it('goes from requested to processing to completed, and tells the consultant', async () => {
+      await service.processPayout('p1', 'admin');
+      expect(payout.status).toBe('PROCESSING');
+      expect(lastAudit()).toMatchObject({ action: 'PAYOUT_PROCESS', userId: 'admin' });
+      await service.completePayout('p1', 'admin');
+      expect(payout.status).toBe('COMPLETED');
+      expect(notifications.queueNotification.mock.calls[0].slice(0, 2)).toEqual(['u-c1', 'PAYOUT_COMPLETED']);
     });
 
-    it('rejects processing a payout that is not REQUESTED', async () => {
-      mockPrisma.consultantPayout.findUnique.mockResolvedValue({
-        ...processingPayout,
-        status: PayoutStatus.COMPLETED,
-      });
-
-      await expect(service.processPayout('payout-1', 'admin-1')).rejects.toThrow(BadRequestException);
+    it('lets only one of two admins complete it', async () => {
+      payout.status = 'PROCESSING';
+      const results = await Promise.allSettled([service.completePayout('p1', 'a'), service.completePayout('p1', 'b')]);
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(db.auditLog.create).toHaveBeenCalledTimes(1);
     });
 
-    it('throws NotFoundException for an unknown payout', async () => {
-      mockPrisma.consultantPayout.findUnique.mockResolvedValue(null);
-
-      await expect(service.processPayout('nope', 'admin-1')).rejects.toThrow(NotFoundException);
-    });
-  });
-
-  describe('completePayout', () => {
-    it('marks a PROCESSING payout COMPLETED and notifies the consultant', async () => {
-      mockPrisma.consultantPayout.findUnique.mockResolvedValue(processingPayout);
-      mockPrisma.consultantPayout.update.mockResolvedValue({ ...processingPayout, status: PayoutStatus.COMPLETED });
-      mockPrisma.auditLog.create.mockResolvedValue({});
-
-      const result = await service.completePayout('payout-1', 'admin-1');
-
-      expect(mockPrisma.consultantPayout.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ status: PayoutStatus.COMPLETED }),
-        }),
-      );
-      expect(mockNotifications.queueNotification).toHaveBeenCalledWith(
-        'user-c1',
-        'PAYOUT_COMPLETED',
-        expect.any(String),
-        expect.any(String),
-        expect.objectContaining({ payoutId: 'payout-1' }),
-        ['in_app', 'email'],
-      );
-      expect(result.status).toBe(PayoutStatus.COMPLETED);
+    it('is not approved when a refund left too little', async () => {
+      available = -20;
+      await expect(service.processPayout('p1', 'admin')).rejects.toThrow('refund');
+      expect(payout.status).toBe('REQUESTED');
     });
 
-    it('rejects completing a payout that is not PROCESSING', async () => {
-      mockPrisma.consultantPayout.findUnique.mockResolvedValue(requestedPayout);
-
-      await expect(service.completePayout('payout-1', 'admin-1')).rejects.toThrow(BadRequestException);
+    it('cannot skip a step, or be cancelled once completed', async () => {
+      await expect(service.completePayout('p1', 'admin')).rejects.toThrow(BadRequestException);
+      payout.status = 'COMPLETED';
+      await expect(service.cancelPayout('p1', 'late', 'admin')).rejects.toThrow(BadRequestException);
     });
 
-    it('still completes the payout when the notification queue fails', async () => {
-      mockPrisma.consultantPayout.findUnique.mockResolvedValue(processingPayout);
-      mockPrisma.consultantPayout.update.mockResolvedValue({ ...processingPayout, status: PayoutStatus.COMPLETED });
-      mockPrisma.auditLog.create.mockResolvedValue({});
-      mockNotifications.queueNotification.mockRejectedValue(new Error('redis down'));
+    it('is cancelled with a reason the consultant gets to see', async () => {
+      await service.cancelPayout('p1', 'Wrong account', 'admin');
+      expect(payout).toMatchObject({ status: 'CANCELLED', failureReason: 'Wrong account' });
+      expect(notifications.queueNotification.mock.calls[0][3]).toContain('Wrong account');
+    });
 
-      const result = await service.completePayout('payout-1', 'admin-1');
+    it('is completed even when the message cannot be queued', async () => {
+      payout.status = 'PROCESSING';
+      notifications.queueNotification.mockRejectedValue(new Error('redis down'));
+      await expect(service.completePayout('p1', 'admin')).resolves.toMatchObject({ status: 'COMPLETED' });
+    });
 
-      expect(result.status).toBe(PayoutStatus.COMPLETED);
-      // Give the floating promise a chance to reject without failing the test.
-      await new Promise((r) => setImmediate(r));
+    it('reports an unknown payout', async () => {
+      payout = null;
+      await expect(service.processPayout('x', 'admin')).rejects.toThrow(NotFoundException);
+    });
+
+    it('keeps bank details out of the audit trail', async () => {
+      earnings.createPayout.mockResolvedValue(payout);
+      const bankDetails = { accountName: 'A', accountNumber: '000123456789', bankName: 'B', bankCode: 'TEST01' };
+      await service.initiatePayout({ consultantId: 'c1', amount: 500, bankDetails }, 'admin');
+      expect(JSON.stringify(lastAudit())).not.toContain('000123456789');
     });
   });
 
-  describe('cancelPayout', () => {
-    it('cancels a REQUESTED payout with the failure reason', async () => {
-      mockPrisma.consultantPayout.findUnique.mockResolvedValue(requestedPayout);
-      mockPrisma.consultantPayout.update.mockResolvedValue({ ...requestedPayout, status: PayoutStatus.CANCELLED });
-      mockPrisma.auditLog.create.mockResolvedValue({});
+  describe('accounts', () => {
+    const admin = { id: 'admin', role: 'ADMIN' };
+    const superAdmin = { id: 'super', role: 'SUPER_ADMIN' };
 
-      const result = await service.cancelPayout('payout-1', 'Bank details invalid', 'admin-1');
-
-      expect(mockPrisma.consultantPayout.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            status: PayoutStatus.CANCELLED,
-            failureReason: 'Bank details invalid',
-          }),
-        }),
-      );
-      expect(result.status).toBe(PayoutStatus.CANCELLED);
+    it('signs a suspended person out everywhere', async () => {
+      await service.updateUserStatus('u1', 'SUSPENDED', admin);
+      expect(db.refreshToken.updateMany).toHaveBeenCalled();
+      expect(db.user.update.mock.calls[0][0].data).toEqual({ status: 'SUSPENDED' });
     });
 
-    it('refuses to cancel a COMPLETED payout', async () => {
-      mockPrisma.consultantPayout.findUnique.mockResolvedValue({
-        ...requestedPayout,
-        status: PayoutStatus.COMPLETED,
-      });
+    it('protects admins, super admins and your own account', async () => {
+      user.role = 'ADMIN';
+      await expect(service.updateUserStatus('u1', 'SUSPENDED', admin)).rejects.toThrow(ForbiddenException);
+      await expect(service.updateUserStatus('u1', 'SUSPENDED', superAdmin)).resolves.toBeDefined();
+      user.role = 'SUPER_ADMIN';
+      await expect(service.updateUserStatus('u1', 'SUSPENDED', superAdmin)).rejects.toThrow(ForbiddenException);
+      user = { ...user, id: 'admin', role: 'USER' };
+      await expect(service.updateUserStatus('admin', 'SUSPENDED', admin)).rejects.toThrow(BadRequestException);
+    });
 
-      await expect(service.cancelPayout('payout-1', 'too late', 'admin-1')).rejects.toThrow(BadRequestException);
+    it('does not delete someone with appointments ahead or money owed', async () => {
+      db.appointment.count.mockResolvedValueOnce(2);
+      await expect(service.deleteUser('u1', superAdmin)).rejects.toThrow('upcoming appointments');
+      user.consultant = { id: 'c1' };
+      available = 80;
+      await expect(service.deleteUser('u1', superAdmin)).rejects.toThrow('Pay out');
+      available = 0;
+      await service.deleteUser('u1', superAdmin);
+      expect(db.user.update.mock.calls[0][0].data).toMatchObject({ status: 'DELETED' });
     });
   });
 
-  describe('initiatePayout', () => {
-    it('creates a REQUESTED payout with a unique reference', async () => {
-      mockPrisma.consultant.findUnique.mockResolvedValue({
-        id: 'consultant-1',
-        userId: 'user-c1',
-        user: { email: 'c@test.com', firstName: 'Ann', lastName: 'Lee' },
-      });
-      mockPrisma.consultantPayout.create.mockResolvedValue({
-        id: 'payout-new',
-        status: PayoutStatus.REQUESTED,
-        payoutReference: 'PO-TEST',
-      });
-      mockPrisma.auditLog.create.mockResolvedValue({});
-
-      const result = await service.initiatePayout(
-        'consultant-1',
-        250,
-        'USD',
-        { accountNumber: '123' },
-        'admin-1',
-      );
-
-      expect(mockPrisma.consultantPayout.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            consultantId: 'consultant-1',
-            status: PayoutStatus.REQUESTED,
-          }),
-        }),
-      );
-      expect(result.status).toBe(PayoutStatus.REQUESTED);
-    });
-
-    it('throws NotFoundException for an unknown consultant', async () => {
-      mockPrisma.consultant.findUnique.mockResolvedValue(null);
-
-      await expect(
-        service.initiatePayout('nope', 100, 'USD', {}, 'admin-1'),
-      ).rejects.toThrow(NotFoundException);
-    });
+  it('refuses settings that would break charging', async () => {
+    const key = 'payment.platform_fee_percentage';
+    await expect(service.upsertSetting({ key, value: 150 }, 'admin')).rejects.toThrow('between');
+    await expect(service.upsertSetting({ key, value: '10' }, 'admin')).rejects.toThrow('number');
+    await expect(service.upsertSetting({ key, value: 12 }, 'admin')).resolves.toMatchObject({ value: 12 });
   });
 });

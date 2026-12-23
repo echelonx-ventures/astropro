@@ -10,17 +10,18 @@ import {
   UseInterceptors,
   HttpCode,
   HttpStatus,
-  Query,
-  Param,
+  Req,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { Request } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { AuthService } from '../auth/auth.service';
+import { ChangePasswordDto } from '../auth/dto/password.dto';
 import { UsersService } from './users.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { Roles } from '../../common/decorators/roles.decorator';
-import { RolesGuard } from '../../common/guards/roles.guard';
 import { Public } from '../../common/decorators/public.decorator';
 
 @ApiTags('Users')
@@ -28,7 +29,10 @@ import { Public } from '../../common/decorators/public.decorator';
 @UseGuards(JwtAuthGuard)
 @Controller('users')
 export class UsersController {
-  constructor(private usersService: UsersService) {}
+  constructor(
+    private usersService: UsersService,
+    private authService: AuthService,
+  ) {}
 
   @Get('me')
   @ApiOperation({ summary: 'Get current user profile' })
@@ -60,13 +64,16 @@ export class UsersController {
   }
 
   @Post('me/change-password')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Change user password' })
-  async changePassword(
-    @CurrentUser() ctx: any,
-    @Body() body: { currentPassword: string; newPassword: string },
-  ) {
-    // Implementation delegated to auth service
+  async changePassword(@CurrentUser() ctx: any, @Body() body: ChangePasswordDto, @Req() req: Request) {
+    await this.authService.changePassword(
+      ctx.id,
+      body.currentPassword,
+      body.newPassword,
+      req.cookies?.refresh_token,
+    );
     return { data: { message: 'Password changed successfully' } };
   }
 
@@ -113,37 +120,5 @@ export class UsersController {
   async getMyReferralStats(@CurrentUser() user: any) {
     const stats = await this.usersService.getReferralStats(user.id);
     return { data: stats };
-  }
-
-  // Admin endpoints
-  @Roles('SUPER_ADMIN')
-  @UseGuards(RolesGuard)
-  @Get()
-  @ApiOperation({ summary: 'List all users (admin only)' })
-  async findAll(
-    @Query('page') page = '1',
-    @Query('limit') limit = '20',
-    @Query('role') role?: string,
-    @Query('status') status?: string,
-    @Query('search') search?: string,
-  ) {
-    const result = await this.usersService.findAll(
-      parseInt(page),
-      parseInt(limit),
-      { role, status, search },
-    );
-    return { data: result };
-  }
-
-  @Roles('SUPER_ADMIN')
-  @UseGuards(RolesGuard)
-  @Patch(':id/status')
-  @ApiOperation({ summary: 'Update user status (admin only)' })
-  async updateStatus(
-    @Param('id') id: string,
-    @Body() body: { status: string; reason?: string },
-  ) {
-    const result = await this.usersService.updateStatus(id, body.status);
-    return { data: result };
   }
 }

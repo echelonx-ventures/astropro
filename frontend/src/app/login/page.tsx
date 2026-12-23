@@ -13,6 +13,10 @@ const GOOGLE_ENABLED = process.env.NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED === 'true';
 const OAUTH_ERRORS: Record<string, string> = {
   oauth_failed: 'Google sign-in did not complete. Please try again or use your email and password.',
   oauth_unavailable: 'Google sign-in is not available. Please use your email and password.',
+  oauth_unverified: 'Google has not verified your email address, so it cannot be used to sign in.',
+  oauth_link_required:
+    'You already have an account with this email. Sign in with your password (or use "Forgot password"), then connect Google in Settings.',
+  account_inactive: 'This account is not active. Please contact support.',
 };
 
 function LoginForm() {
@@ -123,7 +127,6 @@ function LoginForm() {
               <input
                 id="twoFactorCode"
                 name="twoFactorCode"
-                inputMode="numeric"
                 autoComplete="one-time-code"
                 autoFocus
                 required

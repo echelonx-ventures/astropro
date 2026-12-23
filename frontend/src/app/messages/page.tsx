@@ -1,6 +1,9 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
+import Link from 'next/link';
+import { useAuth } from '@/components/providers/auth-provider';
+import { homePathForRole } from '@/lib/constants/roles';
 import { messagingApi } from '@/lib/api';
 import type { Conversation, ConversationMessage } from '@/lib/api/messaging';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,6 +16,7 @@ import { format } from 'date-fns';
 import { toast } from '@/components/ui/use-toast';
 
 export default function MessagesPage() {
+  const { user } = useAuth();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
@@ -118,7 +122,10 @@ export default function MessagesPage() {
 
   return (
     <div className="container mx-auto py-8 px-4 max-w-5xl">
-      <h1 className="text-2xl font-bold mb-6">Messages</h1>
+      <Link href={homePathForRole(user?.role)} className="text-sm text-muted-foreground hover:underline">
+        ← Back to your dashboard
+      </Link>
+      <h1 className="text-2xl font-bold mt-2 mb-6">Messages</h1>
       <div className="grid grid-cols-1 md:grid-cols-[300px,1fr] gap-4 h-[70vh]">
         <Card className="overflow-hidden flex flex-col">
           <CardHeader>
@@ -179,7 +186,7 @@ export default function MessagesPage() {
                         <div
                           key={m.id}
                           className={`max-w-[75%] rounded-lg px-3 py-2 text-sm ${
-                            m.senderId === selected.userId
+                            m.senderId === user?.id
                               ? 'ml-auto bg-primary text-primary-foreground'
                               : 'bg-muted'
                           }`}
@@ -187,7 +194,7 @@ export default function MessagesPage() {
                           <p className="whitespace-pre-wrap break-words">{m.body}</p>
                           <p
                             className={`mt-1 text-[10px] ${
-                              m.senderId === selected.userId
+                              m.senderId === user?.id
                                 ? 'text-primary-foreground/70'
                                 : 'text-muted-foreground'
                             }`}

@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 
 /**
  * Query parameters for GET /consultants. Validation lives here (not in the
@@ -47,6 +47,8 @@ export class QueryConsultantsDto {
 
   @ApiPropertyOptional({ description: 'true = available now, false = not available' })
   @IsOptional()
+  // Read from the raw query: implicit conversion turns the string 'false' into true.
+  @Transform(({ obj }) => (obj.available === 'true' ? true : obj.available === 'false' ? false : obj.available))
   @IsBoolean()
   available?: boolean;
 

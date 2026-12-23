@@ -2,7 +2,39 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { PrismaService } from '../../database/prisma.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { ConsultantDomain, AppointmentStatus, PaymentStatus } from '@prisma/client';
+import { AppointmentStatus, Prisma, VerificationStatus } from '@prisma/client';
+import { DateRangeQueryDto, dateRange, PageQueryDto, SearchQueryDto, skipTake, toPage } from '../../common/dto/page-query.dto';
+import { EarningsService, KEPT_PAYMENT } from './earnings.service';
+import { parseAppointmentStatuses } from '../appointments/appointment-status';
+import {
+  AvailabilityExceptionDto,
+  AvailabilityWindowDto,
+  CreateConsultantDto,
+  RequestPayoutDto,
+  UpdateConsultantDto,
+} from './dto/consultant-profile.dto';
+
+/** Weekly hours are stored as plain clock times; the UTC date part is unused. */
+const toClockTime = (time: string) => new Date(`1970-01-01T${time}:00Z`);
+const fromClockTime = (time: Date) => time.toISOString().slice(11, 16);
+
+/** Customers write some of this text; unescaped, a line break could add calendar entries. */
+const escapeIcs = (text: string) => text.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n');
+
+function toWindowRows(consultantId: string, windows: AvailabilityWindowDto[]) {
+  return windows.map((w) => {
+    if (w.endTime <= w.startTime) {
+      throw new BadRequestException('Availability must end after it starts');
+    }
+    return {
+      consultantId,
+      dayOfWeek: w.dayOfWeek,
+      startTime: toClockTime(w.startTime),
+      endTime: toClockTime(w.endTime),
+      isAvailable: w.isAvailable ?? true,
+    };
+  });
+}
 
 @Injectable()
 export class ConsultantsService {
@@ -10,6 +42,7 @@ export class ConsultantsService {
     private prisma: PrismaService,
     private platformSettings: PlatformSettingsService,
     private notifications: NotificationsService,
+    private earnings: EarningsService,
   ) {}
 
   async findAll(params: {
@@ -29,6 +62,7 @@ export class ConsultantsService {
 
     const where: any = {
       verificationStatus: 'VERIFIED',
+      user: { status: 'ACTIVE' },
     };
 
     if (domain) where.domain = domain;
@@ -78,7 +112,11 @@ export class ConsultantsService {
         firstName: c.user.firstName,
         lastName: c.user.lastName,
         avatarUrl: c.user.avatarUrl,
+        timezone: c.user.timezone,
         tagline: c.tagline,
+        bio: c.bio,
+        verificationStatus: c.verificationStatus,
+        appointmentDurationMinutes: c.appointmentDurationMinutes,
         yearsOfExperience: c.yearsOfExperience,
         consultationFee: c.consultationFee,
         currency: c.currency,
@@ -97,154 +135,260 @@ export class ConsultantsService {
     };
   }
 
-  async findById(id: string) {
-    const consultant = await this.prisma.consultant.findUnique({
-      where: { id },
-      include: {
-        user: {
-          select: {
-            firstName: true,
-            lastName: true,
-            avatarUrl: true,
-            email: true,
-            timezone: true,
-          },
-        },
-        specialties: true,
-      },
-    });
-
-    if (!consultant) {
-      throw new NotFoundException('Consultant not found');
-    }
-
+  /** The signed-in user's own consultant profile. */
+  async findByUserId(userId: string) {
+    const consultant = await this.prisma.consultant.findUnique({ where: { userId } });
+    if (!consultant) throw new NotFoundException('Consultant profile not found');
     return consultant;
   }
 
-  async create(userId: string, data: any) {
-    const existing = await this.prisma.consultant.findUnique({
+  /** What someone sent in when applying, so it can be corrected; null if they never did. */
+  async getApplication(userId: string) {
+    const consultant = await this.prisma.consultant.findUnique({
       where: { userId },
+      select: {
+        verificationStatus: true,
+        rejectionReason: true,
+        domain: true,
+        tagline: true,
+        bio: true,
+        yearsOfExperience: true,
+        licenseNumber: true,
+        consultationFee: true,
+        currency: true,
+        appointmentDurationMinutes: true,
+        specialties: { select: { name: true } },
+      },
+    });
+    return consultant && { ...consultant, specialties: consultant.specialties.map((s) => s.name) };
+  }
+
+  /** Public profile: verified consultants only, without contact or licence details. */
+  async findPublicById(id: string) {
+    const consultant = await this.prisma.consultant.findFirst({
+      where: { id, verificationStatus: 'VERIFIED', user: { status: 'ACTIVE' } },
+      select: {
+        id: true,
+        userId: true,
+        domain: true,
+        bio: true,
+        tagline: true,
+        yearsOfExperience: true,
+        consultationFee: true,
+        currency: true,
+        ratingAvg: true,
+        ratingCount: true,
+        totalConsultations: true,
+        verificationStatus: true,
+        isAvailable: true,
+        appointmentDurationMinutes: true,
+        cancellationPolicyHours: true,
+        user: { select: { firstName: true, lastName: true, avatarUrl: true, timezone: true } },
+        specialties: { select: { name: true } },
+      },
     });
 
-    if (existing) {
-      throw new BadRequestException('User is already a consultant');
-    }
+    if (!consultant) throw new NotFoundException('Consultant not found');
 
-    const { specialties, availability, ...consultantData } = data;
+    const { user, specialties, ...profile } = consultant;
+    return { ...profile, ...user, specialties: specialties.map((s) => s.name) };
+  }
+
+  /** A new application, or another try after a rejection. */
+  async create(userId: string, data: CreateConsultantDto) {
+    const { specialties = [], availability = [], timezone, ...profile } = data;
+    const duration = profile.appointmentDurationMinutes ?? 30;
+    const values = {
+      ...profile,
+      hourlyRate: profile.hourlyRate ?? Math.round((profile.consultationFee * 6000) / duration) / 100,
+    };
 
     return this.prisma.$transaction(async (tx) => {
-      const consultant = await tx.consultant.create({
-        data: {
-          ...consultantData,
-          userId,
-        },
-      });
-
-      if (specialties?.length) {
-        await tx.consultantSpecialty.createMany({
-          data: specialties.map((s: any) => ({
-            consultantId: consultant.id,
-            name: s.name,
-            description: s.description,
-          })),
-        });
+      const existing = await tx.consultant.findUnique({ where: { userId } });
+      if (existing && existing.verificationStatus !== VerificationStatus.REJECTED) {
+        throw new BadRequestException(
+          existing.verificationStatus === VerificationStatus.PENDING
+            ? 'Your application is already being reviewed'
+            : 'You are already a consultant',
+        );
       }
 
-      if (availability?.length) {
-        await tx.consultantAvailability.createMany({
-          data: availability.map((a: any) => ({
-            consultantId: consultant.id,
-            dayOfWeek: a.dayOfWeek,
-            startTime: new Date(`1970-01-01T${a.startTime}`),
-            endTime: new Date(`1970-01-01T${a.endTime}`),
-            isAvailable: a.isAvailable ?? true,
-          })),
-        });
-      }
+      const consultant = existing
+        ? await tx.consultant.update({
+            where: { id: existing.id },
+            data: { ...values, verificationStatus: VerificationStatus.PENDING, rejectionReason: null },
+          })
+        : await tx.consultant.create({ data: { ...values, userId } });
+      const consultantId = consultant.id;
+
+      await tx.consultantSpecialty.deleteMany({ where: { consultantId } });
+      await tx.consultantSpecialty.createMany({ data: specialties.map((name) => ({ consultantId, name })) });
+      await tx.consultantAvailability.deleteMany({ where: { consultantId } });
+      await tx.consultantAvailability.createMany({ data: toWindowRows(consultantId, availability) });
+      if (timezone) await tx.user.update({ where: { id: userId }, data: { timezone } });
 
       return consultant;
     });
   }
 
-  async update(id: string, data: any) {
+  async update(id: string, data: UpdateConsultantDto) {
     return this.prisma.consultant.update({
       where: { id },
       data,
     });
   }
 
-  async updateAvailability(consultantId: string, availability: any[], exceptions: any[]) {
-    return this.prisma.$transaction(async (tx) => {
-      // Delete existing availability
-      await tx.consultantAvailability.deleteMany({
+  async getAvailabilitySettings(consultantId: string) {
+    const [availability, exceptions, user] = await Promise.all([
+      this.prisma.consultantAvailability.findMany({
         where: { consultantId },
-      });
+        orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+      }),
+      this.prisma.availabilityException.findMany({ where: { consultantId }, orderBy: { date: 'asc' } }),
+      this.prisma.user.findFirst({ where: { consultant: { id: consultantId } }, select: { timezone: true } }),
+    ]);
 
-      // Create new availability
-      if (availability.length) {
-        await tx.consultantAvailability.createMany({
-          data: availability.map((a: any) => ({
-            consultantId,
-            dayOfWeek: a.dayOfWeek,
-            startTime: new Date(`1970-01-01T${a.startTime}`),
-            endTime: new Date(`1970-01-01T${a.endTime}`),
-            isAvailable: a.isAvailable ?? true,
-          })),
-        });
-      }
+    return {
+      timezone: user?.timezone ?? 'UTC',
+      availability: availability.map((a) => ({
+        dayOfWeek: a.dayOfWeek,
+        startTime: fromClockTime(a.startTime),
+        endTime: fromClockTime(a.endTime),
+        isAvailable: a.isAvailable,
+      })),
+      exceptions: exceptions.map((e) => ({
+        date: e.date.toISOString().slice(0, 10),
+        isAvailable: e.isAvailable,
+        reason: e.reason ?? undefined,
+      })),
+    };
+  }
 
-      // Handle exceptions
-      if (exceptions?.length) {
+  /** Replaces the weekly hours, and the exceptions too when they are given. */
+  async updateAvailability(
+    consultantId: string,
+    availability: AvailabilityWindowDto[],
+    exceptions?: AvailabilityExceptionDto[],
+    timezone?: string,
+  ) {
+    const windows = toWindowRows(consultantId, availability);
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.consultantAvailability.deleteMany({ where: { consultantId } });
+      await tx.consultantAvailability.createMany({ data: windows });
+
+      if (exceptions) {
+        await tx.availabilityException.deleteMany({ where: { consultantId } });
         await tx.availabilityException.createMany({
-          data: exceptions.map((e: any) => ({
+          data: exceptions.map((e) => ({
             consultantId,
-            date: new Date(e.date),
+            date: new Date(e.date.slice(0, 10)),
             isAvailable: e.isAvailable,
             reason: e.reason,
           })),
         });
       }
 
+      if (timezone) {
+        await tx.user.updateMany({ where: { consultant: { id: consultantId } }, data: { timezone } });
+      }
+
       return { success: true };
     });
   }
 
-  async getPendingVerification(page = 1, limit = 20) {
-    const skip = (page - 1) * limit;
+  /** Applications waiting for a decision, longest waiting first. */
+  async getPendingVerification(query: PageQueryDto) {
+    const where = { verificationStatus: VerificationStatus.PENDING, user: { status: 'ACTIVE' as const } };
     const [items, total] = await Promise.all([
       this.prisma.consultant.findMany({
-        where: { verificationStatus: 'PENDING' },
-        skip,
-        take: limit,
+        where,
+        ...skipTake(query),
         include: {
-          user: { select: { firstName: true, lastName: true, email: true } },
+          user: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              emailVerifiedAt: true,
+              timezone: true,
+              kycRecords: {
+                orderBy: { createdAt: 'desc' },
+                select: { id: true, documentType: true, documentNumber: true, status: true, createdAt: true },
+              },
+            },
+          },
+          specialties: { select: { name: true } },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { updatedAt: 'asc' },
       }),
-      this.prisma.consultant.count({ where: { verificationStatus: 'PENDING' } }),
+      this.prisma.consultant.count({ where }),
     ]);
-
-    return { items, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+    return toPage(items, total, query);
   }
 
   async verify(id: string, adminId: string, notes?: string) {
-    return this.prisma.consultant.update({
-      where: { id },
-      data: {
-        verificationStatus: 'VERIFIED',
-        verifiedAt: new Date(),
-        verifiedBy: adminId,
-      },
+    const consultant = await this.decide(id, adminId, 'CONSULTANT_VERIFY', notes, {
+      verificationStatus: VerificationStatus.VERIFIED,
+      verifiedAt: new Date(),
+      verifiedBy: adminId,
+      rejectionReason: null,
+    });
+    this.notify(
+      consultant.userId,
+      'CONSULTANT_VERIFIED',
+      'Your consultant application was approved',
+      'Your profile is now in the directory and customers can book you.',
+    );
+    return consultant;
+  }
+
+  async reject(id: string, adminId: string, reason: string) {
+    const consultant = await this.decide(id, adminId, 'CONSULTANT_REJECT', reason, {
+      verificationStatus: VerificationStatus.REJECTED,
+      rejectionReason: reason,
+    });
+    this.notify(
+      consultant.userId,
+      'CONSULTANT_REJECTED',
+      'Your consultant application was not approved',
+      `Reason: ${reason}. You can correct your application and send it again.`,
+    );
+    return consultant;
+  }
+
+  /** Only waiting applications can be decided, so two admins cannot overrule each other by accident. */
+  private async decide(
+    id: string,
+    adminId: string,
+    action: string,
+    notes: string | undefined,
+    data: Prisma.ConsultantUpdateManyMutationInput,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.consultant.updateMany({
+        where: { id, verificationStatus: VerificationStatus.PENDING },
+        data,
+      });
+      const consultant = await tx.consultant.findUnique({ where: { id } });
+      if (!consultant) throw new NotFoundException('Consultant not found');
+      if (count === 0) throw new BadRequestException('This application has already been decided');
+
+      if (consultant.verificationStatus === VerificationStatus.VERIFIED) {
+        // Consultant-only routes check the role. Admins keep theirs.
+        await tx.user.updateMany({ where: { id: consultant.userId, role: 'USER' }, data: { role: 'CONSULTANT' } });
+      }
+      await tx.auditLog.create({
+        data: { userId: adminId, action, entityType: 'Consultant', entityId: id, metadata: { notes: notes ?? null } },
+      });
+      return consultant;
     });
   }
 
-  async reject(id: string, reason: string) {
-    return this.prisma.consultant.update({
-      where: { id },
-      data: {
-        verificationStatus: 'REJECTED',
-      },
-    });
+  /** A message that cannot be queued must not undo what happened. */
+  private notify(userId: string, type: string, title: string, body: string) {
+    this.notifications.queueNotification(userId, type, title, body, {}, ['in_app', 'email']).catch(() => undefined);
   }
 
   /**
@@ -271,8 +415,8 @@ export class ConsultantsService {
 
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const startOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
     const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0);
 
     // Appointment stats
     const [
@@ -286,7 +430,7 @@ export class ConsultantsService {
       this.prisma.appointment.count({
         where: {
           consultantId,
-          status: { in: ['PENDING', 'CONFIRMED'] },
+          status: { in: ['PENDING', 'CONFIRMED', 'RESCHEDULED'] },
           scheduledAt: { gte: now },
         },
       }),
@@ -295,65 +439,42 @@ export class ConsultantsService {
       this.prisma.appointment.count({
         where: {
           consultantId,
-          scheduledAt: { gte: startOfMonth },
+          scheduledAt: { gte: startOfMonth, lt: startOfNextMonth },
+            status: { not: 'CANCELLED' },
         },
       }),
       this.prisma.appointment.count({
         where: {
           consultantId,
-          scheduledAt: { gte: startOfLastMonth, lte: endOfLastMonth },
+          scheduledAt: { gte: startOfLastMonth, lt: startOfMonth },
+            status: { not: 'CANCELLED' },
         },
       }),
       this.prisma.appointment.count({
         where: {
           consultantId,
-          status: 'PENDING',
+          status: { in: ['PENDING', 'RESCHEDULED'] },
+          scheduledAt: { gte: now },
         },
       }),
     ]);
 
-    // Earnings stats (from payments)
-    const [
-      totalEarnings,
-      thisMonthEarnings,
-      lastMonthEarnings,
-      pendingEarnings,
-    ] = await Promise.all([
+    // What customers paid, less the platform fee and anything refunded.
+    const paidBetween = (paidAt?: Prisma.DateTimeFilter) =>
       this.prisma.payment.aggregate({
-        where: {
-          appointment: { consultantId },
-          status: 'SUCCEEDED',
-        },
+        where: { ...KEPT_PAYMENT, appointment: { consultantId }, currency: consultant.currency, paidAt },
         _sum: { consultantEarning: true },
-      }),
-      this.prisma.payment.aggregate({
-        where: {
-          appointment: { consultantId },
-          status: 'SUCCEEDED',
-          paidAt: { gte: startOfMonth },
-        },
-        _sum: { consultantEarning: true },
-      }),
-      this.prisma.payment.aggregate({
-        where: {
-          appointment: { consultantId },
-          status: 'SUCCEEDED',
-          paidAt: { gte: startOfLastMonth, lte: endOfLastMonth },
-        },
-        _sum: { consultantEarning: true },
-      }),
-      this.prisma.payment.aggregate({
-        where: {
-          appointment: { consultantId },
-          status: 'PENDING',
-        },
-        _sum: { consultantEarning: true },
-      }),
+      });
+    const [totalEarnings, thisMonthEarnings, lastMonthEarnings, balances] = await Promise.all([
+      paidBetween(),
+      paidBetween({ gte: startOfMonth }),
+      paidBetween({ gte: startOfLastMonth, lt: startOfMonth }),
+      this.earnings.getBalances(consultantId),
     ]);
 
     // Recent reviews
     const recentReviews = await this.prisma.review.findMany({
-      where: { consultantId },
+      where: { consultantId, status: 'published' },
       take: 5,
       orderBy: { createdAt: 'desc' },
       include: {
@@ -380,130 +501,90 @@ export class ConsultantsService {
         total: Number(totalEarnings._sum.consultantEarning || 0),
         thisMonth: Number(thisMonthEarnings._sum.consultantEarning || 0),
         lastMonth: Number(lastMonthEarnings._sum.consultantEarning || 0),
-        pending: Number(pendingEarnings._sum.consultantEarning || 0),
+        balances,
         currency: consultant.currency,
       },
       recentReviews,
     };
   }
 
-  /**
-   * Get consultant appointments with pagination and filters
-   */
-  async getConsultantAppointments(
-    consultantId: string,
-    params: {
-      page: number;
-      limit: number;
-      status?: string;
-      fromDate?: string;
-      toDate?: string;
-    }
-  ) {
-    const { page, limit, status, fromDate, toDate } = params;
-    const skip = (page - 1) * limit;
-
-    const where: any = { consultantId };
-
-    if (status) where.status = status;
-    if (fromDate || toDate) {
-      where.scheduledAt = {};
-      if (fromDate) where.scheduledAt.gte = new Date(fromDate);
-      if (toDate) where.scheduledAt.lte = new Date(toDate);
-    }
+  /** The consultant's own appointments. */
+  async getConsultantAppointments(consultantId: string, query: SearchQueryDto & { status?: string }) {
+    const contains = { contains: query.search, mode: 'insensitive' as const };
+    const where: Prisma.AppointmentWhereInput = {
+      consultantId,
+      scheduledAt: dateRange(query),
+      ...(query.status && { status: { in: parseAppointmentStatuses(query.status) } }),
+      ...(query.search && {
+        OR: [
+          { bookingReference: contains },
+          { user: { OR: [{ firstName: contains }, { lastName: contains }, { email: contains }] } },
+        ],
+      }),
+    };
 
     const [items, total] = await Promise.all([
       this.prisma.appointment.findMany({
         where,
-        skip,
-        take: limit,
-        orderBy: { scheduledAt: 'desc' },
+        ...skipTake(query),
+        // Coming appointments: the next one first. Anything else: latest first.
+        orderBy: { scheduledAt: query.fromDate && !query.toDate ? 'asc' : 'desc' },
         include: {
           user: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              email: true,
-              avatarUrl: true,
-              timezone: true,
-            },
+            select: { id: true, firstName: true, lastName: true, email: true, avatarUrl: true, timezone: true },
           },
           payments: {
-            where: { status: { not: 'REFUNDED' } },
-            select: {
-              id: true,
-              status: true,
-              amount: true,
-              currency: true,
-              consultantEarning: true,
-              paidAt: true,
-            },
+            orderBy: { createdAt: 'desc' },
+            select: { id: true, status: true, amount: true, currency: true, consultantEarning: true, paidAt: true },
           },
         },
       }),
       this.prisma.appointment.count({ where }),
     ]);
 
-    return {
-      items: items.map((a) => ({
-        ...a,
-        amountCharged: Number(a.amountCharged),
-        payment: a.payments && a.payments.length > 0
-          ? {
-              ...a.payments[0],
-              amount: Number(a.payments[0].amount),
-              consultantEarning: Number(a.payments[0].consultantEarning),
-            }
-          : null,
-      })),
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-      },
-    };
+    return toPage(
+      items.map(({ payments, ...appointment }) => {
+        // Abandoned checkouts leave extra rows; the one that was paid matters.
+        const payment = payments.find((p) => p.status === 'SUCCEEDED') ?? payments[0];
+        return {
+          ...appointment,
+          amountCharged: Number(appointment.amountCharged),
+          payment: payment
+            ? { ...payment, amount: Number(payment.amount), consultantEarning: Number(payment.consultantEarning) }
+            : null,
+        };
+      }),
+      total,
+      query,
+    );
   }
 
-  /**
-   * Get consultant earnings with pagination
-   */
-  async getConsultantEarnings(
-    consultantId: string,
-    params: {
-      page: number;
-      limit: number;
-      fromDate?: string;
-      toDate?: string;
-    }
-  ) {
-    const { page, limit, fromDate, toDate } = params;
-    const skip = (page - 1) * limit;
-
-    const where: any = {
+  /** Payments the consultant earned from. */
+  async getConsultantEarnings(consultantId: string, query: DateRangeQueryDto) {
+    const where: Prisma.PaymentWhereInput = {
+      ...KEPT_PAYMENT,
       appointment: { consultantId },
-      status: 'SUCCEEDED',
+      paidAt: dateRange(query),
     };
-
-    if (fromDate || toDate) {
-      where.paidAt = {};
-      if (fromDate) where.paidAt.gte = new Date(fromDate);
-      if (toDate) where.paidAt.lte = new Date(toDate);
-    }
-
     const [items, total] = await Promise.all([
       this.prisma.payment.findMany({
         where,
-        skip,
-        take: limit,
+        ...skipTake(query),
         orderBy: { paidAt: 'desc' },
-        include: {
+        select: {
+          id: true,
+          amount: true,
+          platformFee: true,
+          consultantEarning: true,
+          currency: true,
+          status: true,
+          paidAt: true,
           appointment: {
             select: {
               id: true,
               bookingReference: true,
               scheduledAt: true,
+              status: true,
               user: { select: { firstName: true, lastName: true } },
             },
           },
@@ -511,23 +592,16 @@ export class ConsultantsService {
       }),
       this.prisma.payment.count({ where }),
     ]);
-
-    return {
-      items: items.map((p) => ({
+    return toPage(
+      items.map((p) => ({
         ...p,
         amount: Number(p.amount),
-        taxAmount: Number(p.taxAmount),
         platformFee: Number(p.platformFee),
         consultantEarning: Number(p.consultantEarning),
-        refundedAmount: Number(p.refundedAmount),
       })),
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-      },
-    };
+      total,
+      query,
+    );
   }
 
   /**
@@ -641,84 +715,55 @@ export class ConsultantsService {
     return review;
   }
 
-  /**
-   * Get consultant reviews
-   */
-  async getConsultantReviews(
-    consultantId: string,
-    params: { page: number; limit: number }
-  ) {
-    const { page, limit } = params;
-    const skip = (page - 1) * limit;
-
+  /** The consultant's reviews, with the totals over all of them. */
+  async getConsultantReviews(consultantId: string, query: PageQueryDto & { rating?: number }) {
     if (!(await this.platformSettings.getBoolean('feature.enable_reviews', true))) {
-      return {
-        items: [],
-        pagination: { page, limit, total: 0, totalPages: 0 },
-      };
+      return { ...toPage([], 0, query), ratingCounts: {} };
     }
 
-    const [items, total] = await Promise.all([
+    const published = { consultantId, status: 'published' };
+    const where = { ...published, rating: query.rating };
+    const [items, total, byRating] = await Promise.all([
       this.prisma.review.findMany({
-        where: { consultantId },
-        skip,
-        take: limit,
+        where,
+        ...skipTake(query),
         orderBy: { createdAt: 'desc' },
         include: {
           user: { select: { firstName: true, lastName: true, avatarUrl: true } },
           appointment: { select: { bookingReference: true, scheduledAt: true } },
         },
       }),
-      this.prisma.review.count({ where: { consultantId } }),
+      this.prisma.review.count({ where }),
+      this.prisma.review.groupBy({ by: ['rating'], where: published, _count: true }),
     ]);
 
     return {
-      items,
-      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      ...toPage(items, total, query),
+      ratingCounts: Object.fromEntries(byRating.map((row) => [row.rating, row._count])),
     };
   }
 
-  /**
-   * Request payout
-   */
-  async requestPayout(consultantId: string, amount: number, bankDetails: any) {
-    const consultant = await this.prisma.consultant.findUnique({
-      where: { id: consultantId },
+  /** One reply per review; sending again replaces it. */
+  async respondToReview(consultantId: string, reviewId: string, response: string) {
+    const { count } = await this.prisma.review.updateMany({
+      where: { id: reviewId, consultantId },
+      data: { response, respondedAt: new Date() },
     });
+    if (count === 0) throw new NotFoundException('Review not found');
+    return this.prisma.review.findUniqueOrThrow({ where: { id: reviewId } });
+  }
 
-    if (!consultant) {
-      throw new NotFoundException('Consultant not found');
-    }
+  async getPayouts(consultantId: string, query: PageQueryDto) {
+    const where = { consultantId };
+    const [items, total] = await Promise.all([
+      this.prisma.consultantPayout.findMany({ where, ...skipTake(query), orderBy: { createdAt: 'desc' } }),
+      this.prisma.consultantPayout.count({ where }),
+    ]);
+    return toPage(items.map((payout) => this.earnings.toListItem(payout)), total, query);
+  }
 
-    // Check available earnings (not yet paid out)
-    const availableEarnings = await this.prisma.payment.aggregate({
-      where: {
-        appointment: { consultantId },
-        status: 'SUCCEEDED',
-        // Not part of a payout yet (we could add a payoutId field to Payment model)
-      },
-      _sum: { consultantEarning: true },
-    });
-
-    const available = Number(availableEarnings._sum.consultantEarning || 0);
-
-    if (amount > available) {
-      throw new BadRequestException(`Requested amount exceeds available earnings (${available} ${consultant.currency})`);
-    }
-
-    // Create payout request record
-    const payout = await this.prisma.consultantPayout.create({
-      data: {
-        consultantId,
-        payoutReference: `PO-${Date.now()}-${Math.random().toString(36).substr(2, 9).toUpperCase()}`,
-        amount,
-        currency: consultant.currency,
-        bankDetails: bankDetails as any,
-        status: 'REQUESTED',
-      },
-    });
-
-    return payout;
+  async requestPayout(consultantId: string, request: RequestPayoutDto) {
+    return this.earnings.toListItem(await this.earnings.createPayout(consultantId, request));
   }
 
   /**
@@ -734,15 +779,11 @@ export class ConsultantsService {
       throw new NotFoundException('Consultant not found');
     }
 
-    const { fromDate, toDate, status } = params;
-    const where: any = { consultantId };
-
-    if (status) where.status = status;
-    if (fromDate || toDate) {
-      where.scheduledAt = {};
-      if (fromDate) where.scheduledAt.gte = new Date(fromDate);
-      if (toDate) where.scheduledAt.lte = new Date(toDate);
-    }
+    const where: Prisma.AppointmentWhereInput = {
+      consultantId,
+      scheduledAt: dateRange(params),
+      ...(params.status && { status: { in: parseAppointmentStatuses(params.status) } }),
+    };
 
     const appointments = await this.prisma.appointment.findMany({
       where,
@@ -765,7 +806,6 @@ export class ConsultantsService {
     });
 
     const consultantName = `${consultant.user.firstName} ${consultant.user.lastName}`;
-    const consultantEmail = consultant.user.email;
     const consultantTimezone = consultant.user.timezone || 'UTC';
 
     // Generate iCalendar content
@@ -775,9 +815,8 @@ export class ConsultantsService {
       'PRODID:-//AstroPro//Consultant Calendar//EN',
       'CALSCALE:GREGORIAN',
       'METHOD:PUBLISH',
-      `X-WR-CALNAME:${consultantName} - Consulting Schedule`,
+      `X-WR-CALNAME:${escapeIcs(consultantName)} - Consulting Schedule`,
       `X-WR-TIMEZONE:${consultantTimezone}`,
-      '',
     ];
 
     for (const appt of appointments) {
@@ -800,7 +839,7 @@ export class ConsultantsService {
         `Payment: ${paymentStatus} - ${amount}`,
         appt.notes ? `Notes: ${appt.notes}` : '',
         `Booking Reference: ${appt.bookingReference}`,
-      ].filter(Boolean).join('\\n');
+      ].filter(Boolean).map(escapeIcs).join('\\n');
 
       const location = appt.meetingUrl || 'Online Consultation';
 
@@ -810,13 +849,12 @@ export class ConsultantsService {
         `DTSTAMP:${formatDate(new Date())}`,
         `DTSTART:${formatDate(start)}`,
         `DTEND:${formatDate(end)}`,
-        `SUMMARY:${appt.domain} Consultation with ${appt.user.firstName} ${appt.user.lastName}`,
+        `SUMMARY:${escapeIcs(`${appt.domain} Consultation with ${appt.user.firstName} ${appt.user.lastName}`)}`,
         `DESCRIPTION:${description}`,
         `LOCATION:${location}`,
         `STATUS:${appt.status === 'CANCELLED' ? 'CANCELLED' : 'CONFIRMED'}`,
         `CATEGORIES:${appt.domain},CONSULTING`,
         `END:VEVENT`,
-        ''
       );
     }
 
@@ -824,7 +862,7 @@ export class ConsultantsService {
 
     return {
       content: icsLines.join('\r\n'),
-      filename: `${consultantName.replace(/\s+/g, '-')}-calendar-${new Date().toISOString().split('T')[0]}.ics`,
+      filename: `${consultantName.replace(/[^\p{L}\p{N}]+/gu, '-')}-calendar-${new Date().toISOString().split('T')[0]}.ics`,
       appointmentCount: appointments.length,
     };
   }

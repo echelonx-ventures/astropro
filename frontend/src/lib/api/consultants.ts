@@ -1,102 +1,37 @@
 import { api } from './client';
-import type { Consultant, PaginatedResponse, ConsultantFilters, ConsultantAvailability, CalendarExportResponse, CalendarExportParams } from './types';
+import { toConsultant, toPage, type ApiPage } from './mappers';
+import { toQuery } from '@/lib/utils/format';
+import type {
+  Application,
+  ApplicationInput,
+  AvailabilityException,
+  AvailabilityWindow,
+  BankDetails,
+  CalendarExportResponse,
+  Consultant,
+  ConsultantAppointment,
+  ConsultantAvailability,
+  ConsultantDashboard,
+  ConsultantFilters,
+  Earning,
+  IdentityDocument,
+  KycDocumentType,
+  PaginatedResponse,
+  Payout,
+  Review,
+} from './types';
 
-// Dashboard types
-interface DashboardOverview {
-  consultant: {
-    id: string;
-    verificationStatus: string;
-    isAvailable: boolean;
-    ratingAvg: number;
-    ratingCount: number;
-    totalConsultations: number;
-    consultationFee: number;
-    currency: string;
-  };
-  appointments: {
-    upcoming: number;
-    total: number;
-    completed: number;
-    thisMonth: number;
-    lastMonth: number;
-    pending: number;
-  };
-  earnings: {
-    total: number;
-    thisMonth: number;
-    lastMonth: number;
-    pending: number;
-    currency: string;
-  };
-  recentReviews: Array<{
-    id: string;
-    rating: number;
-    title: string | null;
-    comment: string | null;
-    createdAt: string;
-    user: {
-      firstName: string;
-      lastName: string;
-      avatarUrl: string | null;
-    };
-    appointment: {
-      scheduledAt: string;
-    };
-  }>;
-}
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
-interface AppointmentFilters {
-  page?: number;
-  limit?: number;
-  status?: string;
-  fromDate?: string;
-  toDate?: string;
-}
-
-interface Appointment {
-  id: string;
-  bookingReference: string;
-  scheduledAt: string;
-  durationMinutes: number;
-  status: string;
-  meetingUrl: string | null;
-  amountCharged: number;
-  user: {
-    id: string;
-    firstName: string;
-    lastName: string;
-    email: string;
-    avatarUrl: string | null;
-    timezone: string;
-  };
-  payment: {
-    id: string;
-    status: string;
-    amount: number;
-    consultantEarning: number;
-    currency: string;
-    paidAt: string;
-  } | null;
-}
-
-// Backend returns pagination nested, transform to flat PaginatedResponse
-interface BackendPaginatedResponse<T> {
-  items: T[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
-}
-
-function transformPaginatedResponse<T>(backendResponse: BackendPaginatedResponse<T>): PaginatedResponse<T> {
+export function toConsultantAppointment(raw: any): ConsultantAppointment {
   return {
-    items: backendResponse.items,
-    total: backendResponse.pagination.total,
-    page: backendResponse.pagination.page,
-    limit: backendResponse.pagination.limit,
-    totalPages: backendResponse.pagination.totalPages,
+    ...raw,
+    amountCharged: Number(raw.amountCharged),
+    payment: raw.payment && {
+      ...raw.payment,
+      amount: Number(raw.payment.amount),
+      consultantEarning: Number(raw.payment.consultantEarning),
+    },
   };
 }
 
@@ -108,11 +43,11 @@ export const consultantsApi = {
         params.append(key, String(value));
       }
     });
-    return api.get(`/consultants?${params.toString()}`);
+    return toPage(await api.get<ApiPage<unknown>>(`/consultants?${params.toString()}`), toConsultant);
   },
 
   async findById(id: string): Promise<Consultant> {
-    return api.get(`/consultants/${id}`);
+    return toConsultant(await api.get(`/consultants/${id}`));
   },
 
   async getAvailability(
@@ -129,176 +64,95 @@ export const consultantsApi = {
     return api.get(`/consultants/${id}/availability?${params.toString()}`);
   },
 
-  async create(data: {
-    displayName: string;
-    bio: string;
-    domain: 'LEGAL' | 'ASTROLOGY' | 'MEDICAL' | 'EDUCATION';
-    specialties: string[];
-    languages: string[];
-    pricePerMinute: number;
-    currency: string;
+  /** Applies as a consultant, or sends a rejected application again. */
+  async apply(data: ApplicationInput): Promise<void> {
+    await api.post('/consultants', data);
+  },
+
+  /** null for someone who never applied. */
+  async getApplication(): Promise<Application | null> {
+    return api.get('/consultants/me/application');
+  },
+
+  async submitIdentityDocument(
+    file: File,
+    documentType: KycDocumentType,
+    documentNumber: string,
+  ): Promise<IdentityDocument[]> {
+    const form = new FormData();
+    form.append('documentType', documentType);
+    form.append('documentNumber', documentNumber);
+    form.append('file', file);
+    return api.upload('/consultants/me/identity-documents', form);
+  },
+
+  async getOwnAvailability(): Promise<{
     timezone: string;
-    documents?: string[];
-  }): Promise<{ id: string; verificationStatus: string; message: string }> {
-    return api.post('/consultants', data);
-  },
-
-  async update(id: string, data: Partial<{
-    displayName: string;
-    bio: string;
-    specialties: string[];
-    languages: string[];
-    pricePerMinute: number;
-    currency: string;
-    timezone: string;
-    avatarUrl: string;
-  }>): Promise<Consultant> {
-    return api.patch(`/consultants/me`, data);
-  },
-
-  async updateAvailability(
-    id: string,
-    availability: Array<{
-      dayOfWeek: number;
-      startTime: string;
-      endTime: string;
-    }>,
-    exceptions: Array<{
-      date: string;
-      isAvailable: boolean;
-      reason?: string;
-    }>
-  ): Promise<void> {
-    await api.patch('/consultants/me/availability', { availability, exceptions });
-  },
-
-  async getConsultantAvailability(consultantId: string): Promise<{
-    availability: Array<{ dayOfWeek: number; startTime: string; endTime: string; isAvailable: boolean }>;
-    exceptions: Array<{ date: string; isAvailable: boolean; reason?: string }>;
+    availability: AvailabilityWindow[];
+    exceptions: AvailabilityException[];
   }> {
-    const response = await api.get<{ data: {
-      availability: Array<{ dayOfWeek: number; startTime: string; endTime: string; isAvailable: boolean }>;
-      exceptions: Array<{ date: string; isAvailable: boolean; reason?: string }>;
-    } }>(`/consultants/me/availability`);
-    return response.data;
+    return api.get('/consultants/me/availability');
   },
 
-  // Consultant Dashboard endpoints
-  async getDashboardOverview(): Promise<DashboardOverview> {
-    const response = await api.get<{ data: DashboardOverview }>('/consultants/me/dashboard');
-    return response.data;
+  async updateAvailability(data: {
+    timezone: string;
+    availability: AvailabilityWindow[];
+    exceptions: AvailabilityException[];
+  }): Promise<void> {
+    await api.patch('/consultants/me/availability', data);
   },
 
-  async getConsultantAppointments(params: AppointmentFilters = {}): Promise<PaginatedResponse<Appointment>> {
-    const searchParams = new URLSearchParams();
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null) {
-        searchParams.append(key, String(value));
-      }
-    });
-    const response = await api.get<{ data: BackendPaginatedResponse<Appointment> }>(`/consultants/me/appointments?${searchParams.toString()}`);
-    return transformPaginatedResponse(response.data);
+  async setAvailable(isAvailable: boolean): Promise<void> {
+    await api.patch('/consultants/me', { isAvailable });
   },
 
-  async getConsultantEarnings(params: { page?: number; limit?: number; fromDate?: string; toDate?: string } = {}): Promise<PaginatedResponse<{
-    id: string;
-    amount: number;
-    consultantEarning: number;
-    currency: string;
-    status: string;
-    paidAt: string | null;
-    appointment: {
-      id: string;
-      bookingReference: string;
-      scheduledAt: string;
-      user: { firstName: string; lastName: string };
-    };
-  }>> {
-    const searchParams = new URLSearchParams();
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null) {
-        searchParams.append(key, String(value));
-      }
-    });
-    const response = await api.get<{ data: BackendPaginatedResponse<any> }>(`/consultants/me/earnings?${searchParams.toString()}`);
-    return transformPaginatedResponse(response.data);
+  async getDashboard(): Promise<ConsultantDashboard> {
+    return api.get('/consultants/me/dashboard');
   },
 
-  async getConsultantReviews(params: { page?: number; limit?: number; rating?: number } = {}): Promise<PaginatedResponse<{
-    id: string;
-    rating: number;
-    title: string | null;
-    comment: string | null;
-    createdAt: string;
-    user: { firstName: string; lastName: string; avatarUrl: string | null };
-    appointment: { scheduledAt: string };
-    response?: { comment: string; createdAt: string };
-  }>> {
-    const searchParams = new URLSearchParams();
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null) {
-        searchParams.append(key, String(value));
-      }
-    });
-    const response = await api.get<{ data: BackendPaginatedResponse<any> }>(`/consultants/me/reviews?${searchParams.toString()}`);
-    return transformPaginatedResponse(response.data);
+  async getAppointments(
+    filters: { page?: number; limit?: number; status?: string; search?: string; fromDate?: string; toDate?: string } = {},
+  ): Promise<PaginatedResponse<ConsultantAppointment>> {
+    return toPage(
+      await api.get<ApiPage<unknown>>(`/consultants/me/appointments${toQuery(filters)}`),
+      toConsultantAppointment,
+    );
   },
 
-  async getConsultantPayouts(params: { page?: number; limit?: number } = {}): Promise<PaginatedResponse<{
-    id: string;
-    amount: number;
-    currency: string;
-    status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
-    bankDetails: any;
-    createdAt: string;
-    processedAt: string | null;
-  }>> {
-    const searchParams = new URLSearchParams();
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null) {
-        searchParams.append(key, String(value));
-      }
-    });
-    const response = await api.get<{ data: BackendPaginatedResponse<any> }>(`/consultants/me/payouts?${searchParams.toString()}`);
-    return transformPaginatedResponse(response.data);
+  async getEarnings(
+    filters: { page?: number; fromDate?: string; toDate?: string } = {},
+  ): Promise<PaginatedResponse<Earning>> {
+    return toPage(await api.get<ApiPage<any>>(`/consultants/me/earnings${toQuery(filters)}`), (payment) => ({
+      ...payment,
+      amount: Number(payment.amount),
+      platformFee: Number(payment.platformFee),
+      consultantEarning: Number(payment.consultantEarning),
+    }));
   },
 
-  async requestPayout(amount: number, bankDetails: any): Promise<{ id: string; amount: number; currency: string; status: string }> {
-    return api.post('/consultants/me/payout', { amount, bankDetails });
+  async getReviews(
+    filters: { page?: number; rating?: string } = {},
+  ): Promise<PaginatedResponse<Review> & { ratingCounts: Record<string, number> }> {
+    const page = await api.get<ApiPage<Review> & { ratingCounts: Record<string, number> }>(
+      `/consultants/me/reviews${toQuery(filters)}`,
+    );
+    return { ...toPage(page), ratingCounts: page.ratingCounts };
   },
 
   async respondToReview(reviewId: string, comment: string): Promise<void> {
     await api.post(`/consultants/me/reviews/${reviewId}/respond`, { comment });
   },
 
-  // Calendar Export
-  async exportCalendar(params: CalendarExportParams = {}): Promise<CalendarExportResponse> {
-    const searchParams = new URLSearchParams();
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null) {
-        searchParams.append(key, String(value));
-      }
-    });
-    return api.get(`/consultants/me/calendar/export?${searchParams.toString()}`);
+  async getPayouts(filters: { page?: number } = {}): Promise<PaginatedResponse<Payout>> {
+    return toPage(await api.get<ApiPage<Payout>>(`/consultants/me/payouts${toQuery(filters)}`));
   },
 
-  // Admin endpoints
-  async getPending(filters: { page?: number; limit?: number } = {}): Promise<PaginatedResponse<Consultant>> {
-    const params = new URLSearchParams();
-    Object.entries(filters).forEach(([key, value]) => {
-      if (value !== undefined && value !== null) {
-        params.append(key, String(value));
-      }
-    });
-    return api.get(`/consultants/pending?${params.toString()}`);
+  async requestPayout(data: { amount: number; currency: string; bankDetails: BankDetails }): Promise<void> {
+    await api.post('/consultants/me/payout', data);
   },
 
-  async verify(id: string, notes?: string): Promise<Consultant> {
-    return api.post(`/consultants/${id}/verify`, { notes });
-  },
-
-  async reject(id: string, reason: string): Promise<Consultant> {
-    return api.post(`/consultants/${id}/reject`, { reason });
+  async exportCalendar(): Promise<CalendarExportResponse> {
+    return api.get('/consultants/me/calendar/export');
   },
 
   /** Create a review for a completed appointment with this consultant. */

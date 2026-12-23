@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
-import Script from 'next/script';
 import { ThemeProvider } from '@/components/providers/theme-provider';
 import { QueryProvider } from '@/components/providers/query-provider';
 import { AuthProvider } from '@/components/providers/auth-provider';
@@ -60,25 +59,6 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <head>
-        {/* Stripe.js - loaded on all pages for payment */}
-        <Script
-          src="https://js.stripe.com/v3/"
-          strategy="lazyOnload"
-        />
-        {/* Razorpay.js - loaded on all pages for payment */}
-        <Script
-          src="https://checkout.razorpay.com/v1/checkout.js"
-          strategy="lazyOnload"
-        />
-        {/* PayPal SDK - loaded on all pages for payment */}
-        {process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID && (
-          <Script
-            src={`https://www.paypal.com/sdk/js?client-id=${process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID}&currency=USD`}
-            strategy="lazyOnload"
-          />
-        )}
-      </head>
       <body className={`${inter.variable} font-sans antialiased`}>
         <a href="#main-content" className="skip-link">
           Skip to main content

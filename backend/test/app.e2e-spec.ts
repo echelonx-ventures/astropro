@@ -104,7 +104,7 @@ describe('App (e2e)', () => {
   };
 
   const mockPaymentsService = {
-    createPaymentIntent: jest.fn().mockResolvedValue({ id: 'test-payment' }),
+    createCheckout: jest.fn().mockResolvedValue({ paymentId: 'test-payment' }),
     confirmPayment: jest.fn().mockResolvedValue({}),
     refundPayment: jest.fn().mockResolvedValue({}),
     getUserPayments: jest.fn().mockResolvedValue({ items: [], total: 0, page: 1, limit: 20, pages: 0 }),
@@ -197,7 +197,7 @@ describe('App (e2e)', () => {
   };
 
   const mockPaymentsServiceForQueue = {
-    createPaymentIntent: jest.fn().mockResolvedValue({ id: 'test-payment' }),
+    createCheckout: jest.fn().mockResolvedValue({ paymentId: 'test-payment' }),
     confirmPayment: jest.fn().mockResolvedValue({}),
     refundPayment: jest.fn().mockResolvedValue({}),
     getUserPayments: jest.fn().mockResolvedValue({ items: [], total: 0, page: 1, limit: 20, pages: 0 }),
@@ -357,10 +357,10 @@ describe('App (e2e)', () => {
         });
     });
 
-    it('POST /api/v1/auth/oauth/link requires authentication', () => {
+    it('POST /api/v1/auth/oauth/2fa needs a Google sign-in first', () => {
       return request(app.getHttpServer())
-        .post('/api/v1/auth/oauth/link')
-        .send({ provider: 'google', providerId: '123', accessToken: 'token' })
+        .post('/api/v1/auth/oauth/2fa')
+        .send({ code: '123456' })
         .expect(401);
     });
   });

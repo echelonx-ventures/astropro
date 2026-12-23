@@ -1,363 +1,247 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { UserStatus, UserRole, VerificationStatus } from '@prisma/client';
-import { createHash } from 'crypto';
-import * as fs from 'fs/promises';
-import * as path from 'path';
-import { Prisma } from '@prisma/client';
+import { Prisma, UserRole, UserStatus } from '@prisma/client';
+import { AuthService } from '../auth/auth.service';
+import { EarningsService } from '../consultants/earnings.service';
+import { DocumentsService } from '../documents/documents.service';
+import { DeleteAccountDto } from './dto/delete-account.dto';
 
-interface UserWithRelations {
-  id: string;
-  email: string;
-  emailVerifiedAt: Date | null;
-  passwordHash: string | null;
-  firstName: string;
-  lastName: string;
-  phone: string | null;
-  avatarUrl: string | null;
-  role: UserRole;
-  status: UserStatus;
-  timezone: string;
-  locale: string;
-  currency: string;
-  twoFactorEnabled: boolean;
-  twoFactorSecret: string | null;
-  twoFactorBackupCodes: string | null;
-  lastLoginAt: Date | null;
-  lastLoginIp: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-  deletedAt: Date | null;
+/**
+ * What a person gets when they download their data. Listed field by field, so
+ * that a new column (a token, a storage path) never ends up in it by accident.
+ */
+const EXPORT = {
+  email: true,
+  emailVerifiedAt: true,
+  firstName: true,
+  lastName: true,
+  phone: true,
+  role: true,
+  timezone: true,
+  locale: true,
+  currency: true,
+  twoFactorEnabled: true,
+  lastLoginAt: true,
+  lastLoginIp: true,
+  createdAt: true,
+  preferences: {
+    select: {
+      emailNotifications: true,
+      smsNotifications: true,
+      pushNotifications: true,
+      appointmentReminderMinutes: true,
+      theme: true,
+    },
+  },
+  oauthAccounts: { select: { provider: true, createdAt: true } },
+  refreshTokens: { select: { createdAt: true, ipAddress: true, userAgent: true }, orderBy: { createdAt: 'desc' } },
+  consents: { select: { consentType: true, status: true, version: true, grantedAt: true, revokedAt: true } },
+  kycRecords: {
+    select: { documentType: true, documentNumber: true, status: true, reviewNotes: true, createdAt: true },
+  },
+  appointments: {
+    select: {
+      bookingReference: true,
+      domain: true,
+      status: true,
+      scheduledAt: true,
+      durationMinutes: true,
+      notes: true,
+      cancellationReason: true,
+      amountCharged: true,
+      currency: true,
+      consultant: { select: { user: { select: { firstName: true, lastName: true } } } },
+    },
+    orderBy: { scheduledAt: 'desc' },
+  },
+  payments: {
+    select: {
+      paymentReference: true,
+      type: true,
+      amount: true,
+      taxAmount: true,
+      currency: true,
+      status: true,
+      paymentMethod: true,
+      refundedAmount: true,
+      paidAt: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: 'desc' },
+  },
+  invoices: { select: { invoiceNumber: true, totalAmount: true, currency: true, status: true, issuedAt: true } },
+  documents: {
+    where: { status: { not: 'DELETED' } },
+    select: { name: true, mimeType: true, sizeBytes: true, createdAt: true },
+  },
+  reviews: { select: { rating: true, title: true, comment: true, response: true, createdAt: true } },
+  messages: { select: { body: true, createdAt: true }, orderBy: { createdAt: 'desc' } },
+  chatSessions: {
+    select: {
+      domain: true,
+      title: true,
+      createdAt: true,
+      messages: { select: { role: true, content: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
+    },
+  },
+  notifications: { select: { title: true, message: true, createdAt: true }, orderBy: { createdAt: 'desc' } },
+  referralCode: { select: { code: true, usageCount: true } },
   consultant: {
-    id: string;
-    userId: string;
-    domain: string;
-    bio: string | null;
-    tagline: string | null;
-    yearsOfExperience: number;
-    hourlyRate: Prisma.Decimal;
-    consultationFee: Prisma.Decimal;
-    currency: string;
-    ratingAvg: Prisma.Decimal;
-    ratingCount: number;
-    totalConsultations: number;
-    verificationStatus: VerificationStatus;
-    verifiedAt: Date | null;
-    verifiedBy: string | null;
-    licenseNumber: string | null;
-    licenseExpiry: Date | null;
-    isAvailable: boolean;
-    maxDailyAppointments: number;
-    appointmentDurationMinutes: number;
-    cancellationPolicyHours: number;
-    createdAt: Date;
-    updatedAt: Date;
-    availability: any[];
-    exceptions: any[];
-    reviews: any[];
-    payouts: any[];
-  } | null;
-  appointments: any[];
-  payments: any[];
-  documents: any[];
-  documentShares: any[];
-  notifications: any[];
-  reviews: any[];
-  oauthAccounts: any[];
-  refreshTokens: any[];
-  auditLogs: any[];
-  consents: any[];
-  preferences: any;
-}
+    select: {
+      domain: true,
+      bio: true,
+      tagline: true,
+      yearsOfExperience: true,
+      hourlyRate: true,
+      consultationFee: true,
+      currency: true,
+      licenseNumber: true,
+      licenseExpiry: true,
+      verificationStatus: true,
+      createdAt: true,
+      specialties: { select: { name: true } },
+      availability: { select: { dayOfWeek: true, startTime: true, endTime: true, isAvailable: true } },
+      exceptions: { select: { date: true, isAvailable: true, startTime: true, endTime: true, reason: true } },
+      // Customers are left out: their data is not this person's to take along.
+      appointments: {
+        select: { bookingReference: true, status: true, scheduledAt: true, durationMinutes: true },
+        orderBy: { scheduledAt: 'desc' },
+      },
+      reviews: { select: { rating: true, title: true, comment: true, response: true, createdAt: true } },
+      payouts: { select: { payoutReference: true, amount: true, currency: true, status: true, createdAt: true } },
+    },
+  },
+} satisfies Prisma.UserSelect;
 
 /**
  * Compliance service for GDPR and data protection operations.
  *
  * - Data Export: Generates a comprehensive JSON export of all user data
- * - Account Deletion: Implements right to erasure (GDPR Article 17)
- * Both operations are audited and logged.
+ * - Account deletion: right to erasure (GDPR Article 17)
  */
 @Injectable()
 export class ComplianceService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private auth: AuthService,
+    private documents: DocumentsService,
+    private earnings: EarningsService,
+  ) {}
 
-  /**
-   * Generate a complete data export for a user (GDPR Article 15 - Right of Access).
-   * Returns a JSON object with all user data across all related tables.
-   */
-  async exportUserData(userId: string): Promise<Record<string, unknown>> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      include: {
-        preferences: true,
-        consultant: {
-          include: {
-            availability: true,
-            exceptions: true,
-            reviews: true,
-            payouts: true,
-          },
-        },
-        appointments: {
-          include: {
-            consultant: { select: { id: true, user: { select: { firstName: true, lastName: true } } } },
-            payments: true,
-          },
-        },
-        payments: {
-          include: { appointment: { select: { id: true, bookingReference: true, scheduledAt: true } } },
-        },
-        documents: {
-          include: { shares: true },
-        },
-        documentShares: {
-          include: { document: true },
-        },
-        notifications: true,
-        reviews: {
-          include: { appointment: { select: { id: true, bookingReference: true } } },
-        },
-        oauthAccounts: true,
-        refreshTokens: {
-          select: {
-            id: true,
-            tokenHash: true,
-            expiresAt: true,
-            revokedAt: true,
-            createdAt: true,
-            ipAddress: true,
-            userAgent: true,
-          },
-        },
-        auditLogs: {
-          orderBy: { createdAt: 'desc' },
-          take: 1000,
-        },
-        consents: true,
-      },
-    }) as UserWithRelations | null;
-
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
-
-    // Remove sensitive fields from the export
-    const { passwordHash, twoFactorSecret, twoFactorBackupCodes, ...safeUser } = user;
-
-    // Also sanitize consultant data if present
-    let safeConsultant: Record<string, unknown> | null = null;
-    if (user.consultant) {
-      const { userId: _, ...consultantData } = user.consultant;
-      safeConsultant = consultantData as Record<string, unknown>;
-    }
-
-    // Sanitize payments - remove gateway-specific sensitive data
-    const safePayments = user.payments.map((p) => {
-      const { gatewayPaymentId, gatewayCustomerId, ...safe } = p;
-      return safe;
+  /** Everything we hold about the person, for themself (GDPR Articles 15 and 20). */
+  async exportUserData(userId: string) {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: EXPORT });
+    await this.prisma.auditLog.create({
+      data: { userId, action: 'DATA_EXPORTED', entityType: 'User', entityId: userId },
     });
-
-    // Sanitize notifications
-    const safeNotifications = user.notifications.map((n) => {
-      const { userId: _, ...safe } = n;
-      return safe;
-    });
-
+    const { refreshTokens, chatSessions, messages, kycRecords, oauthAccounts, ...rest } = user;
     return {
       exportedAt: new Date().toISOString(),
-      exportVersion: '1.0',
-      user: safeUser,
-      consultant: safeConsultant,
-      appointments: user.appointments,
-      payments: safePayments,
-      documents: user.documents,
-      documentShares: user.documentShares,
-      notifications: safeNotifications,
-      reviews: user.reviews,
-      oauthAccounts: user.oauthAccounts.map((o) => {
-        const { accessToken, refreshToken, ...safe } = o;
-        return safe;
-      }),
-      refreshTokens: user.refreshTokens,
-      auditLogs: user.auditLogs,
-      consents: user.consents,
-      preferences: user.preferences,
+      ...rest,
+      signIns: refreshTokens,
+      connectedAccounts: oauthAccounts,
+      identityChecks: kycRecords,
+      messagesSent: messages,
+      aiChats: chatSessions,
     };
   }
 
   /**
-   * Save data export to a file and return the file path.
-   * In production, this could be stored in S3 and a presigned URL returned.
-   */
-  async saveExportToFile(userId: string, data: Record<string, unknown>): Promise<string> {
-    const exportDir = path.join(process.cwd(), '.data-exports', userId);
-    await fs.mkdir(exportDir, { recursive: true });
-
-    const filename = `export-${userId}-${Date.now()}.json`;
-    const filepath = path.join(exportDir, filename);
-
-    await fs.writeFile(filepath, JSON.stringify(data, null, 2));
-
-    return filepath;
-  }
-
-  /**
-   * Delete user account and all associated data (GDPR Article 17 - Right to Erasure).
+   * Closes the account of the person themself and erases their personal data.
    *
-   * This is a hard delete that removes:
-   * - User record (after anonymizing email)
-   * - All related data via cascade or explicit deletion
-   * - Audit log entry for compliance
-   *
-   * Note: Some data may be retained for legal/financial obligations
-   * (e.g., payment records for tax purposes). Those are anonymized rather than deleted.
+   * Appointments, payments, invoices and payouts stay, because the other side
+   * and the tax office need them, but they then belong to a nameless user.
    */
-  async deleteUserAccount(userId: string, confirmationToken: string): Promise<{ deleted: boolean; anonymized: string[] }> {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
+  async deleteOwnAccount(userId: string, proof: DeleteAccountDto): Promise<void> {
+    await this.assertNothingOpen(userId);
+    await this.auth.confirmIdentity(userId, proof.password, proof.code);
 
-    // Verify confirmation token (hash of user ID + timestamp)
-    const expectedToken = createHash('sha256').update(`${userId}:${user.email}:delete`).digest('hex');
-    if (confirmationToken !== expectedToken) {
-      throw new BadRequestException('Invalid confirmation token');
-    }
+    const files = await this.prisma.$transaction(async (tx) => {
+      const documents = await tx.document.findMany({ where: { ownerId: userId }, select: { storageKey: true } });
+      await tx.documentShare.deleteMany({ where: { OR: [{ sharedWith: userId }, { sharedBy: userId }] } });
+      await tx.document.deleteMany({ where: { ownerId: userId } });
+      await tx.kycRecord.deleteMany({ where: { userId } });
+      await tx.message.deleteMany({ where: { senderId: userId } });
+      await tx.aiChatSession.deleteMany({ where: { userId } });
+      await tx.notification.deleteMany({ where: { userId } });
+      await tx.oauthAccount.deleteMany({ where: { userId } });
+      await tx.refreshToken.deleteMany({ where: { userId } });
+      await tx.passwordResetToken.deleteMany({ where: { userId } });
+      await tx.consent.deleteMany({ where: { userId } });
+      await tx.userPreferences.deleteMany({ where: { userId } });
+      await tx.referralCode.deleteMany({ where: { userId } });
 
-    const anonymized: string[] = [];
+      await tx.appointment.updateMany({ where: { userId }, data: { notes: null } });
+      // The stars stay, or a consultant's rating would change; the words go.
+      await tx.review.updateMany({ where: { userId }, data: { title: null, comment: null } });
+      await tx.auditLog.updateMany({ where: { userId }, data: { ipAddress: null, userAgent: null } });
 
-    await this.prisma.$transaction(async (tx) => {
-      // 1. Anonymize payments (retain for financial compliance, remove PII)
-      await tx.payment.updateMany({
+      await tx.consultantAvailability.deleteMany({ where: { consultant: { userId } } });
+      await tx.availabilityException.deleteMany({ where: { consultant: { userId } } });
+      await tx.consultant.updateMany({
         where: { userId },
-        data: {
-          userId: `deleted-${userId}`,
-          paymentReference: `deleted-${Date.now()}`,
-        },
+        data: { isAvailable: false, bio: null, tagline: null, licenseNumber: null, licenseExpiry: null },
       });
-      anonymized.push('payments');
 
-      // 2. Anonymize appointments (retain for consultant records, remove PII)
-      await tx.appointment.updateMany({
-        where: { userId },
-        data: {
-          userId: `deleted-${userId}`,
-          bookingReference: `deleted-${Date.now()}`,
-        },
-      });
-      anonymized.push('appointments');
-
-      // 3. Delete user documents and shares
-      await tx.documentShare.deleteMany({
-        where: { sharedWith: userId },
-      });
-      await tx.document.deleteMany({
-        where: { ownerId: userId },
-      });
-      anonymized.push('documents');
-
-      // 4. Delete notifications
-      await tx.notification.deleteMany({
-        where: { userId },
-      });
-      anonymized.push('notifications');
-
-      // 5. Delete reviews authored by user
-      await tx.review.deleteMany({
-        where: { userId },
-      });
-      anonymized.push('reviews');
-
-      // 6. Delete OAuth accounts
-      await tx.oauthAccount.deleteMany({
-        where: { userId },
-      });
-      anonymized.push('oauth_accounts');
-
-      // 7. Delete refresh tokens
-      await tx.refreshToken.deleteMany({
-        where: { userId },
-      });
-      anonymized.push('refresh_tokens');
-
-      // 8. Delete consents
-      await tx.consent.deleteMany({
-        where: { userId },
-      });
-      anonymized.push('consents');
-
-      // 9. Delete preferences
-      await tx.userPreferences.deleteMany({
-        where: { userId },
-      });
-      anonymized.push('preferences');
-
-      // 10. If consultant, handle consultant data
-      const consultant = await tx.consultant.findUnique({ where: { userId } });
-      if (consultant) {
-        // Delete consultant availability, exceptions, reviews received, payouts
-        await tx.consultantAvailability.deleteMany({ where: { consultantId: consultant.id } });
-        await tx.availabilityException.deleteMany({ where: { consultantId: consultant.id } });
-        await tx.review.deleteMany({ where: { consultantId: consultant.id } });
-        await tx.consultantPayout.deleteMany({ where: { consultantId: consultant.id } });
-
-        // Anonymize consultant profile - hourlyRate is Decimal, set to 0
-        await tx.consultant.update({
-          where: { id: consultant.id },
-          data: {
-            userId: `deleted-${userId}`,
-            bio: '[Deleted]',
-            hourlyRate: new Prisma.Decimal(0),
-            consultationFee: new Prisma.Decimal(0),
-            ratingAvg: new Prisma.Decimal(0),
-            ratingCount: 0,
-            totalConsultations: 0,
-            verificationStatus: VerificationStatus.REJECTED,
-          },
-        });
-        anonymized.push('consultant_profile');
-      }
-
-      // 11. Finally, anonymize the user record (soft delete with PII removal)
       await tx.user.update({
         where: { id: userId },
         data: {
-          email: `deleted_${Date.now()}_${userId}@deleted.local`,
+          // Frees the address, so the person can sign up again.
+          email: `deleted_${userId}@deleted.invalid`,
+          emailVerifiedAt: null,
           firstName: 'Deleted',
           lastName: 'User',
           phone: null,
+          phoneVerifiedAt: null,
           avatarUrl: null,
           passwordHash: null,
+          twoFactorEnabled: false,
           twoFactorSecret: null,
           twoFactorBackupCodes: null,
-          twoFactorEnabled: false,
+          lastLoginIp: null,
           status: UserStatus.DELETED,
           deletedAt: new Date(),
-          role: UserRole.USER, // downgrade role
         },
       });
-      anonymized.push('user_profile');
-
-      // 12. Create audit log for compliance
       await tx.auditLog.create({
-        data: {
-          userId: `deleted-${userId}`,
-          action: 'GDPR_ACCOUNT_DELETION',
-          entityType: 'User',
-          entityId: userId,
-          metadata: { originalEmail: user.email, anonymizedFields: anonymized },
-        },
+        data: { userId, action: 'ACCOUNT_DELETED_BY_OWNER', entityType: 'User', entityId: userId },
       });
+      return documents.map(({ storageKey }) => storageKey);
     });
 
-    return { deleted: true, anonymized };
+    // Only once the records are gone: a file cannot be brought back if they are not.
+    await this.documents.removeFiles(files);
   }
 
-  /**
-   * Generate a confirmation token for account deletion.
-   * This ensures the user explicitly confirms the deletion.
-   */
-  generateDeletionToken(userId: string, email: string): string {
-    return createHash('sha256').update(`${userId}:${email}:delete`).digest('hex');
+  /** Nobody may lose an appointment or money by closing an account. */
+  private async assertNothingOpen(userId: string): Promise<void> {
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { role: true, consultant: { select: { id: true } } },
+    });
+    if (user.role === UserRole.SUPER_ADMIN) {
+      const others = await this.prisma.user.count({
+        where: { role: UserRole.SUPER_ADMIN, status: UserStatus.ACTIVE, id: { not: userId } },
+      });
+      if (!others) throw new BadRequestException('You are the only super admin, so this account must stay');
+    }
+
+    const upcoming = await this.prisma.appointment.count({
+      where: {
+        status: { in: ['PENDING', 'CONFIRMED', 'IN_PROGRESS', 'RESCHEDULED'] },
+        endsAt: { gt: new Date() },
+        OR: [{ userId }, { consultant: { userId } }],
+      },
+    });
+    if (upcoming > 0) throw new BadRequestException(`Cancel your upcoming appointments first (${upcoming})`);
+
+    if (user.consultant) {
+      const balances = await this.earnings.getBalances(user.consultant.id);
+      if (balances.some((b) => b.available > 0 || b.inPayout > 0 || b.upcoming > 0)) {
+        throw new BadRequestException(
+          'You still have earnings that were not paid out. Request a payout and wait for it, or contact support if the amount is too small',
+        );
+      }
+    }
   }
 }

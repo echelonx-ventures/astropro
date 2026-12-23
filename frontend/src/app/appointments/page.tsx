@@ -69,7 +69,7 @@ export default function AppointmentsPage() {
   const fetchAppointments = async () => {
     try {
       setIsLoading(true);
-      const statusFilter = activeTab === 'upcoming' ? 'PENDING,CONFIRMED' : 'COMPLETED,CANCELLED,NO_SHOW';
+      const statusFilter = activeTab === 'upcoming' ? 'PENDING,CONFIRMED,RESCHEDULED,IN_PROGRESS' : 'COMPLETED,CANCELLED,NO_SHOW';
       const data = await appointmentsApi.findAll({
         ...filters,
         page,
@@ -126,12 +126,14 @@ export default function AppointmentsPage() {
         return <Badge variant="destructive">Cancelled</Badge>;
       case 'NO_SHOW':
         return <Badge variant="destructive">No Show</Badge>;
+      case 'RESCHEDULED':
+        return <Badge variant="warning">Rescheduled</Badge>;
       default:
         return <Badge variant="outline">{status}</Badge>;
     }
   };
 
-  const canCancel = (status: string) => ['PENDING', 'CONFIRMED'].includes(status);
+  const canCancel = (status: string) => ['PENDING', 'CONFIRMED', 'RESCHEDULED'].includes(status);
 
   if (authLoading) {
     return (
@@ -172,7 +174,10 @@ export default function AppointmentsPage() {
             </p>
           </div>
 
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="mb-6">
+          <Tabs value={activeTab} onValueChange={(tab) => {
+            setActiveTab(tab);
+            setPage(1);
+          }} className="mb-6">
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="upcoming">
                 <Calendar className="mr-2 h-4 w-4" />

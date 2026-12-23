@@ -15,9 +15,10 @@ export interface AppointmentReminderJob {
 }
 
 export interface PaymentRetryJob {
+  /** checkout: has it been paid by now? refund: money still owed to the customer. */
+  kind: 'checkout' | 'refund';
   paymentId: string;
   attempt: number;
-  maxAttempts: number;
 }
 
 export interface NotificationJob {
@@ -65,9 +66,11 @@ export class QueueService {
   async addPaymentRetry(job: PaymentRetryJob, delay: number): Promise<void> {
     await this.paymentRetryQueue.add('retry-payment', job, {
       delay,
-      jobId: `payment-retry-${job.paymentId}-${job.attempt}`,
+      jobId: `payment-${job.kind}-${job.paymentId}-${job.attempt}`,
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 60_000 },
     });
-    this.logger.log(`Scheduled payment retry ${job.attempt}/${job.maxAttempts} for payment ${job.paymentId} in ${delay}ms`);
+    this.logger.log(`Scheduled ${job.kind} recheck ${job.attempt} for payment ${job.paymentId} in ${delay}ms`);
   }
 
   async addNotification(job: NotificationJob, delay = 0): Promise<void> {

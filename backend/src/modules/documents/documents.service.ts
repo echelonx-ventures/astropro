@@ -1,16 +1,19 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
-import { Prisma, DocumentStatus, AccessLevel, UserStatus } from '@prisma/client';
+import { AccessLevel, AppointmentStatus, DocumentStatus, Prisma, UserStatus } from '@prisma/client';
 import { createCipheriv, createDecipheriv, randomBytes, createHash, createSign } from 'crypto';
 import { extname } from 'path';
-import { mkdir, writeFile, readFile, unlink } from 'fs/promises';
+import { mkdir, writeFile, readFile, unlink, rm } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { ShareDocumentDto, ListDocumentsQueryDto } from './dto/document.dto';
 import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { createPresignedPost, PresignedPost } from '@aws-sdk/s3-presigned-post';
 import { QueueService } from '../../queue/queue.service';
+
+/** encryptionKeyId of files encrypted with DOCUMENTS_ENCRYPTION_KEY. */
+const OWN_KEY = 'aes-256-gcm';
 
 /** Shape of the file object produced by FileInterceptor (multer). */
 export interface UploadedFileData {
@@ -89,9 +92,10 @@ export class DocumentsService {
   /** Store an uploaded file and register it for its owner. */
   async uploadDocument(
     ownerId: string,
-    file: UploadedFileData,
+    file: UploadedFileData | undefined,
     meta: { name?: string; appointmentId?: string },
   ) {
+    if (!file) throw new BadRequestException('Choose a file to upload');
     const allowedTypes = this.config.get<string[]>('storage.allowedMimeTypes') ?? [];
     const maxSize = this.config.get<number>('storage.maxFileSize') ?? 50 * 1024 * 1024;
 
@@ -100,6 +104,13 @@ export class DocumentsService {
     }
     if (file.size > maxSize) {
       throw new BadRequestException(`File exceeds the maximum size of ${maxSize} bytes`);
+    }
+
+    if (meta.appointmentId) {
+      const isTheirs = await this.prisma.appointment.count({
+        where: { id: meta.appointmentId, OR: [{ userId: ownerId }, { consultant: { userId: ownerId } }] },
+      });
+      if (!isTheirs) throw new NotFoundException('Appointment not found');
     }
 
     // In production, refuse to store anything unencrypted.
@@ -119,8 +130,9 @@ export class DocumentsService {
     const extension = extname(file.originalname).slice(0, 10).toLowerCase() || '.bin';
     const storageKey = `${ownerId}/${randomBytes(16).toString('hex')}${extension}`;
 
-    const buffer = this.encrypt(file.buffer);
-    const encryptionKeyId = this.s3Enabled ? 's3:sse' : this.encryptionKey ? 'aes-256-gcm' : 'none';
+    // S3 encrypts by itself, and its direct download links must give the plain file.
+    const encryptionKeyId = this.s3Enabled ? 's3:sse' : this.encryptionKey ? OWN_KEY : 'none';
+    const buffer = encryptionKeyId === OWN_KEY ? this.encrypt(file.buffer) : file.buffer;
     await this.putObject(storageKey, buffer);
 
     const document = await this.prisma.document.create({
@@ -359,8 +371,7 @@ export class DocumentsService {
   async downloadDocument(userId: string, documentId: string, ip?: string, ua?: string) {
     const doc = await this.getAccessibleDocument(userId, documentId, AccessLevel.DOWNLOAD);
 
-    const encrypted = await this.getObject(doc.storageKey);
-    const buffer = this.decrypt(encrypted);
+    const buffer = await this.readStored(doc);
 
     return {
       document: {
@@ -373,21 +384,25 @@ export class DocumentsService {
     };
   }
 
+  /** For staff reviewing identity documents. The caller checks the role. */
+  async readForReview(documentId: string) {
+    const document = await this.prisma.document.findUnique({ where: { id: documentId } });
+    if (!document || document.status === DocumentStatus.DELETED) throw new NotFoundException('Document not found');
+    return { document, buffer: await this.readStored(document) };
+  }
+
   /** Share a document with another user at a given access level. */
   async shareDocument(ownerId: string, documentId: string, dto: ShareDocumentDto) {
-    const doc = await this.prisma.document.findFirst({
-      where: { id: documentId, ownerId, status: DocumentStatus.ACTIVE },
-    });
-    if (!doc) throw new NotFoundException('Document not found');
+    const doc = await this.findOwnDocument(ownerId, documentId);
 
     const recipient = await this.prisma.user.findFirst({
       where: {
-        OR: [{ id: dto.sharedWith }, { email: dto.sharedWith }],
+        OR: [{ id: dto.sharedWith }, { email: dto.sharedWith.trim().toLowerCase() }],
         status: UserStatus.ACTIVE,
       },
     });
-    if (!recipient) throw new BadRequestException('Recipient not found or inactive');
-    if (recipient.id === ownerId) throw new BadRequestException('Cannot share a document with yourself');
+    if (!recipient) throw new BadRequestException('Nobody with that email has an account here');
+    if (recipient.id === ownerId) throw new BadRequestException('This is your own account');
 
     const share = await this.prisma.documentShare.upsert({
       where: { documentId_sharedWith: { documentId, sharedWith: recipient.id } },
@@ -405,7 +420,51 @@ export class DocumentsService {
     });
 
     await this.audit(ownerId, 'document.share', 'document', documentId, { sharedWith: recipient.id });
+    // A message that cannot be queued must not undo the share.
+    try {
+      const owner = await this.prisma.user.findUniqueOrThrow({
+        where: { id: ownerId },
+        select: { firstName: true, lastName: true },
+      });
+      await this.queueService.addNotification({
+        userId: recipient.id,
+        type: 'document_shared',
+        title: 'A document was shared with you',
+        body: `${owner.firstName} ${owner.lastName} shared "${doc.name}" with you. You find it under Documents.`,
+        data: { documentId },
+        channels: ['in_app'],
+      });
+    } catch (error) {
+      this.logger.error(`Share message could not be queued: ${(error as Error).message}`);
+    }
     return share;
+  }
+
+  async unshareDocument(ownerId: string, documentId: string, userId: string) {
+    const { count } = await this.prisma.documentShare.deleteMany({
+      where: { documentId, sharedWith: userId, document: { ownerId } },
+    });
+    if (!count) throw new NotFoundException('This document is not shared with that person');
+    await this.audit(ownerId, 'document.unshare', 'document', documentId, { sharedWith: userId });
+    return { shared: false };
+  }
+
+  /** The other side of each appointment, for customers and consultants alike. */
+  async listContacts(userId: string) {
+    const person = { select: { id: true, firstName: true, lastName: true, status: true } };
+    const appointments = await this.prisma.appointment.findMany({
+      where: {
+        status: { not: AppointmentStatus.CANCELLED },
+        OR: [{ userId }, { consultant: { userId } }],
+      },
+      orderBy: { scheduledAt: 'desc' },
+      take: 200,
+      select: { user: person, consultant: { select: { user: person } } },
+    });
+    const people = appointments
+      .map(({ user, consultant }) => (user.id === userId ? consultant.user : user))
+      .filter(({ id, status }) => id !== userId && status === UserStatus.ACTIVE);
+    return [...new Map(people.map(({ id, firstName, lastName }) => [id, { id, firstName, lastName }])).values()];
   }
 
   async listUserDocuments(userId: string, query: ListDocumentsQueryDto) {
@@ -414,6 +473,7 @@ export class DocumentsService {
     const ownedWhere: Prisma.DocumentWhereInput = {
       status: { not: DocumentStatus.DELETED },
       ownerId: userId,
+      id: { notIn: await this.identityDocumentIds(userId) },
     };
     const sharedWhere: Prisma.DocumentWhereInput = {
       status: { not: DocumentStatus.DELETED },
@@ -434,24 +494,72 @@ export class DocumentsService {
         select: {
           id: true, name: true, mimeType: true, sizeBytes: true, extension: true,
           status: true, version: true, createdAt: true, ownerId: true, appointmentId: true,
+          owner: { select: { firstName: true, lastName: true } },
+          shares: {
+            select: {
+              sharedWith: true,
+              accessLevel: true,
+              sharedWithUser: { select: { firstName: true, lastName: true } },
+            },
+          },
         },
       }),
       this.prisma.document.count({ where }),
     ]);
-    return { items, total, page, limit, pages: Math.ceil(total / limit) };
+    return {
+      items: items.map(({ shares, owner, ...document }) => {
+        const isOwner = document.ownerId === userId;
+        return {
+          ...document,
+          isOwner,
+          ownerName: `${owner.firstName} ${owner.lastName}`,
+          canDownload:
+            isOwner || shares.some((s) => s.sharedWith === userId && s.accessLevel === AccessLevel.DOWNLOAD),
+          // Who else can see it is the owner's business only.
+          sharedWith: isOwner
+            ? shares.map((s) => ({ id: s.sharedWith, name: `${s.sharedWithUser.firstName} ${s.sharedWithUser.lastName}` }))
+            : [],
+        };
+      }),
+      total, page, limit, pages: Math.ceil(total / limit) };
   }
 
   /** Soft-delete (mark DELETED) — the object stays until a retention job removes it. */
   async deleteDocument(userId: string, documentId: string) {
-    const doc = await this.prisma.document.findFirst({ where: { id: documentId, ownerId: userId } });
-    if (!doc) throw new NotFoundException('Document not found');
-
+    await this.findOwnDocument(userId, documentId);
     await this.prisma.document.update({
       where: { id: documentId },
       data: { status: DocumentStatus.DELETED, isLatest: false },
     });
     await this.audit(userId, 'document.delete', 'document', documentId, {});
     return { deleted: true };
+  }
+
+  /** Removes stored files for good. One that fails is logged, so that it can be removed by hand. */
+  async removeFiles(storageKeys: string[]): Promise<void> {
+    for (const key of storageKeys) {
+      try {
+        await this.removeObject(key);
+      } catch (error) {
+        this.logger.error(`Stored file ${key} could not be removed: ${(error as Error).message}`);
+      }
+    }
+  }
+
+  private async findOwnDocument(ownerId: string, documentId: string) {
+    const doc = await this.prisma.document.findFirst({
+      where: { id: documentId, ownerId, status: DocumentStatus.ACTIVE },
+    });
+    if (!doc || (await this.identityDocumentIds(ownerId)).includes(documentId)) {
+      throw new NotFoundException('Document not found');
+    }
+    return doc;
+  }
+
+  /** Papers sent for an identity check: kept for the reviewers, not to be shared or deleted here. */
+  private async identityDocumentIds(userId: string): Promise<string[]> {
+    const records = await this.prisma.kycRecord.findMany({ where: { userId }, select: { documentFrontUrl: true } });
+    return records.flatMap(({ documentFrontUrl }) => documentFrontUrl ?? []);
   }
 
   private async getAccessibleDocument(userId: string, documentId: string, level: AccessLevel) {
@@ -473,9 +581,15 @@ export class DocumentsService {
     return doc;
   }
 
+  /** The file as it was uploaded. Each document records how it was stored. */
+  private async readStored(doc: { storageKey: string; encryptionKeyId: string }): Promise<Buffer> {
+    const stored = await this.getObject(doc.storageKey);
+    return doc.encryptionKeyId === OWN_KEY ? this.decrypt(stored) : stored;
+  }
+
   private encrypt(buffer: Buffer): Buffer {
     const key = this.encryptionKey;
-    if (!key) return buffer; // no key configured: store as-is (local dev)
+    if (!key) throw new InternalServerErrorException('No document encryption key is set');
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', key, iv);
     const enc = Buffer.concat([cipher.update(buffer), cipher.final()]);
@@ -484,7 +598,7 @@ export class DocumentsService {
 
   private decrypt(buffer: Buffer): Buffer {
     const key = this.encryptionKey;
-    if (!key) return buffer;
+    if (!key) throw new InternalServerErrorException('No document encryption key is set');
     const iv = buffer.subarray(0, 12);
     const tag = buffer.subarray(12, 28);
     const enc = buffer.subarray(28);
@@ -523,6 +637,24 @@ export class DocumentsService {
     const dir = join(this.storagePath, storageKey.split('/')[0]);
     if (!existsSync(dir)) await mkdir(dir, { recursive: true });
     await writeFile(join(this.storagePath, storageKey), buffer);
+  }
+
+  private async removeObject(storageKey: string): Promise<void> {
+    if (!this.s3Enabled) {
+      await rm(join(this.storagePath, storageKey), { force: true });
+      return;
+    }
+    const { S3Client, DeleteObjectCommand } = require('@aws-sdk/client-s3');
+    const client = new S3Client({
+      region: this.config.get<string>('storage.awsRegion'),
+      credentials: {
+        accessKeyId: this.config.get<string>('storage.awsAccessKeyId'),
+        secretAccessKey: this.config.get<string>('storage.awsSecretAccessKey'),
+      },
+    });
+    await client.send(
+      new DeleteObjectCommand({ Bucket: this.config.get<string>('storage.awsS3Bucket'), Key: storageKey }),
+    );
   }
 
   private async getObject(storageKey: string): Promise<Buffer> {

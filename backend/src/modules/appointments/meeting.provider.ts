@@ -1,6 +1,14 @@
+export interface JoinParams {
+  isHost: boolean;
+  name: string;
+  opensAt: Date;
+  closesAt: Date;
+}
+
 export interface MeetingProvider {
   name: string;
   createMeeting(params: CreateMeetingParams): Promise<MeetingResult>;
+  createJoinUrl(roomUrl: string, params: JoinParams): Promise<string>;
   endMeeting(meetingId: string): Promise<void>;
   getMeetingInfo(meetingId: string): Promise<MeetingInfo | null>;
 }
@@ -34,6 +42,7 @@ export interface MeetingInfo {
 export abstract class BaseMeetingProvider implements MeetingProvider {
   abstract name: string;
   abstract createMeeting(params: CreateMeetingParams): Promise<MeetingResult>;
+  abstract createJoinUrl(roomUrl: string, params: JoinParams): Promise<string>;
   abstract endMeeting(meetingId: string): Promise<void>;
   abstract getMeetingInfo(meetingId: string): Promise<MeetingInfo | null>;
 }

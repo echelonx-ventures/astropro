@@ -18,6 +18,12 @@ export const authApi = {
     return api.get('/users/me');
   },
 
+  async updateProfile(
+    data: Partial<Pick<User, 'firstName' | 'lastName' | 'timezone' | 'locale' | 'currency'>>,
+  ): Promise<User> {
+    return api.patch('/users/me', data);
+  },
+
   async forgotPassword(data: ForgotPasswordDto): Promise<void> {
     await api.post('/auth/forgot-password', data);
   },
@@ -34,15 +40,31 @@ export const authApi = {
     await api.post('/auth/2fa/verify', data);
   },
 
-  async disableTwoFactor(): Promise<void> {
-    await api.post('/auth/2fa/disable', {});
+  /** code: from the authenticator app, or a backup code. */
+  async disableTwoFactor(code: string): Promise<void> {
+    await api.post('/auth/2fa/disable', { code });
   },
 
-  async getBackupCodes(): Promise<string[]> {
-    return api.get('/auth/2fa/backup-codes');
+  async regenerateBackupCodes(code: string): Promise<{ backupCodes: string[] }> {
+    return api.post('/auth/2fa/backup-codes/regenerate', { code });
   },
 
-  async regenerateBackupCodes(): Promise<string[]> {
-    return api.post('/auth/2fa/backup-codes/regenerate', {});
+  /** Second step of a Google sign-in. */
+  async completeOAuthTwoFactor(code: string): Promise<LoginResponse> {
+    return api.post('/auth/oauth/2fa', { code });
+  },
+
+  /** Everything stored about the signed-in person. */
+  async exportData(): Promise<object> {
+    return api.get('/compliance/data-export');
+  },
+
+  /** Closes the account for good. Which proof is needed depends on how the account signs in. */
+  async deleteAccount(proof: { password?: string; code?: string }): Promise<void> {
+    await api.post('/compliance/delete-account', proof);
+  },
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await api.post('/users/me/change-password', { currentPassword, newPassword });
   },
 };

@@ -55,6 +55,17 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     await this.client.setex(key, seconds, value);
   }
 
+  /** Adds one and returns the new count; the first call starts the expiry. */
+  async increment(key: string, ttlSeconds: number): Promise<number> {
+    const results = await this.client.multi().set(key, 0, 'EX', ttlSeconds, 'NX').incr(key).exec();
+    return Number(results?.[1]?.[1]);
+  }
+
+  /** Reads and deletes in one step, so a one-time value is handed out once. */
+  async take(key: string): Promise<string | null> {
+    return this.client.getdel(key);
+  }
+
   async expire(key: string, seconds: number): Promise<number> {
     return this.client.expire(key, seconds);
   }

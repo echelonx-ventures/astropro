@@ -1,0 +1,128 @@
+'use client';
+
+import { useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import { useAuth } from '@/components/providers/auth-provider';
+import { homePathForRole, safeCallbackUrl } from '@/lib/constants/roles';
+
+const inputClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-base sm:text-sm';
+
+/** Same rule as the API's RegisterDto. */
+const PASSWORD_RULE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/;
+
+export function RegisterForm() {
+  const router = useRouter();
+  const callbackUrl = safeCallbackUrl(useSearchParams().get('callbackUrl'));
+  const { register } = useAuth();
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const text = (name: string) => String(form.get(name) ?? '');
+    setError(null);
+
+    if (!PASSWORD_RULE.test(text('password'))) {
+      setError('Use at least 8 characters with an uppercase letter, a lowercase letter, a number and one of @$!%*?&.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await register({
+        firstName: text('firstName').trim(),
+        lastName: text('lastName').trim(),
+        email: text('email').trim(),
+        password: text('password'),
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        consentTerms: form.has('consentTerms'),
+        consentPrivacy: form.has('consentPrivacy'),
+      });
+      router.replace(callbackUrl ?? homePathForRole('USER'));
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Registration failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <>
+      {/* method="post" keeps the password out of the address bar if the form
+          is submitted before the page's script has loaded. */}
+      <form className="space-y-4" method="post" onSubmit={handleSubmit}>
+        {error && (
+          <div role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+            {error}
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-2">
+            <label htmlFor="firstName" className="text-sm font-medium">
+              First name
+            </label>
+            <input id="firstName" name="firstName" type="text" autoComplete="given-name" required className={inputClass} />
+          </div>
+          <div className="space-y-2">
+            <label htmlFor="lastName" className="text-sm font-medium">
+              Last name
+            </label>
+            <input id="lastName" name="lastName" type="text" autoComplete="family-name" required className={inputClass} />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <label htmlFor="email" className="text-sm font-medium">
+            Email
+          </label>
+          <input id="email" name="email" type="email" autoComplete="email" required className={inputClass} />
+        </div>
+        <div className="space-y-2">
+          <label htmlFor="password" className="text-sm font-medium">
+            Password
+          </label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            required
+            minLength={8}
+            aria-describedby="password-help"
+            className={inputClass}
+          />
+          <p id="password-help" className="text-xs text-muted-foreground">
+            At least 8 characters, with upper and lower case letters, a number and one of @$!%*?&amp;
+          </p>
+        </div>
+        <label className="flex items-start gap-2 text-sm">
+          <input name="consentTerms" type="checkbox" required className="mt-1" />
+          <span>I accept the Terms of Service</span>
+        </label>
+        <label className="flex items-start gap-2 text-sm">
+          <input name="consentPrivacy" type="checkbox" required className="mt-1" />
+          <span>I accept the Privacy Policy</span>
+        </label>
+        <button
+          type="submit"
+          disabled={loading}
+          className="h-10 w-full rounded-md bg-primary text-sm font-medium text-primary-foreground disabled:opacity-50"
+        >
+          {loading ? 'Creating account…' : 'Create account'}
+        </button>
+      </form>
+
+      <p className="text-center text-sm text-muted-foreground">
+        Already have an account?{' '}
+        <Link
+          href={callbackUrl ? `/login?callbackUrl=${encodeURIComponent(callbackUrl)}` : '/login'}
+          className="underline"
+        >
+          Sign in
+        </Link>
+      </p>
+    </>
+  );
+}

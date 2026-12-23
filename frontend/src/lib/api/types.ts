@@ -17,21 +17,21 @@ export interface Consultant {
   id: string;
   userId: string;
   displayName: string;
+  tagline: string | null;
   bio: string | null;
   domain: 'LEGAL' | 'ASTROLOGY' | 'MEDICAL' | 'EDUCATION';
   specialties: string[];
-  languages: string[];
-  pricePerMinute: number;
+  yearsOfExperience: number | null;
+  /** Price of one session of `appointmentDurationMinutes`. */
+  consultationFee: number;
+  appointmentDurationMinutes: number;
   currency: string;
   ratingAvg: number;
-  reviewCount: number;
+  ratingCount: number;
   verificationStatus: 'PENDING' | 'VERIFIED' | 'REJECTED';
   isAvailable: boolean;
   timezone: string;
   avatarUrl: string | null;
-  user: User;
-  createdAt: string;
-  updatedAt: string;
 }
 
 export interface PaginatedResponse<T> {
@@ -51,14 +51,14 @@ export interface ConsultantFilters {
   specialty?: string;
   available?: boolean;
   search?: string;
-  sortBy?: 'ratingAvg' | 'pricePerMinute' | 'reviewCount' | 'createdAt';
+  sortBy?: 'ratingAvg' | 'price' | 'experience';
   sortOrder?: 'asc' | 'desc';
 }
 
 export interface AvailabilitySlot {
   start: string;
   end: string;
-  isBooked: boolean;
+  available: boolean;
 }
 
 export interface ConsultantAvailability {
@@ -74,13 +74,13 @@ export interface Appointment {
   scheduledAt: string;
   durationMinutes: number;
   timezone: string;
-  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'COMPLETED' | 'NO_SHOW';
+  status: 'PENDING' | 'CONFIRMED' | 'RESCHEDULED' | 'IN_PROGRESS' | 'CANCELLED' | 'COMPLETED' | 'NO_SHOW';
   price: number;
   currency: string;
   notes: string | null;
   consultant: Consultant;
   user: User;
-  payment: Payment | null;
+  paymentStatus: PaymentStatus;
   createdAt: string;
   updatedAt: string;
 }
@@ -94,13 +94,15 @@ export interface AppointmentFilters {
   toDate?: string;
 }
 
+export type PaymentStatus = 'PENDING' | 'PROCESSING' | 'SUCCEEDED' | 'FAILED' | 'REFUNDED' | 'DISPUTED';
+
 export interface Payment {
   id: string;
   userId: string;
   appointmentId: string | null;
   amount: number;
   currency: string;
-  status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'REFUNDED' | 'PARTIALLY_REFUNDED';
+  status: PaymentStatus;
   gateway: 'STRIPE' | 'RAZORPAY' | 'PAYPAL';
   gatewayPaymentId: string | null;
   gatewayResponse: Record<string, unknown> | null;
@@ -110,48 +112,58 @@ export interface Payment {
   updatedAt: string;
 }
 
-export interface CreatePaymentIntentDto {
-  appointmentId: string;
-  gateway: 'STRIPE' | 'RAZORPAY' | 'PAYPAL';
-  currency?: string;
+/** A payment as its customer sees it. Amounts arrive as decimal strings. */
+export interface MyPayment {
+  id: string;
+  paymentReference: string;
+  appointmentId: string | null;
+  amount: string;
+  currency: string;
+  status: PaymentStatus;
+  paymentGateway: string;
+  refundedAmount: string;
+  createdAt: string;
+  appointment: {
+    bookingReference: string;
+    consultant: { user: { firstName: string; lastName: string } };
+  } | null;
 }
 
-export interface ConfirmPaymentDto {
-  gatewayPaymentId: string;
-  gateway: 'STRIPE' | 'RAZORPAY' | 'PAYPAL';
+export type PaymentGateway = 'STRIPE' | 'RAZORPAY' | 'PAYPAL';
+
+/** Either a gateway page to go to, or the values for Razorpay's window. */
+export interface Checkout {
+  paymentId: string;
+  gateway: PaymentGateway;
+  redirectUrl?: string;
+  razorpay?: { keyId: string; orderId: string; amount: number; currency: string };
+}
+
+export interface PaymentResult {
+  id: string;
+  appointmentId: string | null;
+  status: PaymentStatus;
+  failureReason: string | null;
 }
 
 export interface Document {
   id: string;
-  userId: string;
   name: string;
   mimeType: string;
   sizeBytes: number;
-  appointmentId: string | null;
-  isShared: boolean;
   createdAt: string;
-  updatedAt: string;
+  isOwner: boolean;
+  ownerName: string;
+  canDownload: boolean;
+  /** Only filled in for the owner. */
+  sharedWith: Array<{ id: string; name: string }>;
 }
 
-export interface DocumentUploadResponse {
+/** Someone the user has an appointment with. */
+export interface DocumentContact {
   id: string;
-  name: string;
-  mimeType: string;
-  sizeBytes: number;
-  appointmentId: string | null;
-}
-
-export interface PresignedUploadResponse {
-  url: string;
-  fields: Record<string, string>;
-  storageKey: string;
-  documentId: string;
-}
-
-export interface CdnDownloadUrlResponse {
-  url: string;
-  expiresAt: string | null;
-  cdn: boolean;
+  firstName: string;
+  lastName: string;
 }
 
 export interface AiSession {
@@ -202,32 +214,242 @@ export interface NotificationFilters {
   type?: string;
 }
 
-export interface AdminStats {
-  users: { total: number; active: number; suspended: number; deleted: number };
-  consultants: { total: number; verified: number; pending: number; rejected: number };
-  appointments: { total: number; confirmed: number; pending: number; cancelled: number; completed: number };
-  revenue: { total: number; thisMonth: number; lastMonth: number };
+type Counts = Record<string, number> & { total: number };
+
+/** A status that nothing is in yet has no key. */
+export interface AdminOverview {
+  users: Counts;
+  consultants: Counts;
+  appointments: Counts & { today: number };
+  payments: Counts & { refundsOwed: number };
+  payouts: Counts;
+  pendingDocuments: number;
+  revenue: Array<{
+    currency: string;
+    total: number;
+    platformFees: number;
+    consultantEarnings: number;
+    thisMonth: number;
+    lastMonth: number;
+  }>;
 }
 
-export interface VerificationQueueItem {
+export interface PendingConsultant {
   id: string;
-  displayName: string;
-  domain: string;
+  userId: string;
+  domain: ConsultantDomain;
+  tagline: string | null;
+  bio: string | null;
+  yearsOfExperience: number | null;
+  licenseNumber: string | null;
+  consultationFee: number;
+  currency: string;
+  appointmentDurationMinutes: number;
   specialties: string[];
-  submittedAt: string;
-  documents: string[];
+  updatedAt: string;
+  user: { email: string; firstName: string; lastName: string };
+  documents: Array<{ id: string; documentType: KycDocumentType; status: KycStatus }>;
 }
 
 export interface AuditLog {
   id: string;
   userId: string | null;
   action: string;
-  entity: string;
+  entityType: string;
   entityId: string | null;
-  metadata: Record<string, unknown>;
-  ip: string | null;
-  userAgent: string | null;
+  metadata: Record<string, unknown> | null;
+  ipAddress: string | null;
   createdAt: string;
+  user: { email: string; firstName: string; lastName: string } | null;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  role: User['role'];
+  status: User['status'];
+  twoFactorEnabled: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+  consultant: { id: string; domain: ConsultantDomain; verificationStatus: Consultant['verificationStatus'] } | null;
+}
+
+export interface AdminPayment {
+  id: string;
+  paymentReference: string;
+  amount: number;
+  currency: string;
+  status: PaymentStatus;
+  paymentGateway: PaymentGateway;
+  refundReason: string | null;
+  createdAt: string;
+  user: { email: string; firstName: string; lastName: string };
+  appointment: { id: string; bookingReference: string; scheduledAt: string } | null;
+}
+
+export type PayoutStatus = 'REQUESTED' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+
+export interface Payout {
+  id: string;
+  payoutReference: string;
+  amount: number;
+  currency: string;
+  status: PayoutStatus;
+  /** Lists carry a masked account number. */
+  bankDetails: { bankName: string; accountNumber: string };
+  failureReason: string | null;
+  createdAt: string;
+  processedAt: string | null;
+}
+
+export interface AdminPayout extends Payout {
+  consultant: { id: string; user: { email: string; firstName: string; lastName: string } };
+}
+
+export interface AdminPayoutDetails extends Omit<AdminPayout, 'bankDetails'> {
+  bankDetails: BankDetails;
+  balance: Balance | null;
+}
+
+export interface BankDetails {
+  accountName: string;
+  accountNumber: string;
+  bankName: string;
+  /** IFSC, SWIFT/BIC, routing number or sort code. */
+  bankCode: string;
+}
+
+export interface Balance {
+  currency: string;
+  earned: number;
+  upcoming: number;
+  paidOut: number;
+  inPayout: number;
+  available: number;
+}
+
+export type ConsultantDomain = Consultant['domain'];
+
+export interface AvailabilityWindow {
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  isAvailable?: boolean;
+}
+
+export interface AvailabilityException {
+  date: string;
+  isAvailable: boolean;
+  reason?: string;
+}
+
+export interface ApplicationInput {
+  domain: ConsultantDomain;
+  tagline?: string;
+  bio: string;
+  yearsOfExperience: number;
+  licenseNumber?: string;
+  specialties: string[];
+  consultationFee: number;
+  currency: string;
+  appointmentDurationMinutes: number;
+  availability: AvailabilityWindow[];
+  timezone: string;
+}
+
+export interface IdentityDocument {
+  id: string;
+  documentType: KycDocumentType;
+  status: KycStatus;
+  reviewNotes: string | null;
+  createdAt: string;
+}
+
+export interface Application {
+  verificationStatus: Consultant['verificationStatus'];
+  rejectionReason: string | null;
+  domain: ConsultantDomain;
+  tagline: string | null;
+  bio: string | null;
+  yearsOfExperience: number | null;
+  licenseNumber: string | null;
+  consultationFee: string;
+  currency: string;
+  appointmentDurationMinutes: number;
+  specialties: string[];
+  documents: IdentityDocument[];
+}
+
+export interface Review {
+  id: string;
+  rating: number;
+  title: string | null;
+  comment: string | null;
+  createdAt: string;
+  response: string | null;
+  respondedAt: string | null;
+  user: { firstName: string; lastName: string; avatarUrl: string | null };
+}
+
+export interface ConsultantDashboard {
+  consultant: {
+    id: string;
+    verificationStatus: Consultant['verificationStatus'];
+    isAvailable: boolean;
+    ratingAvg: number;
+    ratingCount: number;
+    totalConsultations: number;
+  };
+  appointments: {
+    upcoming: number;
+    total: number;
+    completed: number;
+    thisMonth: number;
+    lastMonth: number;
+    pending: number;
+  };
+  earnings: { total: number; thisMonth: number; lastMonth: number; currency: string; balances: Balance[] };
+  recentReviews: Review[];
+}
+
+export interface ConsultantAppointment {
+  id: string;
+  bookingReference: string;
+  scheduledAt: string;
+  durationMinutes: number;
+  status: Appointment['status'];
+  meetingUrl: string | null;
+  amountCharged: number;
+  currency: string;
+  user: { id: string; firstName: string; lastName: string; email: string; avatarUrl: string | null; timezone: string };
+  payment: { id: string; status: PaymentStatus; amount: number; consultantEarning: number; currency: string } | null;
+}
+
+export interface ConsultantAppointmentDetails extends ConsultantAppointment {
+  endsAt: string;
+  notes: string | null;
+  consultantNotes: string | null;
+  cancellationReason: string | null;
+  review: { rating: number; title: string | null; comment: string | null; response: string | null } | null;
+}
+
+export interface Earning {
+  id: string;
+  amount: number;
+  platformFee: number;
+  consultantEarning: number;
+  currency: string;
+  status: PaymentStatus;
+  paidAt: string | null;
+  appointment: {
+    id: string;
+    bookingReference: string;
+    scheduledAt: string;
+    status: Appointment['status'];
+    user: { firstName: string; lastName: string };
+  };
 }
 
 export interface LoginResponse {
@@ -264,7 +486,8 @@ export interface ResetPasswordDto {
 
 export interface TwoFactorSetupResponse {
   secret: string;
-  qrCode: string;
+  /** otpauth:// link, which opens an authenticator app on a phone. */
+  otpauthUrl: string;
   backupCodes: string[];
 }
 
@@ -280,8 +503,6 @@ export interface KycRecord {
   userId: string;
   documentType: KycDocumentType;
   documentNumber: string;
-  documentFrontUrl: string;
-  documentBackUrl: string | null;
   status: KycStatus;
   reviewedBy: string | null;
   reviewNotes: string | null;
@@ -302,34 +523,12 @@ export interface KycRecord {
   };
 }
 
-export interface KycFilters {
-  page?: number;
-  limit?: number;
-  status?: KycStatus;
-  documentType?: KycDocumentType;
-  userId?: string;
-  search?: string;
-  sortBy?: string;
-  sortOrder?: 'asc' | 'desc';
-}
-
-export interface KycStats {
-  total: number;
-  byStatus: Array<{ status: KycStatus; count: number }>;
-  byDocumentType: Array<{ documentType: KycDocumentType; count: number }>;
-}
-
 export interface CalendarExportResponse {
   content: string;
   filename: string;
   appointmentCount: number;
 }
 
-export interface CalendarExportParams {
-  fromDate?: string;
-  toDate?: string;
-  status?: string;
-}
 // ── Astrology extended engines ─────────────────────────────────────────────────
 
 export interface WesternPlanet {

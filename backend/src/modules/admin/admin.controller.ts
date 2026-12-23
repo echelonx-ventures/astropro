@@ -1,16 +1,53 @@
-import { Controller, Get, Post, Patch, Delete, Query, Param, Body, Req, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags, ApiParam, ApiBody, ApiQuery } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  NotFoundException,
+  Param,
+  ParseArrayPipe,
+  Patch,
+  Post,
+  Query,
+  StreamableFile,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { UserRole } from '@prisma/client';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { AuthenticatedUser } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
-import { UserRole, UserStatus, PaymentStatus, PaymentGateway, PaymentType, PayoutStatus, KycStatus, KycDocumentType } from '@prisma/client';
-import { AdminService } from './admin.service';
-import { Prisma } from '@prisma/client';
 import { TemplateService } from '../notifications/templates/template.service';
+import { AdminService } from './admin.service';
+import {
+  ApproveKycDto,
+  InitiatePayoutDto,
+  ListAdminPaymentsQueryDto,
+  ListAuditLogsQueryDto,
+  ListKycQueryDto,
+  ListPayoutsQueryDto,
+  ListUsersQueryDto,
+  MonthlyQueryDto,
+  ReasonDto,
+  RejectKycDto,
+  ReportQueryDto,
+  SettingDto,
+  TopConsultantsQueryDto,
+  UpdateSettingDto,
+  UpdateUserStatusDto,
+} from './dto/admin.dto';
 
+/**
+ * Daily work is open to admins. Whatever sends money out, changes how the
+ * platform works or closes an account is for super admins only.
+ */
 @ApiTags('admin')
 @Controller('admin')
 @UseGuards(RolesGuard)
-@Roles(UserRole.SUPER_ADMIN)
+@Roles(UserRole.ADMIN)
 @ApiBearerAuth()
 export class AdminController {
   constructor(
@@ -19,486 +56,314 @@ export class AdminController {
   ) {}
 
   // ============================================
-  // Platform Overview & Analytics
+  // Overview and audit trail
   // ============================================
 
   @Get('overview')
-  @ApiOperation({ summary: 'Platform overview counters and revenue' })
+  @ApiOperation({ summary: 'Platform counters, and revenue per currency' })
   overview() {
     return this.adminService.getOverview();
   }
 
   @Get('appointments/trend')
-  @ApiOperation({ summary: 'Appointment counts by status for the last N days' })
-  trend(@Query('days') days?: string) {
-    return this.adminService.getAppointmentTrend(parseInt(days ?? '30', 10) || 30);
-  }
-
-  @Get('revenue/breakdown')
-  @ApiOperation({ summary: 'Revenue grouped by domain and payment status' })
-  revenueBreakdown() {
-    return this.adminService.getRevenueBreakdown();
+  @ApiOperation({ summary: 'Appointments booked in the last N days, by status' })
+  trend(@Query() query: ReportQueryDto) {
+    return this.adminService.getAppointmentTrend(query);
   }
 
   @Get('audit-logs')
-  @ApiOperation({ summary: 'Recent audit trail entries' })
-  auditLogs(@Query('limit') limit?: string) {
-    return this.adminService.getRecentAuditLogs(parseInt(limit ?? '50', 10) || 50);
-  }
-
-  @Get('verifications/pending')
-  @ApiOperation({ summary: 'Consultants awaiting verification' })
-  pendingVerifications(@Query('limit') limit?: string) {
-    return this.adminService.getPendingVerifications(parseInt(limit ?? '20', 10) || 20);
+  @ApiOperation({ summary: 'Audit trail, newest first' })
+  auditLogs(@Query() query: ListAuditLogsQueryDto) {
+    return this.adminService.listAuditLogs(query);
   }
 
   // ============================================
-  // User Management
+  // Users
   // ============================================
 
   @Get('users')
-  @ApiOperation({ summary: 'List users with pagination and filters' })
-  listUsers(
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-    @Query('search') search?: string,
-    @Query('role') role?: UserRole,
-    @Query('status') status?: UserStatus,
-    @Query('sortBy') sortBy?: string,
-    @Query('sortOrder') sortOrder?: 'asc' | 'desc',
-  ) {
-    return this.adminService.listUsers({
-      page: parseInt(page ?? '1', 10),
-      limit: parseInt(limit ?? '20', 10),
-      search,
-      role,
-      status,
-      sortBy,
-      sortOrder,
-    });
+  @ApiOperation({ summary: 'List users' })
+  listUsers(@Query() query: ListUsersQueryDto) {
+    return this.adminService.listUsers(query);
   }
 
   @Get('users/:id')
-  @ApiOperation({ summary: 'Get user by ID with full details' })
-  @ApiParam({ name: 'id', description: 'User UUID' })
+  @ApiOperation({ summary: 'Get one user' })
   getUserById(@Param('id') id: string) {
     return this.adminService.getUserById(id);
   }
 
   @Patch('users/:id/status')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Update user status (ban/suspend/activate)' })
-  @ApiParam({ name: 'id', description: 'User UUID' })
-  @ApiBody({ schema: { properties: { status: { enum: Object.values(UserStatus), example: UserStatus.SUSPENDED } } } })
-  updateUserStatus(
-    @Param('id') id: string,
-    @Body('status') status: UserStatus,
-    @Req() req: any,
-  ) {
-    return this.adminService.updateUserStatus(id, status, req.user.id);
+  @ApiOperation({ summary: 'Suspend or reactivate a user' })
+  updateUserStatus(@Param('id') id: string, @Body() dto: UpdateUserStatusDto, @CurrentUser() admin: AuthenticatedUser) {
+    return this.adminService.updateUserStatus(id, dto.status, admin, dto.reason);
   }
 
   @Post('users/:id/impersonate')
+  @Roles(UserRole.SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Impersonate user - generates short-lived JWT token' })
-  @ApiParam({ name: 'id', description: 'User UUID' })
-  impersonateUser(@Param('id') id: string, @Req() req: any) {
-    return this.adminService.impersonateUser(id, req.user.id);
+  @ApiOperation({ summary: 'Get a 15-minute token to act as a user' })
+  impersonateUser(@Param('id') id: string, @CurrentUser() admin: AuthenticatedUser) {
+    return this.adminService.impersonateUser(id, admin.id);
   }
 
   @Delete('users/:id')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Soft delete user (mark as deleted)' })
-  @ApiParam({ name: 'id', description: 'User UUID' })
-  deleteUser(@Param('id') id: string, @Req() req: any) {
-    return this.adminService.deleteUser(id, req.user.id);
+  @Roles(UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Close an account' })
+  deleteUser(@Param('id') id: string, @CurrentUser() admin: AuthenticatedUser) {
+    return this.adminService.deleteUser(id, admin);
   }
 
   // ============================================
-  // Payment/Refund Management
+  // Payments
   // ============================================
 
   @Get('payments')
-  @ApiOperation({ summary: 'List payments with pagination and filters' })
-  listPayments(
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-    @Query('search') search?: string,
-    @Query('status') status?: PaymentStatus,
-    @Query('gateway') gateway?: PaymentGateway,
-    @Query('type') type?: PaymentType,
-    @Query('userId') userId?: string,
-    @Query('consultantId') consultantId?: string,
-    @Query('startDate') startDate?: string,
-    @Query('endDate') endDate?: string,
-    @Query('sortBy') sortBy?: string,
-    @Query('sortOrder') sortOrder?: 'asc' | 'desc',
-  ) {
-    return this.adminService.listPayments({
-      page: parseInt(page ?? '1', 10),
-      limit: parseInt(limit ?? '20', 10),
-      search,
-      status,
-      gateway,
-      type,
-      userId,
-      consultantId,
-      startDate: startDate ? new Date(startDate) : undefined,
-      endDate: endDate ? new Date(endDate) : undefined,
-      sortBy,
-      sortOrder,
-    });
+  @ApiOperation({ summary: 'List payments' })
+  listPayments(@Query() query: ListAdminPaymentsQueryDto) {
+    return this.adminService.listPayments(query);
+  }
+
+  @Get('payments/stats/gateway')
+  @ApiOperation({ summary: 'Payments per gateway, status and currency' })
+  paymentGatewayStats() {
+    return this.adminService.getPaymentGatewayStats();
   }
 
   @Get('payments/:id')
-  @ApiOperation({ summary: 'Get payment by ID with full details' })
-  @ApiParam({ name: 'id', description: 'Payment UUID' })
+  @ApiOperation({ summary: 'Get one payment' })
   getPaymentById(@Param('id') id: string) {
     return this.adminService.getPaymentById(id);
   }
 
   @Post('payments/:id/refund')
+  @Roles(UserRole.SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Admin-initiated refund for a succeeded payment' })
-  @ApiParam({ name: 'id', description: 'Payment UUID' })
-  @ApiBody({ schema: { properties: { reason: { type: 'string', example: 'Customer requested refund' } } } })
-  refundPayment(
-    @Param('id') id: string,
-    @Body('reason') reason: string,
-    @Req() req: any,
-  ) {
-    return this.adminService.refundPayment(id, reason, req.user.id);
+  @ApiOperation({ summary: 'Refund a payment through its gateway' })
+  refundPayment(@Param('id') id: string, @Body() dto: ReasonDto, @CurrentUser() admin: AuthenticatedUser) {
+    return this.adminService.refundPayment(id, dto.reason, admin.id);
+  }
+
+  // ============================================
+  // Revenue reports, one currency at a time
+  // ============================================
+
+  @Get('revenue/breakdown')
+  @ApiOperation({ summary: 'Appointments per domain, payment status and currency' })
+  revenueBreakdown() {
+    return this.adminService.getRevenueBreakdown();
   }
 
   @Get('revenue/trend')
-  @ApiOperation({ summary: 'Revenue analytics - daily totals for the last N days' })
-  revenueTrend(@Query('days') days?: string) {
-    return this.adminService.getRevenueTrend(parseInt(days ?? '30', 10) || 30);
+  @ApiOperation({ summary: 'Daily revenue' })
+  revenueTrend(@Query() query: ReportQueryDto) {
+    return this.adminService.getRevenueTrend(query);
   }
-
-  @Get('payments/stats/gateway')
-  @ApiOperation({ summary: 'Payment statistics by gateway' })
-  paymentGatewayStats() {
-    return this.adminService.getPaymentGatewayStats();
-  }
-
-  // ============================================
-  // Revenue Analytics (Phase 1 Task 4)
-  // ============================================
 
   @Get('revenue/by-domain')
-  @ApiOperation({ summary: 'Revenue breakdown by domain (appointment category)' })
-  revenueByDomain(@Query('days') days?: string) {
-    return this.adminService.getRevenueByDomain(parseInt(days ?? '30', 10) || 30);
+  @ApiOperation({ summary: 'Revenue per domain' })
+  revenueByDomain(@Query() query: ReportQueryDto) {
+    return this.adminService.getRevenueByDomain(query);
   }
 
   @Get('revenue/by-type')
-  @ApiOperation({ summary: 'Revenue breakdown by payment type' })
-  revenueByType(@Query('days') days?: string) {
-    return this.adminService.getRevenueByType(parseInt(days ?? '30', 10) || 30);
+  @ApiOperation({ summary: 'Revenue per payment type' })
+  revenueByType(@Query() query: ReportQueryDto) {
+    return this.adminService.getRevenueByType(query);
   }
 
   @Get('revenue/top-consultants')
-  @ApiOperation({ summary: 'Top consultants by revenue' })
-  topConsultantsByRevenue(
-    @Query('limit') limit?: string,
-    @Query('days') days?: string,
-  ) {
-    return this.adminService.getTopConsultantsByRevenue(
-      parseInt(limit ?? '10', 10) || 10,
-      parseInt(days ?? '30', 10) || 30,
-    );
+  @ApiOperation({ summary: 'Consultants with the most revenue' })
+  topConsultants(@Query() query: TopConsultantsQueryDto) {
+    return this.adminService.getTopConsultantsByRevenue(query);
   }
 
   @Get('revenue/comparison')
-  @ApiOperation({ summary: 'Revenue comparison: current period vs previous period' })
-  revenueComparison(@Query('days') days?: string) {
-    return this.adminService.getRevenueComparison(parseInt(days ?? '30', 10) || 30);
+  @ApiOperation({ summary: 'This period against the one before' })
+  revenueComparison(@Query() query: ReportQueryDto) {
+    return this.adminService.getRevenueComparison(query);
   }
 
   @Get('revenue/metrics')
-  @ApiOperation({ summary: 'Average order value and related metrics' })
-  revenueMetrics(@Query('days') days?: string) {
-    return this.adminService.getRevenueMetrics(parseInt(days ?? '30', 10) || 30);
+  @ApiOperation({ summary: 'Average, median and range of payments' })
+  revenueMetrics(@Query() query: ReportQueryDto) {
+    return this.adminService.getRevenueMetrics(query);
   }
 
   @Get('revenue/monthly-trend')
-  @ApiOperation({ summary: 'Monthly revenue trend for the last N months' })
-  monthlyRevenueTrend(@Query('months') months?: string) {
-    return this.adminService.getMonthlyRevenueTrend(parseInt(months ?? '12', 10) || 12);
+  @ApiOperation({ summary: 'Monthly revenue' })
+  monthlyRevenue(@Query() query: MonthlyQueryDto) {
+    return this.adminService.getMonthlyRevenueTrend(query);
   }
 
   // ============================================
-  // Consultant Payout Management (Phase 1 Task 5)
+  // Payouts to consultants
   // ============================================
 
   @Get('payouts')
-  @ApiOperation({ summary: 'List consultant payouts with pagination and filters' })
-  listPayouts(
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-    @Query('status') status?: PayoutStatus,
-    @Query('consultantId') consultantId?: string,
-    @Query('startDate') startDate?: string,
-    @Query('endDate') endDate?: string,
-    @Query('sortBy') sortBy?: string,
-    @Query('sortOrder') sortOrder?: 'asc' | 'desc',
-  ) {
-    return this.adminService.listPayouts({
-      page: parseInt(page ?? '1', 10),
-      limit: parseInt(limit ?? '20', 10),
-      status,
-      consultantId,
-      startDate: startDate ? new Date(startDate) : undefined,
-      endDate: endDate ? new Date(endDate) : undefined,
-      sortBy,
-      sortOrder,
-    });
-  }
-
-  @Get('payouts/:id')
-  @ApiOperation({ summary: 'Get payout by ID with full details' })
-  @ApiParam({ name: 'id', description: 'Payout UUID' })
-  getPayoutById(@Param('id') id: string) {
-    return this.adminService.getPayoutById(id);
-  }
-
-  @Post('payouts/:id/process')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Admin approves/processes a requested payout' })
-  @ApiParam({ name: 'id', description: 'Payout UUID' })
-  processPayout(@Param('id') id: string, @Req() req: any) {
-    return this.adminService.processPayout(id, req.user.id);
-  }
-
-  @Post('payouts/:id/complete')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Admin marks a payout as completed (funds transferred)' })
-  @ApiParam({ name: 'id', description: 'Payout UUID' })
-  completePayout(@Param('id') id: string, @Req() req: any) {
-    return this.adminService.completePayout(id, req.user.id);
-  }
-
-  @Post('payouts/:id/cancel')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Admin cancels a payout' })
-  @ApiParam({ name: 'id', description: 'Payout UUID' })
-  @ApiBody({ schema: { properties: { reason: { type: 'string', example: 'Bank details incorrect' } } } })
-  cancelPayout(@Param('id') id: string, @Body('reason') reason: string, @Req() req: any) {
-    return this.adminService.cancelPayout(id, reason, req.user.id);
-  }
-
-  @Post('payouts/initiate')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Admin initiates a payout for a consultant (manual payout)' })
-  @ApiBody({
-    schema: {
-      properties: {
-        consultantId: { type: 'string', example: 'consultant-uuid' },
-        amount: { type: 'number', example: 500.00 },
-        currency: { type: 'string', example: 'USD' },
-        bankDetails: { type: 'object', example: { accountName: 'John Doe', accountNumber: '****1234', bankName: 'Bank', ifscCode: 'BANK0001234' } },
-      },
-      required: ['consultantId', 'amount', 'currency', 'bankDetails'],
-    },
-  })
-  initiatePayout(
-    @Body('consultantId') consultantId: string,
-    @Body('amount') amount: number,
-    @Body('currency') currency: string,
-    @Body('bankDetails') bankDetails: Record<string, any>,
-    @Req() req: any,
-  ) {
-    return this.adminService.initiatePayout(consultantId, amount, currency, bankDetails, req.user.id);
+  @ApiOperation({ summary: 'List payouts; account numbers are masked' })
+  listPayouts(@Query() query: ListPayoutsQueryDto) {
+    return this.adminService.listPayouts(query);
   }
 
   @Get('payouts/stats/summary')
-  @ApiOperation({ summary: 'Payout statistics/summary' })
+  @ApiOperation({ summary: 'Payouts per status and currency' })
   payoutStats() {
     return this.adminService.getPayoutStats();
   }
 
+  @Get('payouts/:id')
+  @Roles(UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'One payout with the full bank details' })
+  getPayoutById(@Param('id') id: string, @CurrentUser() admin: AuthenticatedUser) {
+    return this.adminService.getPayoutById(id, admin.id);
+  }
+
+  @Post('payouts/initiate')
+  @Roles(UserRole.SUPER_ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Enter a payout for a consultant' })
+  initiatePayout(@Body() dto: InitiatePayoutDto, @CurrentUser() admin: AuthenticatedUser) {
+    return this.adminService.initiatePayout(dto, admin.id);
+  }
+
+  @Post('payouts/:id/process')
+  @Roles(UserRole.SUPER_ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Approve a requested payout' })
+  processPayout(@Param('id') id: string, @CurrentUser() admin: AuthenticatedUser) {
+    return this.adminService.processPayout(id, admin.id);
+  }
+
+  @Post('payouts/:id/complete')
+  @Roles(UserRole.SUPER_ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Record that the money was transferred' })
+  completePayout(@Param('id') id: string, @CurrentUser() admin: AuthenticatedUser) {
+    return this.adminService.completePayout(id, admin.id);
+  }
+
+  @Post('payouts/:id/cancel')
+  @Roles(UserRole.SUPER_ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Cancel a payout' })
+  cancelPayout(@Param('id') id: string, @Body() dto: ReasonDto, @CurrentUser() admin: AuthenticatedUser) {
+    return this.adminService.cancelPayout(id, dto.reason, admin.id);
+  }
+
   @Get('consultants/:id/available-earnings')
-  @ApiOperation({ summary: 'Consultant earnings available for payout' })
-  @ApiParam({ name: 'id', description: 'Consultant UUID' })
-  consultantAvailableEarnings(@Param('id') id: string) {
-    return this.adminService.getConsultantAvailableEarnings(id);
+  @ApiOperation({ summary: 'What a consultant earned and can be paid, per currency' })
+  consultantBalances(@Param('id') id: string) {
+    return this.adminService.getConsultantBalances(id);
   }
 
   // ============================================
-  // Platform Settings Management
+  // Platform settings
   // ============================================
 
   @Get('settings')
-  @ApiOperation({ summary: 'Get all platform settings (admin view - includes private settings)' })
+  @Roles(UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'All settings' })
   getAllSettings() {
     return this.adminService.getAllSettings();
   }
 
   @Get('settings/public')
-  @ApiOperation({ summary: 'Get public platform settings (for frontend)' })
+  @ApiOperation({ summary: 'Settings the website may read' })
   getPublicSettings() {
     return this.adminService.getPublicSettings();
   }
 
   @Get('settings/:key')
-  @ApiOperation({ summary: 'Get a single setting by key' })
-  @ApiParam({ name: 'key', description: 'Setting key' })
+  @Roles(UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'One setting' })
   getSettingByKey(@Param('key') key: string) {
     return this.adminService.getSettingByKey(key);
   }
 
   @Post('settings')
+  @Roles(UserRole.SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Create or update a platform setting' })
-  @ApiBody({
-    schema: {
-      properties: {
-        key: { type: 'string', example: 'feature.enable_ai_chat' },
-        value: { type: 'object', description: 'JSON value', example: { enabled: true } },
-        description: { type: 'string', example: 'Enable AI chat feature' },
-        isPublic: { type: 'boolean', example: false },
-      },
-      required: ['key', 'value'],
-    },
-  })
-  upsertSetting(
-    @Body('key') key: string,
-    @Body('value') value: Prisma.InputJsonValue,
-    @Body('description') description?: string,
-    @Body('isPublic') isPublic?: string,
-  ) {
-    return this.adminService.upsertSetting(key, value, description, isPublic);
+  @ApiOperation({ summary: 'Create or update a setting' })
+  upsertSetting(@Body() dto: SettingDto, @CurrentUser() admin: AuthenticatedUser) {
+    return this.adminService.upsertSetting(dto, admin.id);
   }
 
   @Patch('settings/:key')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Update a platform setting' })
-  @ApiParam({ name: 'key', description: 'Setting key' })
-  @ApiBody({
-    schema: {
-      properties: {
-        value: { type: 'object', description: 'JSON value', example: { enabled: false } },
-        description: { type: 'string', example: 'Disable AI chat feature' },
-        isPublic: { type: 'boolean', example: false },
-      },
-    },
-  })
-  updateSetting(
-    @Param('key') key: string,
-    @Body('value') value: Prisma.InputJsonValue,
-    @Body('description') description?: string,
-    @Body('isPublic') isPublic?: string,
-  ) {
-    return this.adminService.updateSetting(key, value, description, isPublic);
+  @Roles(UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Update a setting' })
+  updateSetting(@Param('key') key: string, @Body() dto: UpdateSettingDto, @CurrentUser() admin: AuthenticatedUser) {
+    return this.adminService.updateSetting(key, dto, admin.id);
   }
 
   @Delete('settings/:key')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Delete a platform setting' })
-  @ApiParam({ name: 'key', description: 'Setting key' })
-  deleteSetting(@Param('key') key: string) {
-    return this.adminService.deleteSetting(key);
+  @Roles(UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Delete a setting' })
+  deleteSetting(@Param('key') key: string, @CurrentUser() admin: AuthenticatedUser) {
+    return this.adminService.deleteSetting(key, admin.id);
   }
 
   @Post('settings/bulk')
+  @Roles(UserRole.SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Bulk upsert platform settings' })
-  @ApiBody({
-    schema: {
-      type: 'array',
-      items: {
-        properties: {
-          key: { type: 'string', example: 'feature.enable_ai_chat' },
-          value: { type: 'object', description: 'JSON value', example: { enabled: true } },
-          description: { type: 'string', example: 'Enable AI chat feature' },
-          isPublic: { type: 'boolean', example: false },
-        },
-        required: ['key', 'value'],
-      },
-    },
-  })
-  bulkUpsertSettings(@Body() settings: Array<{ key: string; value: Prisma.InputJsonValue; description?: string; isPublic?: boolean }>) {
-    return this.adminService.bulkUpsertSettings(settings);
+  @ApiOperation({ summary: 'Create or update several settings' })
+  @ApiBody({ type: [SettingDto] })
+  bulkUpsertSettings(
+    @Body(new ParseArrayPipe({ items: SettingDto, whitelist: true, forbidNonWhitelisted: true })) dtos: SettingDto[],
+    @CurrentUser() admin: AuthenticatedUser,
+  ) {
+    return this.adminService.bulkUpsertSettings(dtos, admin.id);
   }
 
   @Post('settings/initialize')
+  @Roles(UserRole.SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Initialize default platform settings if they don\'t exist' })
+  @ApiOperation({ summary: 'Add the default settings that are missing' })
   initializeDefaultSettings() {
     return this.adminService.initializeDefaultSettings();
   }
 
   // ============================================
-  // KYC Management (Phase 3 Task 5)
+  // Identity documents
   // ============================================
 
   @Get('kyc')
-  @ApiOperation({ summary: 'List KYC records with pagination and filters' })
-  @ApiQuery({ name: 'page', required: false, type: Number, description: 'Page number (default: 1)' })
-  @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Items per page (default: 20, max: 100)' })
-  @ApiQuery({ name: 'status', required: false, enum: KycStatus, description: 'Filter by KYC status' })
-  @ApiQuery({ name: 'documentType', required: false, enum: KycDocumentType, description: 'Filter by document type' })
-  @ApiQuery({ name: 'userId', required: false, type: String, description: 'Filter by user ID' })
-  @ApiQuery({ name: 'sortBy', required: false, type: String, description: 'Sort field (default: createdAt)' })
-  @ApiQuery({ name: 'sortOrder', required: false, enum: ['asc', 'desc'], description: 'Sort order (default: desc)' })
-  listKycRecords(
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-    @Query('status') status?: KycStatus,
-    @Query('documentType') documentType?: KycDocumentType,
-    @Query('userId') userId?: string,
-    @Query('sortBy') sortBy?: string,
-    @Query('sortOrder') sortOrder?: 'asc' | 'desc',
-  ) {
-    return this.adminService.listKycRecords({
-      page: parseInt(page ?? '1', 10),
-      limit: parseInt(limit ?? '20', 10),
-      status,
-      documentType,
-      userId,
-      sortBy,
-      sortOrder,
-    });
+  @ApiOperation({ summary: 'List submitted documents' })
+  listKycRecords(@Query() query: ListKycQueryDto) {
+    return this.adminService.listKycRecords(query);
   }
 
   @Get('kyc/stats')
-  @ApiOperation({ summary: 'KYC statistics/summary' })
+  @ApiOperation({ summary: 'Documents per status and type' })
   kycStats() {
     return this.adminService.getKycStats();
   }
 
+  @Get('kyc/:id/file')
+  @ApiOperation({ summary: 'The document itself, decrypted' })
+  async getKycFile(@Param('id') id: string, @CurrentUser() admin: AuthenticatedUser) {
+    const { document, buffer } = await this.adminService.readKycFile(id, admin.id);
+    return new StreamableFile(buffer, { type: document.mimeType, disposition: 'inline' });
+  }
+
   @Get('kyc/:id')
-  @ApiOperation({ summary: 'Get KYC record by ID with full details' })
-  @ApiParam({ name: 'id', description: 'KYC record UUID' })
+  @ApiOperation({ summary: 'One submitted document' })
   getKycRecordById(@Param('id') id: string) {
     return this.adminService.getKycRecordById(id);
   }
 
   @Post('kyc/:id/approve')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Admin approves a KYC record' })
-  @ApiParam({ name: 'id', description: 'KYC record UUID' })
-  @ApiBody({ schema: { properties: { reviewNotes: { type: 'string', example: 'Documents verified successfully' } } } })
-  approveKycRecord(
-    @Param('id') id: string,
-    @Body('reviewNotes') reviewNotes: string,
-    @Req() req: any,
-  ) {
-    return this.adminService.approveKycRecord(id, req.user.id, reviewNotes);
+  @ApiOperation({ summary: 'Accept a document' })
+  approveKycRecord(@Param('id') id: string, @Body() dto: ApproveKycDto, @CurrentUser() admin: AuthenticatedUser) {
+    return this.adminService.approveKycRecord(id, admin.id, dto.reviewNotes);
   }
 
   @Post('kyc/:id/reject')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Admin rejects a KYC record' })
-  @ApiParam({ name: 'id', description: 'KYC record UUID' })
-  @ApiBody({ schema: { properties: { reviewNotes: { type: 'string', example: 'Document unclear, please re-upload' } }, required: ['reviewNotes'] } })
-  rejectKycRecord(
-    @Param('id') id: string,
-    @Body('reviewNotes') reviewNotes: string,
-    @Req() req: any,
-  ) {
-    return this.adminService.rejectKycRecord(id, req.user.id, reviewNotes);
+  @ApiOperation({ summary: 'Turn a document down' })
+  rejectKycRecord(@Param('id') id: string, @Body() dto: RejectKycDto, @CurrentUser() admin: AuthenticatedUser) {
+    return this.adminService.rejectKycRecord(id, admin.id, dto.reviewNotes);
   }
 
   // ============================================
@@ -519,21 +384,13 @@ export class AdminController {
     @Param('templateName') templateName: string,
     @Query('format') format?: 'html' | 'json',
   ) {
-    const sampleData = this.getSampleDataForTemplate(templateName);
-    const defaultData = this.templateService.getDefaultData();
-
-    try {
-      const html = this.templateService.render(templateName, { ...defaultData, ...sampleData });
-
-      if (format === 'json') {
-        return { templateName, html, sampleData: { ...defaultData, ...sampleData } };
-      }
-
-      // Return raw HTML for direct browser viewing / Litmus testing
-      return html;
-    } catch (error) {
-      throw new Error(`Failed to render template "${templateName}": ${(error as Error).message}`);
+    if (!this.templateService.getAvailableTemplates().includes(templateName)) {
+      throw new NotFoundException(`There is no email template called "${templateName}"`);
     }
+    const sampleData = { ...this.templateService.getDefaultData(), ...this.getSampleDataForTemplate(templateName) };
+    const html = this.templateService.render(templateName, sampleData);
+    // HTML can be opened in a browser or sent to an email testing service.
+    return format === 'json' ? { templateName, html, sampleData } : html;
   }
 
   @Get('emails/preview')

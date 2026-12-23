@@ -36,7 +36,7 @@ const nextConfig: NextConfig = {
     ].join(' ');
 
     const frameOrigins = extraOrigins(process.env.NEXT_PUBLIC_CSP_FRAME_SRC);
-    const frameSrc = ["frame-src 'self' https://api.razorpay.com", ...frameOrigins].join(' ');
+    const frameSrc = ["frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com", ...frameOrigins].join(' ');
 
     // Camera and microphone are used by the astrology live-camera reading
     // (this origin) and by video meetings embedded from the frame origins
@@ -50,7 +50,7 @@ const nextConfig: NextConfig = {
     ].join(', ');
 
     const connectSrc = [
-      "connect-src 'self' ws://localhost:* wss://* https://api.razorpay.com",
+      "connect-src 'self' ws://localhost:* wss://* https://*.razorpay.com",
       ...extraOrigins(process.env.NEXT_PUBLIC_CSP_CONNECT_SRC),
     ].join(' ');
     return [

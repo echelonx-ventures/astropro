@@ -120,4 +120,13 @@ describe('UsersService referral configurability', () => {
     expect(stats.maxUses).toBe(100);
     expect(stats.remainingUses).toBe(98);
   });
+
+  it('saves every profile field the settings page offers', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ id: 'u1' });
+    await service.update('u1', { firstName: ' Ann ', lastName: 'Lee', timezone: 'Asia/Kolkata', locale: 'hi', currency: 'INR' });
+    expect(mockPrisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'u1' },
+      data: { firstName: 'Ann', lastName: 'Lee', phone: undefined, timezone: 'Asia/Kolkata', locale: 'hi', currency: 'INR' },
+    });
+  });
 });

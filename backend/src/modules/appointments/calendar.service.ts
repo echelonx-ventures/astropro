@@ -1,29 +1,18 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { PrismaService } from '../../database/prisma.service';
-import { TimezoneService } from './timezone.service';
+import { randomBytes } from 'crypto';
+import { Injectable } from '@nestjs/common';
 import { MeetingService } from './meeting.service';
 import { CreateMeetingParams } from './meeting.provider';
 
 @Injectable()
 export class CalendarService {
   constructor(
-    private prisma: PrismaService,
     private meetingService: MeetingService,
   ) {}
 
-  async generateBookingReference(): Promise<string> {
-    const date = new Date();
-    const dateStr = date.toISOString().split('T')[0].replace(/-/g, '');
-    const count = await this.prisma.appointment.count({
-      where: {
-        createdAt: {
-          gte: new Date(date.getFullYear(), date.getMonth(), 1),
-          lt: new Date(date.getFullYear(), date.getMonth() + 1, 1),
-        },
-      },
-    });
-    const seq = String(count + 1).padStart(4, '0');
-    return `APT-${dateStr}-${seq}`;
+  /** Random rather than counted, so simultaneous bookings never collide. */
+  generateBookingReference(): string {
+    const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    return `APT-${date}-${randomBytes(5).toString('hex').toUpperCase()}`;
   }
 
   async generateMeetingUrl(params: CreateMeetingParams): Promise<string> {

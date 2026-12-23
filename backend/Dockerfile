@@ -11,7 +11,7 @@ FROM node:22-alpine AS deps
 
 WORKDIR /app
 
-# Toolchain for native modules (swisseph, bcrypt) compiled by node-gyp. Only
+# Toolchain for native modules (swisseph) compiled by node-gyp. Only
 # this build stage has it; runtime stages copy the compiled node_modules.
 # py3-setuptools provides `distutils`, which Python 3.12 removed and the
 # node-gyp 8 pulled in by swisseph still imports.
@@ -24,7 +24,7 @@ RUN npm ci && npm cache clean --force
 # Build the API and the seed script, then drop dev dependencies.
 FROM deps AS builder
 
-COPY tsconfig.json nest-cli.json ./
+COPY tsconfig.json tsconfig.build.json nest-cli.json ./
 COPY src/ ./src/
 RUN npx prisma generate \
  && npm run build \

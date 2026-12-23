@@ -2,7 +2,12 @@
 
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
+import Link from 'next/link';
 import { authApi } from '@/lib/api';
+import { passwordProblem } from '@/lib/password';
+import { DeleteAccount } from '@/components/delete-account';
+import { ExportData } from '@/components/export-data';
+import { BackupCodes } from '@/components/backup-codes';
 import type { User } from '@/lib/api/types';
 import {
   Card,
@@ -83,7 +88,27 @@ export default function SettingsPage() {
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
+  const [twoFactorAction, setTwoFactorAction] = useState<'disable' | 'codes' | null>(null);
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
+
+  // Back from connecting Google.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const error = params.get('error');
+    if (!error && !params.has('linked')) return;
+    setActiveTab('security');
+    if (error) {
+      const description =
+        error === 'oauth_in_use'
+          ? 'That Google account is already connected to another user'
+          : 'Google was not connected. Please try again.';
+      toast({ title: 'Error', description, variant: 'destructive' });
+    } else {
+      toast({ title: 'Success', description: 'Google is connected. You can now sign in with it.' });
+    }
+    window.history.replaceState(null, '', '/settings');
+  }, []);
 
   useEffect(() => {
     if (user) {
@@ -106,7 +131,8 @@ export default function SettingsPage() {
   const validateSecurity = () => {
     const newErrors: FormErrors = {};
     if (!currentPassword) newErrors.currentPassword = 'Current password is required';
-    if (newPassword && newPassword.length < 8) newErrors.newPassword = 'Password must be at least 8 characters';
+    const problem = newPassword && passwordProblem(newPassword);
+    if (problem) newErrors.newPassword = problem;
     if (newPassword !== confirmPassword) newErrors.confirmPassword = 'Passwords do not match';
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -116,11 +142,15 @@ export default function SettingsPage() {
     if (!validateProfile()) return;
     try {
       setIsSaving(true);
-      // In a real implementation, this would call an update profile API
-      toast({ title: 'Success', description: 'Profile updated successfully' });
+      await authApi.updateProfile({ firstName, lastName, timezone, locale, currency });
       await refreshUser();
+      toast({ title: 'Success', description: 'Profile updated successfully' });
     } catch (error) {
-      toast({ title: 'Error', description: 'Failed to update profile', variant: 'destructive' });
+      toast({
+        title: 'Error',
+        description: error instanceof Error ? error.message : 'Failed to update profile',
+        variant: 'destructive',
+      });
     } finally {
       setIsSaving(false);
     }
@@ -134,26 +164,45 @@ export default function SettingsPage() {
     }
     try {
       setIsSaving(true);
-      // In a real implementation, this would call a change password API
-      toast({ title: 'Success', description: 'Password changed successfully' });
+      await authApi.changePassword(currentPassword, newPassword);
+      toast({ title: 'Success', description: 'Password changed. Your other devices were signed out.' });
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
     } catch (error) {
-      toast({ title: 'Error', description: 'Failed to change password', variant: 'destructive' });
+      toast({
+        title: 'Error',
+        description: error instanceof Error ? error.message : 'Failed to change password',
+        variant: 'destructive',
+      });
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleDeleteAccount = async () => {
-    if (!confirm('Are you sure you want to delete your account? This action is irreversible.')) return;
-    if (!confirm('This will permanently delete all your data. Type "DELETE" to confirm.')) return;
+  const handleTwoFactorAction = async (e: React.FormEvent) => {
+    e.preventDefault();
     try {
-      // In a real implementation, this would call a delete account API
-      toast({ title: 'Account deletion requested', description: 'Your account will be deleted within 30 days' });
+      setIsSaving(true);
+      if (twoFactorAction === 'disable') {
+        await authApi.disableTwoFactor(twoFactorCode);
+        await refreshUser();
+        setBackupCodes(null);
+        toast({ title: 'Success', description: 'Two-factor authentication is off' });
+      } else {
+        const result = await authApi.regenerateBackupCodes(twoFactorCode);
+        setBackupCodes(result.backupCodes);
+      }
+      setTwoFactorAction(null);
+      setTwoFactorCode('');
     } catch (error) {
-      toast({ title: 'Error', description: 'Failed to request account deletion', variant: 'destructive' });
+      toast({
+        title: 'Error',
+        description: error instanceof Error ? error.message : 'Something went wrong',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -244,7 +293,7 @@ export default function SettingsPage() {
                       <Select value={timezone} onValueChange={setTimezone}>
                         <SelectTrigger><SelectValue placeholder="Select timezone" /></SelectTrigger>
                         <SelectContent>
-                          {TIMEZONES.map((tz) => <SelectItem key={tz} value={tz}>{tz}</SelectItem>)}
+                          {[...new Set([...TIMEZONES, timezone].filter(Boolean))].map((tz) => <SelectItem key={tz} value={tz}>{tz}</SelectItem>)}
                         </SelectContent>
                       </Select>
                     </div>
@@ -352,16 +401,39 @@ export default function SettingsPage() {
                       <p className="font-medium">Authenticator App</p>
                       <p className="text-sm text-muted-foreground">Use Google Authenticator, Authy, or similar</p>
                     </div>
-                    {twoFactorEnabled ? (
-                      <Button variant="outline" onClick={() => setTwoFactorEnabled(false)}>Disable</Button>
+                    {user.twoFactorEnabled ? (
+                      <Button variant="outline" onClick={() => setTwoFactorAction('disable')}>Disable</Button>
                     ) : (
-                      <Button onClick={() => setTwoFactorEnabled(true)}>Enable</Button>
+                      <Button asChild><Link href="/2fa-setup">Enable</Link></Button>
                     )}
                   </div>
-                  {twoFactorEnabled && (
-                    <div className="pt-4 border-t space-y-2">
-                      <p className="text-sm text-muted-foreground">2FA is enabled</p>
-                      <Button variant="outline" size="sm">View Backup Codes</Button>
+                  {user.twoFactorEnabled && (
+                    <div className="pt-4 border-t space-y-4">
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm text-muted-foreground">2FA is enabled</p>
+                        <Button variant="outline" size="sm" onClick={() => setTwoFactorAction('codes')}>New Backup Codes</Button>
+                      </div>
+                      {twoFactorAction && (
+                        <form onSubmit={handleTwoFactorAction} className="space-y-2">
+                          <Label htmlFor="twoFactorCode">
+                            {twoFactorAction === 'disable'
+                              ? 'To turn two-factor off, enter a code from your app or a backup code'
+                              : 'To replace your backup codes, enter a code from your app'}
+                          </Label>
+                          <div className="flex gap-2">
+                            <Input
+                              id="twoFactorCode"
+                              value={twoFactorCode}
+                              onChange={(e) => setTwoFactorCode(e.target.value)}
+                              autoComplete="one-time-code"
+                              maxLength={16}
+                              autoFocus
+                            />
+                            <Button type="submit" disabled={isSaving || twoFactorCode.trim().length < 6}>Confirm</Button>
+                          </div>
+                        </form>
+                      )}
+                      {backupCodes && <BackupCodes codes={backupCodes} />}
                     </div>
                   )}
                 </CardContent>
@@ -392,7 +464,7 @@ export default function SettingsPage() {
                     <Button
                       variant="outline"
                       disabled={process.env.NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED !== 'true'}
-                      onClick={() => window.location.href = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1'}/auth/oauth/google`}
+                      onClick={() => window.location.href = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1'}/auth/oauth/google?link=1`}
                     >
                       Connect
                     </Button>
@@ -464,46 +536,8 @@ export default function SettingsPage() {
             </TabsContent>
 
             <TabsContent value="danger" className="mt-6 space-y-6">
-              <Card className="border-destructive">
-                <CardHeader>
-                  <CardTitle className="text-destructive">Delete Account</CardTitle>
-                  <CardDescription>Permanently delete your account and all data</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="p-4 bg-destructive/10 border border-destructive/20 rounded-lg">
-                    <p className="text-destructive font-medium">This action is irreversible</p>
-                    <p className="text-sm text-muted-foreground mt-1">
-                      Deleting your account will permanently remove all your appointments, documents,
-                      payment history, and personal data. This cannot be undone.
-                    </p>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="deleteConfirm">Type "DELETE" to confirm</Label>
-                    <Input
-                      id="deleteConfirm"
-                      placeholder="DELETE"
-                      onChange={(e) => {}}
-                    />
-                  </div>
-                  <Button variant="destructive" onClick={handleDeleteAccount} className="w-full">
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    Delete My Account
-                  </Button>
-                </CardContent>
-              </Card>
-
-              <Card className="border-destructive">
-                <CardHeader>
-                  <CardTitle className="text-destructive">Data Export</CardTitle>
-                  <CardDescription>Download all your data before deleting</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <Button variant="outline" className="w-full">
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    Request Data Export
-                  </Button>
-                </CardContent>
-              </Card>
+              <ExportData />
+              <DeleteAccount />
             </TabsContent>
           </Tabs>
         </div>

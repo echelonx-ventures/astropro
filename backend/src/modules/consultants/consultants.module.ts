@@ -4,11 +4,14 @@ import { ConsultantsService } from './consultants.service';
 import { AvailabilityService } from './availability/availability.service';
 import { TimeSlotService } from './availability/time-slot.service';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { DocumentsModule } from '../documents/documents.module';
+import { EarningsService } from './earnings.service';
+import { KycService } from './kyc.service';
 
 @Module({
-  imports: [NotificationsModule],
+  imports: [NotificationsModule, DocumentsModule],
   controllers: [ConsultantsController],
-  providers: [ConsultantsService, AvailabilityService, TimeSlotService],
-  exports: [ConsultantsService, AvailabilityService],
+  providers: [ConsultantsService, EarningsService, KycService, AvailabilityService, TimeSlotService],
+  exports: [ConsultantsService, EarningsService, AvailabilityService],
 })
 export class ConsultantsModule {}

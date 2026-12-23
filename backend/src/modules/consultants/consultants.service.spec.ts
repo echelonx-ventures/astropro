@@ -3,6 +3,7 @@ import { NotFoundException, BadRequestException, ForbiddenException } from '@nes
 import { PrismaService } from '../../database/prisma.service';
 import { ConsultantsService } from './consultants.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
+import { EarningsService } from './earnings.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
 /**
@@ -38,6 +39,7 @@ describe('ConsultantsService.createReview', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ConsultantsService,
+        { provide: EarningsService, useValue: {} },
         { provide: PrismaService, useValue: mockPrisma },
         { provide: PlatformSettingsService, useValue: mockPlatformSettings },
         { provide: NotificationsService, useValue: mockNotifications },
@@ -238,6 +240,7 @@ describe('ConsultantsService review listing honours feature flag', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ConsultantsService,
+        { provide: EarningsService, useValue: {} },
         { provide: PrismaService, useValue: mockPrisma },
         { provide: PlatformSettingsService, useValue: mockPlatformSettings },
         { provide: NotificationsService, useValue: { queueNotification: jest.fn() } },
@@ -272,6 +275,7 @@ describe('ConsultantsService.findAll', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ConsultantsService,
+        { provide: EarningsService, useValue: {} },
         { provide: PrismaService, useValue: mockPrisma },
         { provide: PlatformSettingsService, useValue: { getBoolean: jest.fn().mockResolvedValue(true) } },
         { provide: NotificationsService, useValue: { queueNotification: jest.fn() } },

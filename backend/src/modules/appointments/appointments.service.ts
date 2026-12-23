@@ -1,115 +1,99 @@
-import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { AppointmentStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
-import { TimezoneService } from './timezone.service';
+import { AvailabilityService } from '../consultants/availability/availability.service';
+import { parseAppointmentStatuses } from './appointment-status';
+import { CreateAppointmentDto } from './dto/appointment.dto';
 import { CalendarService } from './calendar.service';
-import { CreateMeetingParams } from './meeting.provider';
+import { PaymentsService } from '../payments/payments.service';
 import { QueueService } from '../../queue/queue.service';
+import { MeetingService } from './meeting.service';
+
+/** People can enter the video room this long before the start and after the end. */
+const ROOM_OPEN_MINUTES = 15;
+
+/** Consultants have this long to mark a no-show; then the consultation counts as completed. */
+const AUTO_COMPLETE_HOURS = 24;
+
+/** Appointments in any other state are finished and can no longer change. */
+const CHANGEABLE: AppointmentStatus[] = ['PENDING', 'CONFIRMED', 'RESCHEDULED'];
+
+type FinalStatus = 'COMPLETED' | 'NO_SHOW';
 
 @Injectable()
 export class AppointmentsService {
+  private readonly logger = new Logger(AppointmentsService.name);
+
   constructor(
     private prisma: PrismaService,
-    private timezoneService: TimezoneService,
+    private availability: AvailabilityService,
     private calendarService: CalendarService,
     private queueService: QueueService,
     private platformSettings: PlatformSettingsService,
+    private payments: PaymentsService,
+    private meetings: MeetingService,
   ) {}
 
-  async create(userId: string, data: {
-    consultantId: string;
-    scheduledAt: Date;
-    timezone: string;
-    notes?: string;
-  }) {
+  async create(userId: string, data: CreateAppointmentDto) {
     const consultant = await this.prisma.consultant.findUnique({
       where: { id: data.consultantId },
-      include: { user: { select: { timezone: true } } },
+      include: { user: { select: { timezone: true, status: true } } },
     });
 
-    if (!consultant) throw new NotFoundException('Consultant not found');
+    if (!consultant || consultant.verificationStatus !== 'VERIFIED' || consultant.user.status !== 'ACTIVE') {
+      throw new NotFoundException('Consultant not found');
+    }
+    if (consultant.userId === userId) throw new BadRequestException('You cannot book yourself');
     if (!consultant.isAvailable) throw new BadRequestException('Consultant is not available');
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { timezone: true, currency: true },
+      select: { timezone: true },
     });
-
     if (!user) throw new NotFoundException('User not found');
 
-    // Check for conflicts
-    const conflict = await this.prisma.appointment.findFirst({
-      where: {
-        consultantId: data.consultantId,
-        status: { notIn: ['CANCELLED', 'NO_SHOW'] },
-        OR: [
-          {
-            scheduledAt: { lte: data.scheduledAt },
-            endsAt: { gt: data.scheduledAt },
-          },
-          {
-            scheduledAt: { lt: new Date(data.scheduledAt.getTime() + consultant.appointmentDurationMinutes * 60000) },
-            endsAt: { gt: new Date(data.scheduledAt.getTime() + consultant.appointmentDurationMinutes * 60000) },
-          },
-        ],
-      },
+    const duration = consultant.appointmentDurationMinutes;
+    const appointment = await this.prisma.$transaction(async (tx) => {
+      await this.lockConsultant(tx, consultant.id);
+      await this.availability.assertSlotOpen(consultant.id, data.scheduledAt, { db: tx });
+
+      return tx.appointment.create({
+        data: {
+          bookingReference: this.calendarService.generateBookingReference(),
+          consultantId: consultant.id,
+          userId,
+          domain: consultant.domain,
+          // Nothing to pay for a free consultation, so nothing to wait for.
+          status: consultant.consultationFee.isZero() ? 'CONFIRMED' : 'PENDING',
+          scheduledAt: data.scheduledAt,
+          scheduledAtUserTz: data.scheduledAt,
+          scheduledAtConsultantTz: data.scheduledAt,
+          durationMinutes: duration,
+          endsAt: new Date(data.scheduledAt.getTime() + duration * 60000),
+          timezoneUser: data.timezone || user.timezone,
+          timezoneConsultant: consultant.user.timezone,
+          notes: data.notes,
+          amountCharged: consultant.consultationFee,
+          currency: consultant.currency,
+        },
+      });
     });
 
-    if (conflict) throw new BadRequestException('Time slot is already booked');
-
-    const duration = consultant.appointmentDurationMinutes;
-    const endsAt = new Date(data.scheduledAt.getTime() + duration * 60000);
-
-    if (endsAt <= new Date()) {
-      throw new BadRequestException('Appointments must be booked in the future');
-    }
-
-    // Prepare meeting parameters
-    const meetingParams: CreateMeetingParams = {
-      consultantId: data.consultantId,
-      userId,
-      scheduledAt: data.scheduledAt,
-      durationMinutes: duration,
-      timezone: data.timezone,
-    };
-
-    // Retry on the rare booking-reference collision (unique index).
-    let appointment;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const bookingRef = await this.calendarService.generateBookingReference();
-      const meetingUrl = await this.calendarService.generateMeetingUrl(meetingParams);
-      try {
-        appointment = await this.prisma.appointment.create({
-          data: {
-            bookingReference: bookingRef,
-            consultantId: data.consultantId,
-            userId,
-            domain: consultant.domain,
-            status: 'PENDING',
-            scheduledAt: data.scheduledAt,
-            scheduledAtUserTz: data.scheduledAt,
-            scheduledAtConsultantTz: data.scheduledAt,
-            durationMinutes: duration,
-            endsAt,
-            timezoneUser: user.timezone,
-            timezoneConsultant: consultant.user.timezone,
-            meetingUrl,
-            notes: data.notes,
-            amountCharged: consultant.consultationFee,
-            currency: consultant.currency,
-          },
-        });
-        break;
-      } catch (error: any) {
-        const isRefCollision =
-          error?.code === 'P2002' &&
-          String(error?.meta?.target || '').includes('booking_reference');
-        if (!isRefCollision) throw error;
-      }
-    }
-
-    if (!appointment) {
-      throw new ConflictException('Could not allocate a booking reference, try again');
+    // The booking stands even when the video provider is down or not set up.
+    let meetingUrl: string | undefined;
+    try {
+      meetingUrl = await this.calendarService.generateMeetingUrl({
+        consultantId: consultant.id,
+        userId,
+        scheduledAt: data.scheduledAt,
+        durationMinutes: duration,
+        timezone: appointment.timezoneUser,
+      });
+      await this.prisma.appointment.update({ where: { id: appointment.id }, data: { meetingUrl } });
+    } catch (error) {
+      this.logger.error(`No video room created for appointment ${appointment.id}: ${(error as Error).message}`);
     }
 
     // Schedule appointment reminders (24h and 1h before)
@@ -118,10 +102,26 @@ export class AppointmentsService {
       userId,
       consultant.id,
       data.scheduledAt,
-      appointment.meetingUrl,
+      meetingUrl,
     );
 
-    return appointment;
+    // For a paid consultation the consultant hears about it once it is paid.
+    if (appointment.status === 'CONFIRMED') {
+      await this.notify(
+        consultant.userId,
+        'appointment_confirmed',
+        'New confirmed appointment',
+        `Appointment ${appointment.bookingReference} has been booked and is confirmed.`,
+        appointment.id,
+      );
+    }
+
+    return { ...appointment, meetingUrl: meetingUrl ?? null };
+  }
+
+  /** Makes bookings for one consultant wait for each other, so a slot cannot be taken twice. */
+  private async lockConsultant(tx: Prisma.TransactionClient, consultantId: string) {
+    await tx.$queryRaw`SELECT id FROM consultants WHERE id = ${consultantId} FOR UPDATE`;
   }
 
   async findConsultantByUserId(userId: string) {
@@ -145,7 +145,7 @@ export class AppointmentsService {
     const skip = (page - 1) * limit;
 
     const where: any = { userId };
-    if (status) where.status = status;
+    if (status) where.status = { in: parseAppointmentStatuses(status) };
     if (domain) where.domain = domain;
     if (fromDate) where.scheduledAt = { ...where.scheduledAt, gte: new Date(fromDate) };
     if (toDate) where.scheduledAt = { ...where.scheduledAt, lte: new Date(toDate) };
@@ -155,7 +155,8 @@ export class AppointmentsService {
         where,
         skip,
         take: limit,
-        orderBy: { scheduledAt: 'desc' },
+        // Looking ahead: the next one first. Looking back: the latest first.
+        orderBy: { scheduledAt: fromDate && !toDate ? 'asc' : 'desc' },
         include: {
           consultant: {
             include: {
@@ -177,11 +178,16 @@ export class AppointmentsService {
           lastName: apt.consultant.user.lastName,
           avatarUrl: apt.consultant.user.avatarUrl,
           domain: apt.consultant.domain,
+          ratingAvg: apt.consultant.ratingAvg,
+          ratingCount: apt.consultant.ratingCount,
         },
         status: apt.status,
         scheduledAt: apt.scheduledAt,
         scheduledAtUserTz: apt.scheduledAtUserTz,
         durationMinutes: apt.durationMinutes,
+        notes: apt.notes,
+        timezoneUser: apt.timezoneUser,
+        createdAt: apt.createdAt,
         meetingUrl: apt.meetingUrl,
         paymentStatus: apt.paymentStatus,
         amountCharged: apt.amountCharged,
@@ -196,93 +202,148 @@ export class AppointmentsService {
       where: { id, userId },
       include: {
         consultant: {
-          include: {
-            user: { select: { firstName: true, lastName: true, avatarUrl: true, email: true } },
+          select: {
+            id: true,
+            domain: true,
+            bio: true,
+            tagline: true,
+            consultationFee: true,
+            currency: true,
+            ratingAvg: true,
+            ratingCount: true,
+            verificationStatus: true,
+            appointmentDurationMinutes: true,
+            cancellationPolicyHours: true,
+            user: { select: { firstName: true, lastName: true, avatarUrl: true, timezone: true } },
           },
         },
-        documents: true,
       },
     });
 
     if (!appointment) throw new NotFoundException('Appointment not found');
-    return appointment;
+    // The consultant's private notes are not for the customer.
+    const { consultantNotes: _, ...visible } = appointment;
+    return visible;
   }
 
+  /** Otherwise someone who did not turn up could still move the appointment for free. */
+  private assertNotStarted(scheduledAt: Date) {
+    if (scheduledAt <= new Date()) throw new BadRequestException('This appointment has already started');
+  }
+
+  private assertChangeable(status: AppointmentStatus) {
+    if (!CHANGEABLE.includes(status)) {
+      throw new BadRequestException(`This appointment can no longer be changed (${status.toLowerCase()})`);
+    }
+  }
+
+  /**
+   * Cancels and, when the customer is still inside the free cancellation
+   * window, returns what was paid. The refund is marked in the same transaction
+   * as the cancellation, so it is owed even if the gateway is down right now.
+   */
   async cancel(id: string, userId: string, reason: string, requestRefund: boolean) {
     const appointment = await this.prisma.appointment.findFirst({
       where: { id, userId },
+      include: { consultant: { select: { userId: true, cancellationPolicyHours: true } } },
     });
-
     if (!appointment) throw new NotFoundException('Appointment not found');
-    if (appointment.status === 'CANCELLED') throw new BadRequestException('Already cancelled');
 
-    const hoursUntilAppointment = (appointment.scheduledAt.getTime() - Date.now()) / (1000 * 60 * 60);
-    const consultant = await this.prisma.consultant.findUnique({
-      where: { id: appointment.consultantId },
-    });
+    this.assertNotStarted(appointment.scheduledAt);
 
-    // Cancellation window: the consultant's own policy when set, otherwise
-    // the platform-wide appointment.cancellation_window_hours setting.
     const platformWindow = await this.platformSettings.getNumber('appointment.cancellation_window_hours', 24);
-    const isWithinCancellationPolicy = hoursUntilAppointment >= (consultant?.cancellationPolicyHours ?? platformWindow);
+    const windowHours = appointment.consultant.cancellationPolicyHours ?? platformWindow;
 
-    // TODO(payments): when requestRefund is true and
-    // isWithinCancellationPolicy holds, execute the refund through the
-    // payments module (Stripe/Razorpay) once it exists. The PaymentStatus
-    // enum has no refund-pending value, so we do not change it here.
-    void requestRefund;
-    void isWithinCancellationPolicy;
-
-    // Payment status stays as-is; the payments module must execute the
-    // actual refund (Stripe/Razorpay) once it exists. See TODO above.
-    const paymentStatus = appointment.paymentStatus;
-
-    await this.queueService.cancelAppointmentReminders(id);
-
-    return this.prisma.appointment.update({
-      where: { id },
-      data: {
-        status: 'CANCELLED',
-        cancellationReason: reason,
-        cancelledBy: userId,
-        cancelledAt: new Date(),
-        paymentStatus,
-      },
+    const result = await this.cancelAs(id, userId, reason, (scheduledAt) => {
+      const hoursLeft = (scheduledAt.getTime() - Date.now()) / 3_600_000;
+      return requestRefund && hoursLeft >= windowHours;
     });
+    await this.notify(
+      appointment.consultant.userId,
+      'appointment_cancelled',
+      'Appointment cancelled by the customer',
+      `Appointment ${appointment.bookingReference} was cancelled. Reason: ${reason}`,
+      id,
+    );
+    return result;
   }
 
-  async reschedule(id: string, userId: string, newScheduledAt: Date, timezone: string, reason: string) {
+  /** The consultant calls it off: the customer always gets their money back. */
+  async cancelByConsultant(id: string, userId: string, reason: string) {
+    const appointment = await this.findOwnAsConsultant(id, userId);
+    if (appointment.endsAt <= new Date()) {
+      throw new BadRequestException('This appointment is over. Mark it as completed or as a no-show.');
+    }
+    const result = await this.cancelAs(id, userId, reason, () => true);
+    await this.notify(
+      appointment.userId,
+      'appointment_cancelled',
+      'Your consultant cancelled the appointment',
+      `Appointment ${appointment.bookingReference} was cancelled. Reason: ${reason}.` +
+        (result.refund === 'NONE' ? '' : ' What you paid is being refunded in full.'),
+      id,
+    );
+    return result;
+  }
+
+  private async cancelAs(id: string, userId: string, reason: string, isRefundDue: (scheduledAt: Date) => boolean) {
+    const cancelled = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM appointments WHERE id = ${id} FOR UPDATE`;
+      const current = await tx.appointment.findUniqueOrThrow({
+        where: { id },
+        select: { status: true, scheduledAt: true },
+      });
+      if (current.status === 'CANCELLED') throw new BadRequestException('Already cancelled');
+      this.assertChangeable(current.status);
+
+      if (isRefundDue(current.scheduledAt)) await this.payments.markForRefund(tx, id, reason);
+
+      return tx.appointment.update({
+        where: { id },
+        data: { status: 'CANCELLED', cancellationReason: reason, cancelledBy: userId, cancelledAt: new Date() },
+      });
+    });
+
+    await this.queueService.cancelAppointmentReminders(id);
+    const refund = await this.payments.sendMarkedRefunds(id);
+
+    return { ...cancelled, paymentStatus: refund === 'REFUNDED' ? 'REFUNDED' : cancelled.paymentStatus, refund };
+  }
+
+  async reschedule(id: string, userId: string, newScheduledAt: Date) {
     const appointment = await this.prisma.appointment.findFirst({
       where: { id, userId },
+      include: { consultant: { select: { userId: true } } },
     });
 
     if (!appointment) throw new NotFoundException('Appointment not found');
+    this.assertChangeable(appointment.status);
+    this.assertNotStarted(appointment.scheduledAt);
 
-    const consultant = await this.prisma.consultant.findUnique({
-      where: { id: appointment.consultantId },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await this.lockConsultant(tx, appointment.consultantId);
+      await this.availability.assertSlotOpen(appointment.consultantId, newScheduledAt, {
+        db: tx,
+        ignoreAppointmentId: id,
+      });
+      // Re-read under a lock: it may have been paid for or cancelled meanwhile.
+      await tx.$queryRaw`SELECT id FROM appointments WHERE id = ${id} FOR UPDATE`;
+      const current = await tx.appointment.findUniqueOrThrow({ where: { id }, select: { status: true } });
+      this.assertChangeable(current.status);
+
+      return tx.appointment.update({
+        where: { id },
+        data: {
+          scheduledAt: newScheduledAt,
+          scheduledAtUserTz: newScheduledAt,
+          scheduledAtConsultantTz: newScheduledAt,
+          endsAt: new Date(newScheduledAt.getTime() + appointment.durationMinutes * 60000),
+          // A paid appointment stays confirmed at its new time.
+          status: current.status === 'CONFIRMED' ? 'CONFIRMED' : 'RESCHEDULED',
+        },
+      });
     });
 
-    // Duration: the consultant's own default when set, otherwise the
-    // platform-wide appointment.min_duration_minutes setting.
-    const platformDuration = await this.platformSettings.getNumber('appointment.min_duration_minutes', 15);
-    const duration = consultant?.appointmentDurationMinutes ?? platformDuration;
-    const endsAt = new Date(newScheduledAt.getTime() + duration * 60000);
-
-    // Check for conflicts
-    const conflict = await this.prisma.appointment.findFirst({
-      where: {
-        consultantId: appointment.consultantId,
-        status: { notIn: ['CANCELLED', 'NO_SHOW'] },
-        id: { not: id },
-        OR: [
-          { scheduledAt: { lte: newScheduledAt }, endsAt: { gt: newScheduledAt } },
-        ],
-      },
-    });
-
-    if (conflict) throw new BadRequestException('New time slot is already booked');
-
-    // Reschedule appointment reminders
     await this.queueService.rescheduleAppointmentReminders(
       id,
       appointment.userId,
@@ -290,17 +351,177 @@ export class AppointmentsService {
       newScheduledAt,
       appointment.meetingUrl ?? undefined,
     );
+    await this.notify(
+      appointment.consultant.userId,
+      'appointment_rescheduled',
+      'Appointment moved',
+      `The customer moved appointment ${appointment.bookingReference} to ${newScheduledAt.toUTCString()}.`,
+      id,
+    );
 
-    return this.prisma.appointment.update({
-      where: { id },
-      data: {
-        scheduledAt: newScheduledAt,
-        scheduledAtUserTz: newScheduledAt,
-        scheduledAtConsultantTz: newScheduledAt,
-        endsAt,
-        status: 'RESCHEDULED',
+    return updated;
+  }
+
+  // ---------------------------------------------------------------------
+  // The consultant's side
+  // ---------------------------------------------------------------------
+
+  private async findOwnAsConsultant(id: string, userId: string) {
+    const appointment = await this.prisma.appointment.findFirst({ where: { id, consultant: { userId } } });
+    if (!appointment) throw new NotFoundException('Appointment not found');
+    return appointment;
+  }
+
+  /** One appointment as its consultant sees it. */
+  async findForConsultant(id: string, userId: string) {
+    const appointment = await this.prisma.appointment.findFirst({
+      where: { id, consultant: { userId } },
+      include: {
+        user: {
+          select: { id: true, firstName: true, lastName: true, email: true, avatarUrl: true, timezone: true },
+        },
+        reviews: { select: { id: true, rating: true, title: true, comment: true, response: true, createdAt: true } },
+        payments: {
+          where: { status: { in: ['SUCCEEDED', 'REFUNDED'] } },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true, status: true, amount: true, currency: true, consultantEarning: true, paidAt: true },
+        },
       },
     });
+    if (!appointment) throw new NotFoundException('Appointment not found');
+    const { payments, reviews, ...rest } = appointment;
+    return { ...rest, payment: payments[0] ?? null, review: reviews[0] ?? null };
+  }
+
+  async updateConsultantNotes(id: string, userId: string, notes: string) {
+    await this.findOwnAsConsultant(id, userId);
+    await this.prisma.appointment.update({ where: { id }, data: { consultantNotes: notes } });
+    return this.findForConsultant(id, userId);
+  }
+
+  /** The consultant records how a consultation ended. This releases their earnings. */
+  async finish(id: string, userId: string, outcome: FinalStatus) {
+    const appointment = await this.findOwnAsConsultant(id, userId);
+    if (appointment.scheduledAt > new Date()) {
+      throw new BadRequestException('This appointment has not started yet');
+    }
+    if (!(await this.setFinished(id, outcome))) {
+      throw new BadRequestException(
+        `Only a confirmed appointment can be closed (this one is ${appointment.status.toLowerCase()})`,
+      );
+    }
+    return this.findForConsultant(id, userId);
+  }
+
+  private async setFinished(id: string, outcome: FinalStatus): Promise<boolean> {
+    const finished = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.appointment.updateMany({
+        where: { id, status: AppointmentStatus.CONFIRMED },
+        data: { status: outcome, completedAt: new Date() },
+      });
+      if (count === 0) return null;
+      const appointment = await tx.appointment.findUniqueOrThrow({ where: { id } });
+      if (outcome === 'COMPLETED') {
+        await tx.consultant.update({
+          where: { id: appointment.consultantId },
+          data: { totalConsultations: { increment: 1 } },
+        });
+      }
+      return appointment;
+    });
+    if (!finished) return false;
+
+    const reference = finished.bookingReference;
+    await (outcome === 'COMPLETED'
+      ? this.notify(
+          finished.userId,
+          'appointment_completed',
+          'How was your consultation?',
+          `Appointment ${reference} is complete. You can now leave a review.`,
+          id,
+        )
+      : this.notify(
+          finished.userId,
+          'appointment_no_show',
+          'You were marked as absent',
+          `Your consultant recorded that you did not attend appointment ${reference}. ` +
+            'If that is wrong, please contact support.',
+          id,
+        ));
+    return true;
+  }
+
+  /**
+   * Closes appointments nobody closed: paid ones count as completed, unpaid
+   * ones lapse. Every row is changed only if it is still open, so several
+   * servers can run this at the same time.
+   */
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async closePastAppointments(): Promise<void> {
+    const now = Date.now();
+    const lapsed = await this.prisma.appointment.updateMany({
+      where: { status: { in: ['PENDING', 'RESCHEDULED'] }, endsAt: { lt: new Date(now) } },
+      data: { status: 'CANCELLED', cancellationReason: 'Not paid before the appointment', cancelledAt: new Date(now) },
+    });
+    const due = await this.prisma.appointment.findMany({
+      where: { status: 'CONFIRMED', endsAt: { lt: new Date(now - AUTO_COMPLETE_HOURS * 3_600_000) } },
+      select: { id: true },
+      take: 500,
+    });
+    for (const { id } of due) await this.setFinished(id, 'COMPLETED');
+    if (lapsed.count || due.length) {
+      this.logger.log(`Closed past appointments: ${due.length} completed, ${lapsed.count} never paid`);
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Video room, for either side
+  // ---------------------------------------------------------------------
+
+  async getJoinLink(id: string, userId: string) {
+    const appointment = await this.prisma.appointment.findFirst({
+      where: { id, OR: [{ userId }, { consultant: { userId } }] },
+      include: { user: { select: { firstName: true } }, consultant: { select: { user: { select: { firstName: true } } } } },
+    });
+    if (!appointment) throw new NotFoundException('Appointment not found');
+    if (appointment.status !== AppointmentStatus.CONFIRMED) {
+      throw new BadRequestException('Only a confirmed appointment has a video room');
+    }
+    if (!appointment.meetingUrl) throw new BadRequestException('No video room was set up for this appointment');
+
+    const margin = ROOM_OPEN_MINUTES * 60_000;
+    const opensAt = new Date(appointment.scheduledAt.getTime() - margin);
+    const closesAt = new Date(appointment.endsAt.getTime() + margin);
+    if (new Date() < opensAt) {
+      throw new BadRequestException(`The video room opens ${ROOM_OPEN_MINUTES} minutes before the start`);
+    }
+    if (new Date() > closesAt) throw new BadRequestException('The video room is closed');
+
+    const isHost = appointment.userId !== userId;
+    const { firstName } = isHost ? appointment.consultant.user : appointment.user;
+    const meetingUrl = await this.meetings.createJoinUrl(appointment.meetingUrl, {
+      isHost,
+      name: firstName,
+      opensAt,
+      closesAt,
+    });
+    return { meetingUrl, isHost };
+  }
+
+  /** A message that cannot be queued must not undo what happened. */
+  private async notify(userId: string, type: string, title: string, body: string, appointmentId: string) {
+    try {
+      await this.queueService.addNotification({
+        userId,
+        type,
+        title,
+        body,
+        data: { appointmentId },
+        channels: ['in_app', 'email'],
+      });
+    } catch (error) {
+      this.logger.error(`Notification ${type} could not be queued: ${(error as Error).message}`);
+    }
   }
 
   async findByConsultant(consultantId: string, params: {
@@ -314,7 +535,7 @@ export class AppointmentsService {
     const skip = (page - 1) * limit;
 
     const where: any = { consultantId };
-    if (status) where.status = status;
+    if (status) where.status = { in: parseAppointmentStatuses(status) };
     if (fromDate) where.scheduledAt = { ...where.scheduledAt, gte: new Date(fromDate) };
     if (toDate) where.scheduledAt = { ...where.scheduledAt, lte: new Date(toDate) };
 

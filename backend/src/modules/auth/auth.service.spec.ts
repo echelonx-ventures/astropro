@@ -17,12 +17,14 @@ import { createHash } from 'crypto';
 // assertions so no Prisma/Redis concrete types leak into the test typings.
 // ---------------------------------------------------------------------------
 const mockPrisma: {
-  user: { findUnique: jest.Mock; update: jest.Mock; create: jest.Mock };
+  user: { findUnique: jest.Mock; findUniqueOrThrow: jest.Mock; update: jest.Mock; updateMany: jest.Mock; create: jest.Mock };
+  oauthAccount: { findUnique: jest.Mock; update: jest.Mock; create: jest.Mock };
   refreshToken: { findUnique: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
   auditLog: { create: jest.Mock };
   $transaction: jest.Mock;
 } = {
-  user: { findUnique: jest.fn(), update: jest.fn(), create: jest.fn() },
+  user: { findUnique: jest.fn(), findUniqueOrThrow: jest.fn(), update: jest.fn(), updateMany: jest.fn(), create: jest.fn() },
+  oauthAccount: { findUnique: jest.fn(), update: jest.fn(), create: jest.fn() },
   refreshToken: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
   auditLog: { create: jest.fn().mockResolvedValue(undefined) },
   $transaction: jest.fn(),
@@ -33,6 +35,8 @@ const mockRedis = {
   setex: jest.fn().mockResolvedValue(undefined),
   del: jest.fn().mockResolvedValue(undefined),
   ttl: jest.fn(),
+  increment: jest.fn().mockResolvedValue(1),
+  take: jest.fn(),
 };
 
 const mockJwt = { signAsync: jest.fn(), verifyAsync: jest.fn() };
@@ -43,7 +47,7 @@ const mockSession = {
   verifyTotp: jest.fn(),
   generateTotpSecret: jest.fn().mockResolvedValue({
     secret: 'JBSWY3DPEHPK3PXP',
-    qrCodeUrl: 'otpauth://totp/test',
+    otpauthUrl: 'otpauth://totp/test',
     backupCodes: ['AAAA', 'BBBB', 'CCCC', 'DDDD'],
   }),
 };
@@ -194,6 +198,7 @@ describe('AuthService', () => {
 
     it('should throw ForbiddenException for inactive account', async () => {
       mockPrisma.user.findUnique.mockResolvedValueOnce(makeUser({ status: 'SUSPENDED' }));
+      mockPassword.verify.mockResolvedValueOnce(true);
       await expect(service.login(dto, ipAddress)).rejects.toThrow(ForbiddenException);
     });
 
@@ -276,12 +281,31 @@ describe('AuthService', () => {
       await expect(service.refreshTokens(refreshToken, '')).rejects.toThrow(UnauthorizedException);
     });
 
-    it('should revoke chain and throw when token is already revoked (reuse detection)', async () => {
-      const stored = { tokenHash, userId, expiresAt: new Date(Date.now() + 86400000), revokedAt: new Date(), replacedByTokenHash: null };
-      mockPrisma.refreshToken.findUnique.mockResolvedValueOnce(stored);
+    const revoked = (secondsAgo: number, replacedByTokenHash: string | null) => ({
+      tokenHash,
+      userId,
+      expiresAt: new Date(Date.now() + 86400000),
+      revokedAt: new Date(Date.now() - secondsAgo * 1000),
+      replacedByTokenHash,
+    });
 
+    it('should end every session when an exchanged token is used again later', async () => {
+      mockPrisma.refreshToken.findUnique.mockResolvedValueOnce(revoked(60, 'next'));
       await expect(service.refreshTokens(refreshToken, '')).rejects.toThrow(UnauthorizedException);
       expect(mockSession.revokeTokenChain).toHaveBeenCalledWith(userId);
+    });
+
+    it('should leave other sessions alone when the token was revoked by a logout or password change', async () => {
+      mockPrisma.refreshToken.findUnique.mockResolvedValueOnce(revoked(60, null));
+      await expect(service.refreshTokens(refreshToken, '')).rejects.toThrow(UnauthorizedException);
+      expect(mockSession.revokeTokenChain).not.toHaveBeenCalled();
+    });
+
+    it('should serve two refreshes at the same moment', async () => {
+      mockPrisma.refreshToken.findUnique.mockResolvedValueOnce(revoked(1, 'next'));
+      mockJwt.signAsync.mockResolvedValueOnce('access');
+      expect(await service.refreshTokens(refreshToken, '')).toHaveProperty('refreshToken');
+      expect(mockSession.revokeTokenChain).not.toHaveBeenCalled();
     });
 
     it('should throw when token has expired', async () => {
@@ -363,7 +387,7 @@ describe('AuthService', () => {
       mockPrisma.user.findUnique.mockResolvedValueOnce(user);
       mockSession.generateTotpSecret.mockResolvedValueOnce({
         secret: 'JBSWY3DPEHPK3PXP',
-        qrCodeUrl: 'otpauth://totp/test',
+        otpauthUrl: 'otpauth://totp/test',
         backupCodes: ['AAAA', 'BBBB'],
       });
       mockPrisma.user.update.mockResolvedValueOnce(undefined);
@@ -396,7 +420,7 @@ describe('AuthService', () => {
     it('should enable 2FA on valid code', async () => {
       const user = makeUser({ twoFactorSecret: encryptedSecret('base32secret') });
       mockPrisma.user.findUnique.mockResolvedValueOnce(user);
-      mockSession.verifyTotp.mockReturnValueOnce(true);
+      mockSession.verifyTotp.mockResolvedValueOnce(true);
       mockPrisma.user.update.mockResolvedValueOnce(undefined);
 
       const result = await service.verifyTwoFactor(user.id, '123456');
@@ -411,11 +435,10 @@ describe('AuthService', () => {
     it('should throw on invalid code', async () => {
       const user = makeUser({ twoFactorSecret: encryptedSecret('base32secret') });
       mockPrisma.user.findUnique.mockResolvedValueOnce(user);
-      mockSession.verifyTotp.mockReturnValueOnce(false);
+      mockSession.verifyTotp.mockResolvedValueOnce(false);
 
-      await expect(service.verifyTwoFactor(user.id, '000000')).rejects.toThrow(
-        UnauthorizedException,
-      );
+      await expect(service.verifyTwoFactor(user.id, '000000')).rejects.toThrow(BadRequestException);
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
     });
   });
 
@@ -426,12 +449,20 @@ describe('AuthService', () => {
         twoFactorSecret: encryptedSecret('base32secret'),
       });
       mockPrisma.user.findUnique.mockResolvedValueOnce(user);
-      mockSession.verifyTotp.mockReturnValueOnce(true);
+      mockSession.verifyTotp.mockResolvedValueOnce(true);
       mockPrisma.user.update.mockResolvedValueOnce(undefined);
 
       const result = await service.disableTwoFactor(user.id, '123456');
       expect(result.disabled).toBe(true);
-      expect(result.method).toBe('totp');
+    });
+
+    it('should keep 2FA on after a wrong code', async () => {
+      const user = makeUser({ twoFactorEnabled: true, twoFactorSecret: encryptedSecret('base32secret') });
+      mockPrisma.user.findUnique.mockResolvedValueOnce(user);
+      mockSession.verifyTotp.mockResolvedValueOnce(false);
+
+      await expect(service.disableTwoFactor(user.id, '000000')).rejects.toThrow(BadRequestException);
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
     });
 
     it('should throw when 2FA is not enabled', async () => {
@@ -439,6 +470,88 @@ describe('AuthService', () => {
       await expect(
         service.disableTwoFactor('uid', '123456'),
       ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  // ===================== second factor at login =====================
+  describe('login with 2FA', () => {
+    const twoFactorUser = () =>
+      makeUser({
+        twoFactorEnabled: true,
+        twoFactorSecret: encryptedSecret('base32secret'),
+        twoFactorBackupCodes: JSON.stringify([hashToken('AB12CD34EF'), hashToken('0011223344')]),
+      });
+    const login = (twoFactorCode: string) =>
+      service.login({ email: 'test@example.com', password: 'p', twoFactorCode } as any, '10.0.0.1');
+
+    it('accepts a backup code and uses it up', async () => {
+      mockPrisma.user.findUnique.mockResolvedValueOnce(twoFactorUser());
+      mockPassword.verify.mockResolvedValueOnce(true);
+      mockPrisma.user.updateMany.mockResolvedValueOnce({ count: 1 });
+
+      expect(await login('ab12-cd34-ef')).toHaveProperty('tokens');
+      expect(mockPrisma.user.updateMany.mock.calls[0][0].data.twoFactorBackupCodes).toBe(
+        JSON.stringify([hashToken('0011223344')]),
+      );
+    });
+
+    it('stops checking codes after five attempts', async () => {
+      mockPrisma.user.findUnique.mockResolvedValueOnce(twoFactorUser());
+      mockPassword.verify.mockResolvedValueOnce(true);
+      mockRedis.increment.mockResolvedValueOnce(6);
+
+      await expect(login('123456')).rejects.toThrow(ForbiddenException);
+      expect(mockSession.verifyTotp).not.toHaveBeenCalled();
+    });
+  });
+
+  // ===================== Google =====================
+  describe('validateOAuthUser', () => {
+    const google = {
+      provider: 'google',
+      providerId: 'g-1',
+      email: 'Test@example.com',
+      emailVerified: true,
+      firstName: 'Test',
+      lastName: 'User',
+      accessToken: 'at',
+    };
+
+    it('does not join an account whose address was never verified', async () => {
+      mockPrisma.oauthAccount.findUnique.mockResolvedValueOnce(null);
+      mockPrisma.user.findUnique.mockResolvedValueOnce(makeUser({ emailVerifiedAt: null }));
+      expect(await service.validateOAuthUser(google)).toEqual({ error: 'oauth_link_required' });
+      expect(mockPrisma.oauthAccount.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses an address Google has not verified', async () => {
+      mockPrisma.oauthAccount.findUnique.mockResolvedValueOnce(null);
+      expect(await service.validateOAuthUser({ ...google, emailVerified: false })).toEqual({ error: 'oauth_unverified' });
+    });
+
+    it('refuses a suspended account and asks for the second factor where it is on', async () => {
+      mockPrisma.oauthAccount.findUnique.mockResolvedValueOnce({ id: 'o', user: makeUser({ status: 'SUSPENDED' }) });
+      expect(await service.validateOAuthUser(google)).toEqual({ error: 'account_inactive' });
+      mockPrisma.oauthAccount.findUnique.mockResolvedValueOnce({ id: 'o', user: makeUser({ twoFactorEnabled: true }) });
+      expect(await service.validateOAuthUser(google)).toEqual({ twoFactorToken: expect.any(String) });
+      expect(mockSession.createRefreshToken).not.toHaveBeenCalled();
+    });
+
+    it('links only to the signed-in account, and not when Google belongs to another', async () => {
+      mockJwt.verifyAsync.mockResolvedValue({ sub: 'me' });
+      mockPrisma.oauthAccount.findUnique.mockResolvedValueOnce(null);
+      expect(await service.validateOAuthUser(google, { linkAccessToken: 'jwt' })).toEqual({ linked: true });
+      mockPrisma.oauthAccount.findUnique.mockResolvedValueOnce({ id: 'o', userId: 'other', user: makeUser() });
+      expect(await service.validateOAuthUser(google, { linkAccessToken: 'jwt' })).toMatchObject({ error: 'oauth_in_use' });
+    });
+  });
+
+  describe('changePassword', () => {
+    it('needs the current password', async () => {
+      mockPrisma.user.findUniqueOrThrow.mockResolvedValueOnce(makeUser());
+      mockPassword.verify.mockResolvedValueOnce(false);
+      await expect(service.changePassword('uid', 'wrong', 'New!Passw0rd')).rejects.toThrow(BadRequestException);
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
     });
   });
 });

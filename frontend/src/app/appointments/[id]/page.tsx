@@ -3,8 +3,10 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { appointmentsApi, consultantsApi } from '@/lib/api';
-import type { Appointment } from '@/lib/api/types';
+import type { Appointment, AvailabilitySlot, PaymentGateway } from '@/lib/api/types';
 import { paymentsApi } from '@/lib/api';
+import { openRazorpay } from '@/lib/razorpay';
+import { useAuth } from '@/components/providers/auth-provider';
 import {
   Card,
   CardContent,
@@ -32,18 +34,26 @@ import {
 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { format } from 'date-fns';
+import { endOfDay, format } from 'date-fns';
 import Link from 'next/link';
 import { toast } from '@/components/ui/use-toast';
+import { openVideoRoom } from '@/lib/open-video-room';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 
+const GATEWAY_LABELS: Record<PaymentGateway, string> = {
+  STRIPE: 'Card (Stripe)',
+  RAZORPAY: 'UPI, card or net banking (Razorpay)',
+  PAYPAL: 'PayPal',
+};
+
 export default function AppointmentDetail() {
   const params = useParams();
   const router = useRouter();
+  const { user } = useAuth();
   const appointmentId = params.id as string;
 
   const [appointment, setAppointment] = useState<Appointment | null>(null);
@@ -55,10 +65,12 @@ export default function AppointmentDetail() {
   const [showRescheduleDialog, setShowRescheduleDialog] = useState(false);
   const [newDate, setNewDate] = useState('');
   const [newTime, setNewTime] = useState('');
+  const [openSlots, setOpenSlots] = useState<AvailabilitySlot[] | null>(null);
   const [rescheduleReason, setRescheduleReason] = useState('');
   const [paying, setPaying] = useState(false);
+  const [gateways, setGateways] = useState<PaymentGateway[] | null>(null);
   const [showPaymentDialog, setShowPaymentDialog] = useState(false);
-  const [selectedGateway, setSelectedGateway] = useState<'STRIPE' | 'RAZORPAY' | 'PAYPAL'>('STRIPE');
+  const [selectedGateway, setSelectedGateway] = useState<PaymentGateway | null>(null);
   const [showReviewDialog, setShowReviewDialog] = useState(false);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewTitle, setReviewTitle] = useState('');
@@ -67,6 +79,17 @@ export default function AppointmentDetail() {
 
   useEffect(() => {
     fetchAppointment();
+
+    // Back from Stripe or PayPal.
+    const query = new URLSearchParams(window.location.search);
+    const paymentId = query.get('payment');
+    if (!paymentId) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    if (query.has('cancelled')) {
+      toast({ title: 'Payment cancelled', description: 'You have not been charged. You can pay whenever you are ready.' });
+    } else {
+      checkPayment(paymentId);
+    }
   }, [appointmentId]);
 
   const fetchAppointment = async () => {
@@ -90,10 +113,17 @@ export default function AppointmentDetail() {
     if (!cancelReason.trim()) return;
     try {
       setCancelling(true);
-      await appointmentsApi.cancel(appointmentId, cancelReason, true);
+      const { refund } = await appointmentsApi.cancel(appointmentId, cancelReason, true);
       toast({
-        title: 'Success',
-        description: 'Appointment cancelled successfully',
+        title: 'Appointment cancelled',
+        description:
+          refund === 'REFUNDED'
+            ? 'Your payment has been refunded. It can take a few days to appear in your account.'
+            : refund === 'PROCESSING'
+              ? 'Your refund is on its way. We will notify you when it is done.'
+              : appointment?.paymentStatus === 'SUCCEEDED'
+                ? 'It was too late for a refund under the cancellation policy.'
+                : undefined,
       });
       setShowCancelDialog(false);
       setCancelReason('');
@@ -110,12 +140,30 @@ export default function AppointmentDetail() {
     }
   };
 
+  // Only times the consultant has open can be booked, so offer exactly those.
+  const loadSlots = async (date: string) => {
+    setNewDate(date);
+    setNewTime('');
+    setOpenSlots(null);
+    if (!date || !appointment) return;
+    const dayStart = new Date(`${date}T00:00:00`);
+    try {
+      const { slots } = await consultantsApi.getAvailability(
+        appointment.consultantId,
+        dayStart.toISOString(),
+        endOfDay(dayStart).toISOString(),
+      );
+      setOpenSlots(slots.filter((slot) => slot.available));
+    } catch {
+      toast({ title: 'Error', description: 'Failed to load available times', variant: 'destructive' });
+    }
+  };
+
   const handleReschedule = async () => {
     if (!newDate || !newTime || !rescheduleReason.trim()) return;
     try {
       setRescheduling(true);
-      const scheduledAt = new Date(`${newDate}T${newTime}:00`);
-      await appointmentsApi.reschedule(appointmentId, scheduledAt.toISOString(), Intl.DateTimeFormat().resolvedOptions().timeZone, rescheduleReason);
+      await appointmentsApi.reschedule(appointmentId, newTime, Intl.DateTimeFormat().resolvedOptions().timeZone, rescheduleReason);
       toast({
         title: 'Success',
         description: 'Appointment rescheduled successfully',
@@ -137,116 +185,74 @@ export default function AppointmentDetail() {
     }
   };
 
-  const handlePayment = async () => {
+  const openPaymentDialog = async () => {
+    setShowPaymentDialog(true);
+    if (gateways) return;
     try {
-      setPaying(true);
-      const result = await paymentsApi.createIntent({
-        appointmentId,
-        gateway: selectedGateway,
-      });
-
-      if (selectedGateway === 'STRIPE') {
-        await handleStripePayment(result);
-      } else if (selectedGateway === 'RAZORPAY') {
-        await handleRazorpayPayment(result);
-      } else if (selectedGateway === 'PAYPAL') {
-        await handlePayPalPayment(result);
-      }
-
+      const available = await paymentsApi.gateways();
+      setGateways(available);
+      setSelectedGateway(available[0] ?? null);
+    } catch {
       setShowPaymentDialog(false);
+      toast({ title: 'Error', description: 'Payment methods could not be loaded. Please try again.', variant: 'destructive' });
+    }
+  };
+
+  const handlePayment = async () => {
+    if (!selectedGateway || !appointment) return;
+    setPaying(true);
+    try {
+      const checkout = await paymentsApi.createCheckout(appointmentId, selectedGateway);
+      if (checkout.redirectUrl) {
+        // Leaves the site; the gateway brings the customer back to this page.
+        window.location.assign(checkout.redirectUrl);
+        return;
+      }
+      setShowPaymentDialog(false);
+      const paid = await openRazorpay(checkout.razorpay!, {
+        description: `Consultation with ${appointment.consultant.displayName}`,
+        email: user?.email,
+      });
+      if (paid) await checkPayment(checkout.paymentId);
     } catch (error: unknown) {
-      const err = error as { data?: { message?: string } };
       toast({
-        title: 'Error',
-        description: err.data?.message || 'Failed to initiate payment',
+        title: 'Payment not started',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+      // It may turn out to be paid already, for example in another tab.
+      fetchAppointment();
+    }
+    setPaying(false);
+  };
+
+  /** Shows what the gateway says, never what the browser believes. */
+  const checkPayment = async (paymentId: string) => {
+    setPaying(true);
+    try {
+      let result = await paymentsApi.confirm(paymentId);
+      for (let attempt = 0; attempt < 4 && result.status === 'PENDING'; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        result = await paymentsApi.confirm(paymentId);
+      }
+      if (result.status === 'SUCCEEDED') {
+        toast({ title: 'Payment received', description: 'Your appointment is confirmed.' });
+      } else if (result.status === 'REFUNDED') {
+        toast({ title: 'Payment refunded', description: 'This payment was not needed, so we sent the money back.' });
+      } else if (result.status === 'FAILED') {
+        toast({ title: 'Payment failed', description: result.failureReason ?? 'You have not been charged.', variant: 'destructive' });
+      } else {
+        toast({ title: 'Payment is being processed', description: 'We will notify you as soon as it is confirmed.' });
+      }
+    } catch (error: unknown) {
+      toast({
+        title: 'We could not check your payment yet',
+        description: error instanceof Error ? error.message : 'Please reload this page in a minute.',
         variant: 'destructive',
       });
     } finally {
       setPaying(false);
-    }
-  };
-
-  const handleStripePayment = async (result: { clientSecret: string; paymentId: string; gateway: string }) => {
-    const stripe = (window as any).Stripe;
-    if (!stripe) {
-      toast({ title: 'Error', description: 'Stripe not loaded. Please refresh and try again.', variant: 'destructive' });
-      return;
-    }
-
-    const stripeInstance = stripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
-    const { error } = await stripeInstance.confirmCardPayment(result.clientSecret);
-
-    if (error) {
-      toast({ title: 'Payment Failed', description: error.message || 'Card payment failed', variant: 'destructive' });
-      return;
-    }
-
-    // Payment succeeded, confirm on backend
-    await confirmPayment(result.paymentId, { gatewayPaymentId: result.clientSecret, gateway: 'STRIPE' });
-  };
-
-  const handleRazorpayPayment = async (result: { clientSecret?: string; orderId?: string; paymentId: string; gateway: string }) => {
-    const Razorpay = (window as any).Razorpay;
-    if (!Razorpay) {
-      toast({ title: 'Error', description: 'Razorpay not loaded. Please refresh and try again.', variant: 'destructive' });
-      return;
-    }
-    if (!appointment) return;
-
-    const options = {
-      key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
-      amount: Math.round(appointment.price * 100), // Amount in paise
-      currency: appointment.currency,
-      name: 'Consultancy Platform',
-      description: `Appointment with ${appointment.consultant.displayName}`,
-      order_id: result.orderId, // Backend returns { orderId, clientSecret } for Razorpay
-      handler: async (response: any) => {
-        await confirmPayment(result.paymentId, { gatewayPaymentId: response.razorpay_payment_id, gateway: 'RAZORPAY' });
-      },
-      prefill: {
-        email: appointment.user?.email,
-      },
-      theme: { color: '#667eea' },
-    };
-
-    const razorpayInstance = new Razorpay(options);
-    razorpayInstance.on('payment.failed', (response: any) => {
-      toast({ title: 'Payment Failed', description: response.error.description || 'Payment failed', variant: 'destructive' });
-    });
-    razorpayInstance.open();
-  };
-
-  const handlePayPalPayment = async (result: { clientSecret: string; paymentId: string; gateway: string }) => {
-    // PayPal SDK creates a button, we'll open a new window for the approval URL
-    const approvalUrl = result.clientSecret; // This should be the approval URL from PayPal
-    const popup = window.open(approvalUrl, 'paypal', 'width=500,height=600');
-
-    if (!popup) {
-      toast({ title: 'Error', description: 'Popup blocked. Please allow popups for PayPal.', variant: 'destructive' });
-      return;
-    }
-
-    // Poll for completion
-    const pollInterval = setInterval(async () => {
-      if (popup.closed) {
-        clearInterval(pollInterval);
-        try {
-          // Check payment status on backend
-          await confirmPayment(result.paymentId, { gatewayPaymentId: result.paymentId, gateway: 'PAYPAL' });
-        } catch {
-          toast({ title: 'Payment Status', description: 'Check your payment status in a moment', variant: 'default' });
-        }
-      }
-    }, 1000);
-  };
-
-  const confirmPayment = async (paymentId: string, data: { gatewayPaymentId: string; gateway: string }) => {
-    try {
-      await paymentsApi.confirm(paymentId, data as any);
-      toast({ title: 'Success', description: 'Payment completed successfully!' });
       fetchAppointment();
-    } catch (error) {
-      toast({ title: 'Error', description: 'Payment confirmation failed', variant: 'destructive' });
     }
   };
 
@@ -289,32 +295,36 @@ export default function AppointmentDetail() {
         return <Badge variant="destructive">Cancelled</Badge>;
       case 'NO_SHOW':
         return <Badge variant="destructive">No Show</Badge>;
+      case 'RESCHEDULED':
+        return <Badge variant="warning">Rescheduled</Badge>;
       default:
         return <Badge variant="outline">{status}</Badge>;
     }
   };
 
-  const getPaymentStatusBadge = (status: string | null) => {
-    if (!status) return <Badge variant="outline">Not Paid</Badge>;
+  const getPaymentStatusBadge = ({ paymentStatus: status, price }: Appointment) => {
+    if (price === 0) return <Badge variant="outline">Free</Badge>;
     switch (status) {
       case 'SUCCEEDED':
         return <Badge variant="success">Paid</Badge>;
       case 'PENDING':
-        return <Badge variant="warning">Pending</Badge>;
+        return <Badge variant="warning">Not Paid</Badge>;
       case 'FAILED':
         return <Badge variant="destructive">Failed</Badge>;
       case 'REFUNDED':
         return <Badge variant="destructive">Refunded</Badge>;
-      case 'PARTIALLY_REFUNDED':
-        return <Badge variant="warning">Partial Refund</Badge>;
       default:
         return <Badge variant="outline">{status}</Badge>;
     }
   };
 
-  const canCancel = appointment?.status && ['PENDING', 'CONFIRMED'].includes(appointment.status);
-  const canReschedule = appointment?.status && ['PENDING', 'CONFIRMED'].includes(appointment.status);
-  const needsPayment = appointment?.payment?.status !== 'SUCCEEDED' && appointment?.status !== 'CANCELLED' && appointment?.status !== 'NO_SHOW';
+  const canCancel = appointment?.status && ['PENDING', 'CONFIRMED', 'RESCHEDULED'].includes(appointment.status);
+  const canReschedule = canCancel;
+  const needsPayment =
+    canCancel &&
+    appointment.price > 0 &&
+    appointment.paymentStatus !== 'SUCCEEDED' &&
+    new Date(appointment.scheduledAt) > new Date();
 
   if (isLoading) {
     return (
@@ -375,7 +385,7 @@ export default function AppointmentDetail() {
               </div>
               <div className="flex items-center gap-3">
                 {getStatusBadge(appointment.status)}
-                {getPaymentStatusBadge(appointment.payment?.status || null)}
+                {getPaymentStatusBadge(appointment)}
               </div>
             </div>
           </div>
@@ -454,7 +464,7 @@ export default function AppointmentDetail() {
                           <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
                             <div className="flex items-center gap-1">
                               <Star className="h-4 w-4 text-yellow-500 fill-current" />
-                              <span>{appointment.consultant.ratingAvg.toFixed(1)} ({appointment.consultant.reviewCount} reviews)</span>
+                              <span>{appointment.consultant.ratingAvg.toFixed(1)} ({appointment.consultant.ratingCount} reviews)</span>
                             </div>
                             <div className="flex items-center gap-1">
                               <MapPin className="h-4 w-4" />
@@ -462,7 +472,7 @@ export default function AppointmentDetail() {
                             </div>
                             <div className="flex items-center gap-1">
                               <DollarSign className="h-4 w-4" />
-                              <span>{appointment.consultant.pricePerMinute} {appointment.consultant.currency}/min</span>
+                              <span>{appointment.consultant.consultationFee} {appointment.consultant.currency} / {appointment.consultant.appointmentDurationMinutes} min session</span>
                             </div>
                           </div>
                         </div>
@@ -520,7 +530,7 @@ export default function AppointmentDetail() {
                   {needsPayment && (
                     <Button
                       className="w-full"
-                      onClick={() => setShowPaymentDialog(true)}
+                      onClick={openPaymentDialog}
                       disabled={paying}
                     >
                       <CreditCard className="h-4 w-4 mr-2" />
@@ -553,7 +563,7 @@ export default function AppointmentDetail() {
                   )}
 
                   {appointment.status === 'CONFIRMED' && !needsPayment && (
-                    <Button variant="outline" className="w-full">
+                    <Button variant="outline" className="w-full" onClick={() => openVideoRoom(appointment.id)}>
                       <MessageSquare className="h-4 w-4 mr-2" />
                       Join Video Call
                     </Button>
@@ -589,7 +599,7 @@ export default function AppointmentDetail() {
                       </div>
                     </div>
 
-                    {appointment.status !== 'PENDING' && (
+                    {['CONFIRMED', 'IN_PROGRESS', 'COMPLETED'].includes(appointment.status) && (
                       <div className="flex items-start gap-3">
                         <div className="flex flex-col items-center">
                           <div className="w-2 h-2 rounded-full bg-green-500 mt-1" />
@@ -680,20 +690,27 @@ export default function AppointmentDetail() {
                   id="newDate"
                   type="date"
                   value={newDate}
-                  onChange={(e) => setNewDate(e.target.value)}
+                  onChange={(e) => loadSlots(e.target.value)}
                   min={format(new Date(), 'yyyy-MM-dd')}
                   required
                 />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="newTime">New Time</Label>
-                <Input
-                  id="newTime"
-                  type="time"
-                  value={newTime}
-                  onChange={(e) => setNewTime(e.target.value)}
-                  required
-                />
+                <Select value={newTime} onValueChange={setNewTime} disabled={!openSlots?.length}>
+                  <SelectTrigger id="newTime">
+                    <SelectValue
+                      placeholder={!newDate ? 'Choose a date first' : openSlots?.length === 0 ? 'No free times that day' : 'Select a time'}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {openSlots?.map((slot) => (
+                      <SelectItem key={slot.start} value={slot.start}>
+                        {format(new Date(slot.start), 'h:mm a')}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="rescheduleReason">Reason for rescheduling</Label>
@@ -732,23 +749,29 @@ export default function AppointmentDetail() {
               </div>
               <div className="space-y-2">
                 <Label>Payment Method</Label>
-                <Select value={selectedGateway} onValueChange={(v) => setSelectedGateway(v as 'STRIPE' | 'RAZORPAY' | 'PAYPAL')}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select payment method" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="STRIPE">Stripe (Card)</SelectItem>
-                    <SelectItem value="RAZORPAY">Razorpay (UPI/Card/NetBanking)</SelectItem>
-                    <SelectItem value="PAYPAL">PayPal</SelectItem>
-                  </SelectContent>
-                </Select>
+                {!gateways ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : gateways.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Online payment is not available at the moment.</p>
+                ) : (
+                  <Select value={selectedGateway ?? undefined} onValueChange={(v) => setSelectedGateway(v as PaymentGateway)}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select payment method" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {gateways.map((gateway) => (
+                        <SelectItem key={gateway} value={gateway}>{GATEWAY_LABELS[gateway]}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
               </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowPaymentDialog(false)}>
                 Cancel
               </Button>
-              <Button onClick={handlePayment} disabled={paying}>
+              <Button onClick={handlePayment} disabled={paying || !selectedGateway}>
                 {paying ? 'Processing...' : 'Proceed to Payment'}
               </Button>
             </DialogFooter>

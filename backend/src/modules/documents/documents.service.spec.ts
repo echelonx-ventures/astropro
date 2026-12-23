@@ -10,12 +10,7 @@ import { existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-const mockPrisma: {
-  document: { create: jest.Mock; findUnique: jest.Mock; findFirst: jest.Mock; update: jest.Mock; findMany: jest.Mock; count: jest.Mock };
-  user: { findFirst: jest.Mock };
-  auditLog: { create: jest.Mock };
-  $transaction: jest.Mock;
-} = {
+const mockPrisma = {
   document: {
     create: jest.fn(),
     findUnique: jest.fn(),
@@ -24,13 +19,17 @@ const mockPrisma: {
     findMany: jest.fn(),
     count: jest.fn(),
   },
-  user: { findFirst: jest.fn() },
+  user: { findFirst: jest.fn(), findUniqueOrThrow: jest.fn() },
+  documentShare: { upsert: jest.fn(), deleteMany: jest.fn() },
+  kycRecord: { findMany: jest.fn().mockResolvedValue([]) },
+  appointment: { count: jest.fn(), findMany: jest.fn() },
   auditLog: { create: jest.fn() },
   $transaction: jest.fn(),
 };
 
 const mockQueueService = {
   addDocumentProcessing: jest.fn().mockResolvedValue(undefined),
+  addNotification: jest.fn().mockResolvedValue(undefined),
 };
 
 const file = (overrides: Partial<UploadedFileData> = {}): UploadedFileData => ({
@@ -108,16 +107,22 @@ describe('DocumentsService', () => {
     expect(existsSync(join(storageDir, key))).toBe(true);
   });
 
-  it('round-trips a document through encrypt/decrypt', async () => {
+  it.each([
+    ['encrypted', 'test-encryption-key-32-bytes-long'],
+    ['stored before a key was set', null],
+  ])('reads back a document that was %s', async (_, uploadKey) => {
+    service = (await buildModule(uploadKey)).get(DocumentsService);
     createMock.mockResolvedValue({ id: 'doc-2', name: 'consent.pdf' } as never);
     findUniqueMock.mockResolvedValue(null);
 
     const doc = await service.uploadDocument('user-1', file(), {});
-    const createdKey = createMock.mock.calls[0][0].data.storageKey as string;
+    service = (await buildModule('test-encryption-key-32-bytes-long')).get(DocumentsService);
+    const { storageKey, encryptionKeyId } = createMock.mock.calls[0][0].data;
     findUniqueMock.mockResolvedValue({
       id: 'doc-2',
       ownerId: 'user-1',
-      storageKey: createdKey,
+      storageKey,
+      encryptionKeyId,
       mimeType: 'application/pdf',
       sizeBytes: BigInt(11),
       shares: [],
@@ -163,5 +168,43 @@ describe('DocumentsService', () => {
     expect(mockPrisma.document.create).toHaveBeenCalledTimes(1);
     const data = mockPrisma.document.create.mock.calls[0][0].data;
     expect(data.encryptionKeyId).toBe('none');
+  });
+
+  it('refuses an upload without a file, or for an appointment of someone else', async () => {
+    await expect(service.uploadDocument('user-1', undefined, {})).rejects.toThrow(BadRequestException);
+    mockPrisma.appointment.count.mockResolvedValue(0);
+    await expect(service.uploadDocument('user-1', file(), { appointmentId: 'a1' })).rejects.toThrow(
+      'Appointment not found',
+    );
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  describe('sharing', () => {
+    beforeEach(() => {
+      mockPrisma.document.findFirst.mockResolvedValue({ id: 'doc-1', name: 'plan.pdf' });
+      mockPrisma.user.findFirst.mockResolvedValue({ id: 'expert' });
+      mockPrisma.user.findUniqueOrThrow.mockResolvedValue({ firstName: 'Ann', lastName: 'Lee' });
+    });
+
+    it('finds the person whatever the case of the email, and tells them', async () => {
+      await service.shareDocument('user-1', 'doc-1', { sharedWith: ' Expert@Mail.test ' });
+      expect(mockPrisma.user.findFirst.mock.calls[0][0].where.OR).toContainEqual({ email: 'expert@mail.test' });
+      expect(mockQueueService.addNotification).toHaveBeenCalledWith(expect.objectContaining({ userId: 'expert' }));
+    });
+
+    it('does not touch identity papers', async () => {
+      mockPrisma.kycRecord.findMany.mockResolvedValueOnce([{ documentFrontUrl: 'doc-1' }]);
+      await expect(service.shareDocument('user-1', 'doc-1', { sharedWith: 'expert' })).rejects.toThrow('not found');
+      mockPrisma.kycRecord.findMany.mockResolvedValueOnce([{ documentFrontUrl: 'doc-1' }]);
+      await expect(service.deleteDocument('user-1', 'doc-1')).rejects.toThrow('not found');
+    });
+
+    it('is ended by the owner only', async () => {
+      mockPrisma.documentShare.deleteMany.mockResolvedValue({ count: 0 });
+      await expect(service.unshareDocument('stranger', 'doc-1', 'expert')).rejects.toThrow('not shared');
+      expect(mockPrisma.documentShare.deleteMany).toHaveBeenCalledWith({
+        where: { documentId: 'doc-1', sharedWith: 'expert', document: { ownerId: 'stranger' } },
+      });
+    });
   });
 });

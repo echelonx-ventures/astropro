@@ -12,7 +12,13 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AppointmentsService } from './appointments.service';
-import { MeetingService } from './meeting.service';
+import {
+  CancelAppointmentDto,
+  CancelByConsultantDto,
+  ConsultantNotesDto,
+  CreateAppointmentDto,
+  RescheduleAppointmentDto,
+} from './dto/appointment.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -25,7 +31,6 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 export class AppointmentsController {
   constructor(
     private appointmentsService: AppointmentsService,
-    private meetingService: MeetingService,
   ) {}
 
   @Post()
@@ -33,7 +38,7 @@ export class AppointmentsController {
   @ApiOperation({ summary: 'Book a new appointment' })
   async create(
     @CurrentUser() user: any,
-    @Body() dto: { consultantId: string; scheduledAt: Date; timezone: string; notes?: string },
+    @Body() dto: CreateAppointmentDto,
   ) {
     const appointment = await this.appointmentsService.create(user.id, dto);
     return { data: appointment };
@@ -84,6 +89,40 @@ export class AppointmentsController {
     return { data: result };
   }
 
+  // Every route below checks that the appointment belongs to this consultant.
+  @Get('consultant/:id')
+  @ApiOperation({ summary: 'One appointment, as its consultant sees it' })
+  async findForConsultant(@CurrentUser() user: any, @Param('id') id: string) {
+    return { data: await this.appointmentsService.findForConsultant(id, user.id) };
+  }
+
+  @Patch('consultant/:id/notes')
+  @ApiOperation({ summary: "Save the consultant's private notes" })
+  async updateConsultantNotes(@CurrentUser() user: any, @Param('id') id: string, @Body() body: ConsultantNotesDto) {
+    return { data: await this.appointmentsService.updateConsultantNotes(id, user.id, body.notes) };
+  }
+
+  @Post('consultant/:id/complete')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Mark a consultation as completed' })
+  async complete(@CurrentUser() user: any, @Param('id') id: string) {
+    return { data: await this.appointmentsService.finish(id, user.id, 'COMPLETED') };
+  }
+
+  @Post('consultant/:id/no-show')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Record that the customer did not attend' })
+  async noShow(@CurrentUser() user: any, @Param('id') id: string) {
+    return { data: await this.appointmentsService.finish(id, user.id, 'NO_SHOW') };
+  }
+
+  @Post('consultant/:id/cancel')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Cancel as the consultant, with a full refund' })
+  async cancelByConsultant(@CurrentUser() user: any, @Param('id') id: string, @Body() body: CancelByConsultantDto) {
+    return { data: await this.appointmentsService.cancelByConsultant(id, user.id, body.reason) };
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get appointment details' })
   async findById(@CurrentUser() user: any, @Param('id') id: string) {
@@ -96,7 +135,7 @@ export class AppointmentsController {
   async cancel(
     @CurrentUser() user: any,
     @Param('id') id: string,
-    @Body() body: { reason: string; requestRefund?: boolean },
+    @Body() body: CancelAppointmentDto,
   ) {
     const result = await this.appointmentsService.cancel(
       id,
@@ -112,57 +151,20 @@ export class AppointmentsController {
   async reschedule(
     @CurrentUser() user: any,
     @Param('id') id: string,
-    @Body() body: { newScheduledAt: Date; timezone: string; reason: string },
+    @Body() body: RescheduleAppointmentDto,
   ) {
     const result = await this.appointmentsService.reschedule(
       id,
       user.id,
-      new Date(body.newScheduledAt),
-      body.timezone,
-      body.reason,
+      body.newScheduledAt,
     );
     return { data: result };
   }
 
-  @Get(':id/documents')
-  @ApiOperation({ summary: 'Get documents for an appointment' })
-  async getDocuments(@Param('id') id: string) {
-    // Delegated to documents module
-    return { data: { items: [] } };
-  }
-
   @Get('meeting/:id')
-  @ApiOperation({ summary: 'Get meeting info for appointment' })
+  @ApiOperation({ summary: 'Get a personal link to the video room, for either side' })
   async getMeetingInfo(@CurrentUser() user: any, @Param('id') id: string) {
-    const appointment = await this.appointmentsService.findById(id, user.id);
-
-    if (!appointment.meetingUrl) {
-      return { data: { meetingUrl: null, hostUrl: null } };
-    }
-
-    // Extract meeting ID from Daily.co URL
-    const meetingUrl = appointment.meetingUrl;
-    const urlParts = meetingUrl.split('/');
-    const meetingId = urlParts[urlParts.length - 1].split('?')[0];
-
-    const meetingInfo = await this.meetingService.getMeetingInfo(meetingId);
-
-    // Generate host URL if user is consultant
-    const consultant = await this.appointmentsService.findConsultantByUserId(user.id);
-    let hostUrl: string | null = null;
-    if (consultant && consultant.id === appointment.consultantId) {
-      const meetingParams = {
-        consultantId: appointment.consultantId,
-        userId: appointment.userId,
-        scheduledAt: appointment.scheduledAt,
-        durationMinutes: appointment.durationMinutes,
-        timezone: appointment.timezoneUser,
-      };
-      const result = await this.meetingService.createMeeting(meetingParams);
-      hostUrl = result.hostUrl ?? null;
-    }
-
-    return { data: { meetingUrl, hostUrl, meetingInfo } };
+    return { data: await this.appointmentsService.getJoinLink(id, user.id) };
   }
 
   private async getConsultantId(userId: string): Promise<string> {

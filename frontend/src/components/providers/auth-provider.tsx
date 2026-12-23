@@ -2,11 +2,13 @@
 
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 
 interface ConsultantProfile {
   id: string;
   domain: 'LEGAL' | 'ASTROLOGY' | 'MEDICAL' | 'EDUCATION';
   verificationStatus: 'PENDING' | 'VERIFIED' | 'REJECTED';
+  rejectionReason: string | null;
   isAvailable: boolean;
   ratingAvg: number;
   ratingCount: number;
@@ -26,6 +28,8 @@ interface User {
   timezone: string;
   locale: string;
   currency: string;
+  twoFactorEnabled: boolean;
+  hasPassword: boolean;
   consultant?: ConsultantProfile;
 }
 
@@ -59,6 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   const fetchUser = useCallback(async () => {
     try {
@@ -148,6 +153,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
     } finally {
       setUser(null);
+      // The next person to sign in here must not see this one's data.
+      queryClient.clear();
       router.push('/login');
     }
   };

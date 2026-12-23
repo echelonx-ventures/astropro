@@ -1,5 +1,5 @@
 import { PrismaClient, UserRole } from '@prisma/client';
-import * as bcrypt from 'bcrypt';
+import { hashSeedPassword } from './password-hash';
 
 const prisma = new PrismaClient();
 
@@ -19,13 +19,16 @@ async function main() {
   }
 
   // Create super admin
-  const passwordHash = SUPER_ADMIN_PASSWORD
-    ? await bcrypt.hash(SUPER_ADMIN_PASSWORD, 12)
-    : null;
+  const passwordHash = SUPER_ADMIN_PASSWORD ? hashSeedPassword(SUPER_ADMIN_PASSWORD) : null;
+
+  // Re-running the seed must not reset a working password, but it does set one
+  // when the admin has none, or still has a hash login can no longer verify.
+  const existing = await prisma.user.findUnique({ where: { email: SUPER_ADMIN_EMAIL } });
+  const needsPassword = !existing?.passwordHash?.startsWith('{salt:');
 
   const admin = await prisma.user.upsert({
     where: { email: SUPER_ADMIN_EMAIL },
-    update: {},
+    update: passwordHash && needsPassword ? { passwordHash } : {},
     create: {
       email: SUPER_ADMIN_EMAIL,
       firstName: 'Platform',
@@ -37,7 +40,7 @@ async function main() {
     },
   });
 
-  if (!passwordHash) {
+  if (!admin.passwordHash) {
     console.warn(
       'SEED_ADMIN_PASSWORD not set: admin user created WITHOUT a password. ' +
         'Set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD and re-run to enable login.',
