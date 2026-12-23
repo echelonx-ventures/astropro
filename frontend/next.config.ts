@@ -49,8 +49,11 @@ const nextConfig: NextConfig = {
       'geolocation=()',
     ].join(', ');
 
+    // The API can be on another host than the website.
+    const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1').origin;
     const connectSrc = [
       "connect-src 'self' ws://localhost:* wss://* https://*.razorpay.com",
+      apiOrigin,
       ...extraOrigins(process.env.NEXT_PUBLIC_CSP_CONNECT_SRC),
     ].join(' ');
     return [
@@ -88,7 +91,7 @@ const nextConfig: NextConfig = {
               "default-src 'self'",
               scriptSrc,
               "style-src 'self' 'unsafe-inline'",
-              "img-src 'self' data: blob: https://*.s3.amazonaws.com https://lh3.googleusercontent.com",
+              `img-src 'self' data: blob: ${apiOrigin} https://*.s3.amazonaws.com https://lh3.googleusercontent.com`,
               "font-src 'self'",
               connectSrc,
               frameSrc,

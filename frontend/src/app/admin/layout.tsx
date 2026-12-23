@@ -19,7 +19,7 @@ const NAVIGATION: NavItem[] = [
 ];
 const SUPER_ADMIN_ONLY: NavItem[] = [{ name: 'Settings', href: '/admin/settings', icon: Settings }];
 
-/** Only decides what is shown: the API checks the role on every request. */
+/** Only decides what is shown: the API checks the role and two-factor on every request. */
 export default function AdminLayout({ children }: { children: ReactNode }) {
   const { user, isLoading } = useAuth();
   const router = useRouter();
@@ -27,9 +27,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isLoading && !isAdmin) router.replace(user ? homePathForRole(user.role) : '/login?callbackUrl=/admin&reauth=1');
+    else if (user && !user.twoFactorEnabled) router.replace('/2fa-setup');
   }, [isLoading, isAdmin, user, router]);
 
-  if (!user || !isAdmin) {
+  if (!user || !isAdmin || !user.twoFactorEnabled) {
     return (
       <div className="flex min-h-screen items-center justify-center" role="status" aria-label="Loading">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />

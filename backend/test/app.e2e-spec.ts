@@ -40,7 +40,7 @@ import { AiProviderService } from '../src/modules/ai/ai-provider.service';
 describe('App (e2e)', () => {
   let app: INestApplication;
 
-  const mockAdminUser = { id: 'admin-1', email: 'admin@test.com', role: 'ADMIN', status: 'ACTIVE' };
+  const mockAdminUser = { id: 'admin-1', email: 'admin@test.com', role: 'ADMIN', status: 'ACTIVE', twoFactorEnabled: true };
 
   const mockPrisma = {
     user: {

@@ -14,6 +14,10 @@ import { VirusScannerService } from './virus-scanner.service';
 /** encryptionKeyId of files encrypted with DOCUMENTS_ENCRYPTION_KEY. */
 const OWN_KEY = 'aes-256-gcm';
 
+/** Address of a profile picture, below /api/v1. The name in it is random. */
+const AVATAR_PATH = '/users/avatars/';
+const AVATAR_NAME = /^[0-9a-f]{32}\.(jpg|png)$/;
+
 /** Shape of the file object produced by FileInterceptor (multer). */
 export interface UploadedFileData {
   originalname: string;
@@ -422,6 +426,36 @@ export class DocumentsService {
     });
     await this.audit(userId, 'document.delete', 'document', documentId, {});
     return { deleted: true };
+  }
+
+  /**
+   * Stores a profile picture and gives its address. The picture is public, as
+   * consultants are listed with theirs, so it is no document of the person.
+   */
+  async storeAvatar(userId: string, file: Buffer): Promise<string> {
+    // Told from the content: the type a browser sends can be anything.
+    const isJpeg = file.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
+    const isPng = file.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    if (!isJpeg && !isPng) throw new BadRequestException('Choose a JPEG or PNG picture');
+
+    await this.assertClean(userId, file, 'profile picture');
+    const name = `${randomBytes(16).toString('hex')}.${isPng ? 'png' : 'jpg'}`;
+    await this.putObject(`avatars/${name}`, file);
+    return `${AVATAR_PATH}${name}`;
+  }
+
+  async readAvatar(name: string): Promise<{ mimeType: string; buffer: Buffer }> {
+    if (!AVATAR_NAME.test(name)) throw new NotFoundException('Picture not found');
+    return {
+      mimeType: name.endsWith('.png') ? 'image/png' : 'image/jpeg',
+      buffer: await this.getObject(`avatars/${name}`),
+    };
+  }
+
+  /** The stored file behind an address; none for a picture that Google hosts. */
+  avatarFiles(avatarUrl: string | null): string[] {
+    const name = avatarUrl?.startsWith(AVATAR_PATH) ? avatarUrl.slice(AVATAR_PATH.length) : '';
+    return AVATAR_NAME.test(name) ? [`avatars/${name}`] : [];
   }
 
   /** Removes stored files for good. One that fails is logged, so that it can be removed by hand. */

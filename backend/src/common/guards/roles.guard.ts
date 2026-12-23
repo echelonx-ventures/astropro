@@ -1,7 +1,7 @@
 import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ROLES_KEY } from '../decorators/roles.decorator';
-import { UserContext } from '../decorators/current-user.decorator';
+import { AuthenticatedUser } from './jwt-auth.guard';
 
 const ROLE_HIERARCHY: Record<string, number> = {
   SUPER_ADMIN: 4,
@@ -24,7 +24,7 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    const { user }: { user: UserContext } = context.switchToHttp().getRequest();
+    const { user }: { user: AuthenticatedUser } = context.switchToHttp().getRequest();
 
     const userLevel = ROLE_HIERARCHY[user.role] || 0;
     const hasRequiredRole = requiredRoles.some(role => {
@@ -34,6 +34,13 @@ export class RolesGuard implements CanActivate {
 
     if (!hasRequiredRole) {
       throw new ForbiddenException('Insufficient role to access this resource');
+    }
+
+    // Staff can read and change other people's data, so a stolen password must
+    // not be enough. Setting two-factor up needs no role, so nobody is locked out.
+    const isStaffOnly = requiredRoles.every((role) => (ROLE_HIERARCHY[role] || 0) >= ROLE_HIERARCHY.ADMIN);
+    if (isStaffOnly && !user.twoFactorEnabled) {
+      throw new ForbiddenException('Turn on two-factor authentication in your settings to use the admin area');
     }
 
     return true;

@@ -194,4 +194,5 @@ if yes_no "Create the first super admin now?"; then
   compose run --rm -e SEED_ADMIN_EMAIL -e SEED_ADMIN_PASSWORD backend node dist/seed/seed.js
 fi
 say ""
-say "Done. Sign in at https://$domain and enter your service keys under Admin > Settings."
+say "Done. Sign in at https://$domain with an authenticator app at hand: admins set up two-factor first."
+say "Then enter your service keys under Admin > Settings."

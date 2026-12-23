@@ -19,12 +19,16 @@ const Avatar = React.forwardRef<
 ));
 Avatar.displayName = AvatarPrimitive.Root.displayName;
 
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
+
+/** An uploaded picture is stored as a path of the API, one from Google as a whole address. */
 const AvatarImage = React.forwardRef<
   React.ElementRef<typeof AvatarPrimitive.Image>,
   React.ComponentPropsWithoutRef<typeof AvatarPrimitive.Image>
->(({ className, ...props }, ref) => (
+>(({ className, src, ...props }, ref) => (
   <AvatarPrimitive.Image
     ref={ref}
+    src={typeof src === 'string' && src.startsWith('/') ? `${API_URL}${src}` : src}
     className={cn('aspect-square h-full w-full', className)}
     {...props}
   />

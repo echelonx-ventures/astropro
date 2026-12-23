@@ -32,6 +32,16 @@ jobs:
   backend:
     name: Backend (typecheck, test, build)
     runs-on: ubuntu-latest
+    services:
+      postgres: # The version that production runs.
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci" --health-interval 2s --health-timeout 5s --health-retries 30
     defaults:
       run:
         working-directory: backend
@@ -63,21 +73,13 @@ jobs:
       - name: E2E tests
         run: npm run test:e2e
 
-      - name: Migration consistency check
+      # An empty database must end up exactly as schema.prisma describes it.
+      - name: Apply the migrations to a real database
         env:
-          # Only has to exist: validating does not connect to a database.
           DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
         run: |
-          npx prisma validate
-          if [ ! -f prisma/migrations/migration_lock.toml ]; then
-            echo "ERROR: prisma/migrations/migration_lock.toml is missing"
-            exit 1
-          fi
-          if [ -z "$(ls -A prisma/migrations/*/migration.sql 2>/dev/null)" ]; then
-            echo "ERROR: no migration SQL files found"
-            exit 1
-          fi
-          echo "Migration consistency check passed"
+          npx prisma migrate deploy
+          npx prisma migrate diff --exit-code --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma
 
       - name: Build
         run: npm run build

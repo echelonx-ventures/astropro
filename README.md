@@ -209,7 +209,11 @@ everything else keeps working. Swagger UI is off in production unless `SWAGGER_E
 **User roles** — `USER` (clients) land on `/user`, `CONSULTANT` on
 `/consultant/dashboard`, `SUPER_ADMIN` on `/admin`; `ADMIN` has API-level
 analytics access and starts on `/user`. Users with two-factor authentication
-enter their code on the login page.
+enter their code on the login page. The admin area opens only with two-factor
+on: an admin without it is sent to set it up first. Keep the backup codes: an
+admin who loses both the phone and the codes only gets back in through the
+database: `UPDATE users SET two_factor_enabled = false, two_factor_secret = NULL,
+two_factor_backup_codes = NULL WHERE email = '...'`.
 
 **Backups** — `db-backup` backs up the database and the uploaded documents
 daily, and restores every database backup into a throwaway Postgres to prove it
