@@ -1,6 +1,7 @@
 import {
   CallHandler,
   ExecutionContext,
+  HttpException,
   Injectable,
   Logger,
   NestInterceptor,
@@ -43,9 +44,11 @@ export class LoggingInterceptor implements NestInterceptor {
             `${method} ${originalUrl} ${response.statusCode} ${Date.now() - started}ms`,
           );
         },
-        error: () => {
+        error: (error: unknown) => {
+          // The exception filter sets the status on the response only after this.
+          const status = error instanceof HttpException ? error.getStatus() : 500;
           this.logger.warn(
-            `${method} ${originalUrl} ${response.statusCode} ${Date.now() - started}ms`,
+            `${method} ${originalUrl} ${status} ${Date.now() - started}ms`,
           );
         },
       }),
