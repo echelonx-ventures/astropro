@@ -53,6 +53,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      target: production
     ports: !override []
     # !override: otherwise the dev bind mount ./backend:/app from
     # docker-compose.yml is merged in and hides the built app.

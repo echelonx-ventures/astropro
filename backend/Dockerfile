@@ -40,7 +40,37 @@ FROM deps AS migrate-deps
 ENV NODE_ENV=production
 CMD ["npx", "prisma", "migrate", "deploy"]
 
-# Production stage (API server)
+# Worker stage (background job processor, no HTTP server)
+FROM node:22-alpine AS worker
+
+WORKDIR /app
+
+ENV NODE_ENV=production \
+    WORKER_MODE=true
+
+# Create non-root user
+RUN addgroup -g 1001 -S nodejs && \
+    adduser -S nestjs -u 1001
+
+# Copy built application
+COPY --from=builder --chown=nestjs:nodejs /app/dist ./dist
+COPY --from=builder --chown=nestjs:nodejs /app/node_modules ./node_modules
+COPY --from=builder --chown=nestjs:nodejs /app/package.json ./
+COPY --from=builder --chown=nestjs:nodejs /app/prisma ./prisma
+
+RUN mkdir -p /app/uploads /data/documents && chown nestjs:nodejs /app/uploads /data/documents
+
+USER nestjs
+
+# The worker has no HTTP port; Docker restarts it if the process exits. The
+# check confirms the built app is present and loadable.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+  CMD node -e "require('./dist/queue/queue.module.js')" || exit 1
+
+CMD ["node", "dist/main.js"]
+
+# Production stage (API server). Keep it last: Docker builds the last stage
+# when no target is given.
 FROM node:22-alpine AS production
 
 WORKDIR /app
@@ -68,34 +98,5 @@ EXPOSE 3001
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3001/api/v1/health/ready || exit 1
-
-CMD ["node", "dist/main.js"]
-
-# Worker stage (background job processor, no HTTP server)
-FROM node:22-alpine AS worker
-
-WORKDIR /app
-
-ENV NODE_ENV=production \
-    WORKER_MODE=true
-
-# Create non-root user
-RUN addgroup -g 1001 -S nodejs && \
-    adduser -S nestjs -u 1001
-
-# Copy built application
-COPY --from=builder --chown=nestjs:nodejs /app/dist ./dist
-COPY --from=builder --chown=nestjs:nodejs /app/node_modules ./node_modules
-COPY --from=builder --chown=nestjs:nodejs /app/package.json ./
-COPY --from=builder --chown=nestjs:nodejs /app/prisma ./prisma
-
-RUN mkdir -p /app/uploads /data/documents && chown nestjs:nodejs /app/uploads /data/documents
-
-USER nestjs
-
-# The worker has no HTTP port; Docker restarts it if the process exits. The
-# check confirms the built app is present and loadable.
-HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
-  CMD node -e "require('./dist/queue/queue.module.js')" || exit 1
 
 CMD ["node", "dist/main.js"]
