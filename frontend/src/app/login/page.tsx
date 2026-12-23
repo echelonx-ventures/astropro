@@ -6,9 +6,9 @@ import Link from 'next/link';
 import { authApi } from '@/lib/api/auth';
 import { homePathForRole, safeCallbackUrl } from '@/lib/constants/roles';
 import { useAuth } from '@/components/providers/auth-provider';
+import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
-const GOOGLE_ENABLED = process.env.NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED === 'true';
 
 const OAUTH_ERRORS: Record<string, string> = {
   oauth_failed: 'Google sign-in did not complete. Please try again or use your email and password.',
@@ -23,6 +23,7 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { refreshUser } = useAuth();
+  const googleSignIn = useSiteSettings()?.googleSignIn;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [twoFactorCode, setTwoFactorCode] = useState('');
@@ -73,7 +74,7 @@ function LoginForm() {
           </p>
         </div>
 
-        {GOOGLE_ENABLED && !needsTwoFactor && (
+        {googleSignIn && !needsTwoFactor && (
           <>
             <button
               type="button"

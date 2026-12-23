@@ -13,7 +13,7 @@ import { isLinkRequest, OAuthStateStore } from './oauth-state.store';
 @Injectable()
 export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
   constructor(
-    configService: ConfigService,
+    private configService: ConfigService,
     private authService: AuthService,
   ) {
     super({
@@ -24,6 +24,14 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
       passReqToCallback: true,
       store: new OAuthStateStore(),
     } as any);
+  }
+
+  /** The keys can change while the site runs (Admin > Settings). */
+  authenticate(req: Request, options?: object): void {
+    const client = (this as any)._oauth2; // Passport's documented hook for subclasses.
+    client._clientId = this.configService.get<string>('oauth.googleClientId');
+    client._clientSecret = this.configService.get<string>('oauth.googleClientSecret');
+    super.authenticate(req as any, options as any);
   }
 
   /** The return value becomes req.user in the callback route. */

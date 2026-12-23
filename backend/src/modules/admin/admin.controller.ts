@@ -7,14 +7,13 @@ import {
   HttpStatus,
   NotFoundException,
   Param,
-  ParseArrayPipe,
   Patch,
   Post,
   Query,
   StreamableFile,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -34,9 +33,7 @@ import {
   ReasonDto,
   RejectKycDto,
   ReportQueryDto,
-  SettingDto,
   TopConsultantsQueryDto,
-  UpdateSettingDto,
   UpdateUserStatusDto,
 } from './dto/admin.dto';
 
@@ -255,72 +252,6 @@ export class AdminController {
   @ApiOperation({ summary: 'What a consultant earned and can be paid, per currency' })
   consultantBalances(@Param('id') id: string) {
     return this.adminService.getConsultantBalances(id);
-  }
-
-  // ============================================
-  // Platform settings
-  // ============================================
-
-  @Get('settings')
-  @Roles(UserRole.SUPER_ADMIN)
-  @ApiOperation({ summary: 'All settings' })
-  getAllSettings() {
-    return this.adminService.getAllSettings();
-  }
-
-  @Get('settings/public')
-  @ApiOperation({ summary: 'Settings the website may read' })
-  getPublicSettings() {
-    return this.adminService.getPublicSettings();
-  }
-
-  @Get('settings/:key')
-  @Roles(UserRole.SUPER_ADMIN)
-  @ApiOperation({ summary: 'One setting' })
-  getSettingByKey(@Param('key') key: string) {
-    return this.adminService.getSettingByKey(key);
-  }
-
-  @Post('settings')
-  @Roles(UserRole.SUPER_ADMIN)
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Create or update a setting' })
-  upsertSetting(@Body() dto: SettingDto, @CurrentUser() admin: AuthenticatedUser) {
-    return this.adminService.upsertSetting(dto, admin.id);
-  }
-
-  @Patch('settings/:key')
-  @Roles(UserRole.SUPER_ADMIN)
-  @ApiOperation({ summary: 'Update a setting' })
-  updateSetting(@Param('key') key: string, @Body() dto: UpdateSettingDto, @CurrentUser() admin: AuthenticatedUser) {
-    return this.adminService.updateSetting(key, dto, admin.id);
-  }
-
-  @Delete('settings/:key')
-  @Roles(UserRole.SUPER_ADMIN)
-  @ApiOperation({ summary: 'Delete a setting' })
-  deleteSetting(@Param('key') key: string, @CurrentUser() admin: AuthenticatedUser) {
-    return this.adminService.deleteSetting(key, admin.id);
-  }
-
-  @Post('settings/bulk')
-  @Roles(UserRole.SUPER_ADMIN)
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Create or update several settings' })
-  @ApiBody({ type: [SettingDto] })
-  bulkUpsertSettings(
-    @Body(new ParseArrayPipe({ items: SettingDto, whitelist: true, forbidNonWhitelisted: true })) dtos: SettingDto[],
-    @CurrentUser() admin: AuthenticatedUser,
-  ) {
-    return this.adminService.bulkUpsertSettings(dtos, admin.id);
-  }
-
-  @Post('settings/initialize')
-  @Roles(UserRole.SUPER_ADMIN)
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Add the default settings that are missing' })
-  initializeDefaultSettings() {
-    return this.adminService.initializeDefaultSettings();
   }
 
   // ============================================

@@ -47,6 +47,7 @@ import {
   smsConfig,
   paymentConfig,
   aiConfig,
+  meetingConfig,
   appConfig,
 } from './config';
 
@@ -68,6 +69,7 @@ import {
         smsConfig,
         paymentConfig,
         aiConfig,
+        meetingConfig,
       ],
     }),
 

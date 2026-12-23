@@ -1,0 +1,62 @@
+import { Body, Controller, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { UserRole } from '@prisma/client';
+import { IsObject } from 'class-validator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Public } from '../../common/decorators/public.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { AuthenticatedUser } from '../../common/guards/jwt-auth.guard';
+import { PlatformSettingsService } from './platform-settings.service';
+import { ServiceCheck } from './service-check';
+
+export class UpdateSettingsDto {
+  /** Key and new value; null removes what was saved. */
+  @IsObject()
+  changes: Record<string, unknown>;
+}
+
+@ApiTags('settings')
+@Controller()
+export class SettingsController {
+  constructor(
+    private readonly settings: PlatformSettingsService,
+    private readonly serviceCheck: ServiceCheck,
+    private readonly config: ConfigService,
+  ) {}
+
+  @Get('settings')
+  @Public()
+  @ApiOperation({ summary: 'What the website needs to know before anyone signs in' })
+  site() {
+    return {
+      googleSignIn: Boolean(this.config.get('oauth.googleClientId') && this.config.get('oauth.googleClientSecret')),
+    };
+  }
+
+  @Get('admin/settings')
+  @Roles(UserRole.SUPER_ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'All settings; secrets are never included' })
+  list() {
+    return this.settings.describe();
+  }
+
+  @Patch('admin/settings')
+  @Roles(UserRole.SUPER_ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Change settings' })
+  async update(@Body() { changes }: UpdateSettingsDto, @CurrentUser() admin: AuthenticatedUser) {
+    await this.settings.update(changes, admin.id);
+    return this.settings.describe();
+  }
+
+  @Post('admin/settings/test/:service')
+  @HttpCode(200)
+  @Roles(UserRole.SUPER_ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Try out whether a service accepts the saved keys' })
+  test(@Param('service') service: string) {
+    return this.serviceCheck.run(service);
+  }
+}

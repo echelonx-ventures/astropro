@@ -110,7 +110,7 @@ astropro/
 - ✅ 18 unit tests covering the auth service core logic
 - ✅ Prisma schema + migrations + seed
 
-### Backend (optional modules — env-gated, no keys = graceful fallback)
+### Backend (optional modules: without keys the rest keeps working)
 - ✅ **Payments** — Stripe + Razorpay intents, webhook reconciliation, refunds with platform-fee split (`STRIPE_SECRET_KEY`, `RAZORPAY_KEY_ID`, `PLATFORM_FEE_PERCENTAGE`)
 - ✅ **Documents** — upload with MIME/size limits, virus scan (ClamAV, `CLAMAV_HOST`), AES-256-GCM at-rest encryption (local disk or S3 with SSE), sharing with access levels, audit trail (`DOCUMENTS_*`, `AWS_*`)
 - ✅ **AI chat** — persisted sessions/messages, OpenRouter or OpenAI provider, prompts from the database (`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `AI_*`)
@@ -128,7 +128,6 @@ astropro/
 The original design (see ARCHITECTURE.md) covers far more; the following were part of that
 vision but are **not built**:
 
-- OAuth (Google) login
 - Kubernetes / Terraform deployment automation
 
 ## 📖 Documentation
@@ -158,53 +157,41 @@ make dev-up
 One host, one domain: nginx terminates TLS and serves the web app at `/`, the
 API at `/api/v1` and websockets at `/socket.io/`.
 
-1. **Configure** — copy the template and replace every `CHANGE_ME`:
-   ```bash
-   cp .env.example .env
-   ```
-   Required (the stack refuses to start without them): the public URLs
-   (`APP_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL`,
-   `CORS_ORIGINS`), `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `APP_SECRET`,
-   `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `CRYPTO_MASTER_KEY`,
-   `DOCUMENTS_ENCRYPTION_KEY`, `SENDGRID_API_KEY`, `EMAIL_FROM`,
-   `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `OPENAI_API_KEY`, and
-   the business details for the legal pages (`NEXT_PUBLIC_LEGAL_*`).
-   Google sign-in, Razorpay, PayPal, Daily.co, Twilio, S3 and Sentry are optional.
-   `NEXT_PUBLIC_*` and `NEXT_PUBLIC_CSP_*` values are baked in at build time:
-   rebuild the frontend image after changing them.
-
-2. **TLS certificates** — place `fullchain.pem` and `privkey.pem` in `nginx/ssl/`
+1. **TLS certificates** — place `fullchain.pem` and `privkey.pem` in `nginx/ssl/`
    (git-ignored), e.g.:
    ```bash
-   certbot certonly --webroot -w /var/www/certbot -d your-domain.com
+   certbot certonly --standalone -d your-domain.com
    cp /etc/letsencrypt/live/your-domain.com/fullchain.pem nginx/ssl/
    cp /etc/letsencrypt/live/your-domain.com/privkey.pem nginx/ssl/
    ```
 
-3. **Build and start** — migrations run automatically (one-shot `migrate`
-   service) before the API and the worker start:
+2. **Set up and start**
    ```bash
-   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+   ./setup.sh
    ```
+   It asks for the domain, the business details for the legal pages and an
+   off-site backup bucket, creates every password and secret, writes `.env`,
+   starts the site and creates the first super admin. Run it again to change an
+   answer: it never replaces a secret that exists. The domain and the business
+   details are part of the built website, so let it build again afterwards.
+   `./setup.sh --check` only reports what is missing.
 
-4. **Create the first super admin** (once):
-   ```bash
-   docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm \
-     -e SEED_ADMIN_EMAIL=you@your-domain.com -e SEED_ADMIN_PASSWORD='a-long-unique-password' \
-     backend node dist/seed/seed.js
-   ```
-   In production the seed refuses to run without both values (no default
-   `admin@example.com`, no password-less admin).
+3. **Keep a copy of `.env`** in a safe place away from the server.
+
+4. **Enter the service keys** on the site, as the super admin, under
+   **Admin > Settings**: Stripe, Razorpay, PayPal, SendGrid, Twilio, Daily.co,
+   OpenAI or OpenRouter, and Google sign-in. "Test" asks the service whether it
+   accepts them. They are stored encrypted with `CRYPTO_MASTER_KEY` and work at
+   once. The page also shows the webhook address to enter at each payment service.
+   A key in `.env` works too; one saved on the page wins. Business rules, such
+   as the platform fee and switching features off, are on the same page. To add a
+   setting, add it to `backend/src/modules/platform-settings/settings-catalog.ts`.
 
 5. **Verify** — `https://your-domain.com/api/v1/health/ready` returns 200 only
    when Postgres and Redis are reachable (503 otherwise); `docker compose ps`
    should show every service healthy. `https://your-domain.com/api/v1/health`
    also shows the virus scanner: `ok`, `outdated` (no new virus definitions for
    a week: check that the server can reach `database.clamav.net`) or `error`.
-
-6. **Payment webhooks** — point Stripe (and Razorpay/PayPal if used) at
-   `https://your-domain.com/api/v1/payments/webhooks/<gateway>` and put the
-   signing secrets in `.env`.
 
 What the production stack runs: the API (`backend`), a background `worker`
 (`WORKER_MODE=true`: notifications, email, appointment reminders, document

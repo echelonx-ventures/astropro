@@ -647,3 +647,31 @@ export interface AstrologyConfig {
   version: number;
   settings: Record<string, unknown>;
 }
+
+export type SettingValue = string | number | boolean | null;
+
+export interface Setting {
+  key: string;
+  label: string;
+  hint?: string;
+  type: 'text' | 'email' | 'secret' | 'number' | 'boolean' | 'choice';
+  min?: number;
+  max?: number;
+  decimals?: boolean;
+  options?: string[];
+  /** Always null for a secret. */
+  value: SettingValue;
+  isSet: boolean;
+  /** Saved on the settings page, so it can be removed there. */
+  isSaved: boolean;
+  isUnreadable: boolean;
+}
+
+export interface SettingGroup {
+  id: string;
+  title: string;
+  description: string;
+  address?: { label: string; path: string };
+  canTest?: boolean;
+  settings: Setting[];
+}

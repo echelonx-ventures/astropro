@@ -8,3 +8,4 @@ export { default as emailConfig } from './email.config';
 export { default as smsConfig } from './sms.config';
 export { default as paymentConfig } from './payment.config';
 export { default as aiConfig } from './ai.config';
+export { default as meetingConfig } from './meeting.config';

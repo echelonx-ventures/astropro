@@ -24,7 +24,6 @@ describe('AdminService', () => {
     oauthAccount: { deleteMany: jest.fn() },
     consultant: { updateMany: jest.fn() },
     appointment: { count: jest.fn() },
-    platformSetting: { upsert: jest.fn(async ({ create }: any) => create) },
     auditLog: { create: jest.fn() },
   };
   const notifications = { queueNotification: jest.fn() };
@@ -37,7 +36,6 @@ describe('AdminService', () => {
     db,
     {} as any,
     {} as any,
-    { invalidate: jest.fn() } as any,
     notifications as any,
     {} as any,
     earnings,
@@ -146,12 +144,5 @@ describe('AdminService', () => {
       await service.deleteUser('u1', superAdmin);
       expect(db.user.update.mock.calls[0][0].data).toMatchObject({ status: 'DELETED' });
     });
-  });
-
-  it('refuses settings that would break charging', async () => {
-    const key = 'payment.platform_fee_percentage';
-    await expect(service.upsertSetting({ key, value: 150 }, 'admin')).rejects.toThrow('between');
-    await expect(service.upsertSetting({ key, value: '10' }, 'admin')).rejects.toThrow('number');
-    await expect(service.upsertSetting({ key, value: 12 }, 'admin')).resolves.toMatchObject({ value: 12 });
   });
 });

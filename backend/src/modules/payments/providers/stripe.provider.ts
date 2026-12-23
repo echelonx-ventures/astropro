@@ -15,7 +15,7 @@ export class StripeProvider implements PaymentProvider {
   readonly gateway = PaymentGateway.STRIPE;
   readonly method = PaymentMethod.STRIPE_CARD;
   private readonly logger = new Logger(StripeProvider.name);
-  private cachedClient?: Stripe;
+  private cached?: { key: string; client: Stripe };
 
   constructor(private config: ConfigService) {}
 
@@ -24,11 +24,11 @@ export class StripeProvider implements PaymentProvider {
   }
 
   private get client(): Stripe {
-    this.cachedClient ??= new Stripe(this.config.get<string>('payment.stripeSecretKey')!, {
-      timeout: 15_000,
-      maxNetworkRetries: 2,
-    });
-    return this.cachedClient;
+    const key = this.config.get<string>('payment.stripeSecretKey')!;
+    if (this.cached?.key !== key) {
+      this.cached = { key, client: new Stripe(key, { timeout: 15_000, maxNetworkRetries: 2 }) };
+    }
+    return this.cached!.client;
   }
 
   async createCheckout({ payment, description, customerEmail, successUrl, cancelUrl }: CheckoutRequest): Promise<CreatedCheckout> {

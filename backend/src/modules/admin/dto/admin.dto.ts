@@ -10,8 +10,6 @@ import {
 } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
-  IsBoolean,
-  IsDefined,
   IsEnum,
   IsIn,
   IsInt,
@@ -214,23 +212,4 @@ export class RejectKycDto {
   @IsNotEmpty()
   @MaxLength(1000)
   reviewNotes: string;
-}
-
-export class UpdateSettingDto {
-  @IsDefined()
-  value: any;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  description?: string;
-
-  @IsOptional()
-  @IsBoolean()
-  isPublic?: boolean;
-}
-
-export class SettingDto extends UpdateSettingDto {
-  @Matches(/^[a-z0-9_.]{1,100}$/)
-  key: string;
 }

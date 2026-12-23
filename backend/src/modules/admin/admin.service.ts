@@ -17,8 +17,6 @@ import { EarningsService, KEPT_PAYMENT } from '../consultants/earnings.service';
 import { DocumentsService } from '../documents/documents.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PaymentsService } from '../payments/payments.service';
-import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
-import { assertValidSetting, DEFAULT_SETTINGS } from './default-settings';
 import {
   InitiatePayoutDto,
   ListAdminPaymentsQueryDto,
@@ -28,9 +26,7 @@ import {
   ListUsersQueryDto,
   MonthlyQueryDto,
   ReportQueryDto,
-  SettingDto,
   TopConsultantsQueryDto,
-  UpdateSettingDto,
 } from './dto/admin.dto';
 
 type Actor = { id: string; role: string };
@@ -72,7 +68,6 @@ export class AdminService {
     private prisma: PrismaService,
     private jwtService: JwtService,
     private configService: ConfigService,
-    private platformSettings: PlatformSettingsService,
     private notifications: NotificationsService,
     private payments: PaymentsService,
     private earnings: EarningsService,
@@ -1152,88 +1147,5 @@ export class AdminService {
       byStatus: byStatus.map((s) => ({ status: s.status, count: s._count })),
       byDocumentType: byDocumentType.map((d) => ({ documentType: d.documentType, count: d._count })),
     };
-  }
-
-  // ============================================
-  // Platform Settings Management
-  // ============================================
-
-  /** Get all platform settings (admin view - includes private settings). */
-  async getAllSettings() {
-    return this.prisma.platformSetting.findMany({
-      orderBy: { key: 'asc' },
-    });
-  }
-
-  /** Get public platform settings (for frontend). */
-  async getPublicSettings() {
-    return this.prisma.platformSetting.findMany({
-      where: { isPublic: true },
-      orderBy: { key: 'asc' },
-      select: { key: true, value: true, description: true },
-    });
-  }
-
-  /** Get a single setting by key. */
-  async getSettingByKey(key: string) {
-    const setting = await this.prisma.platformSetting.findUnique({
-      where: { key },
-    });
-    if (!setting) {
-      throw new NotFoundException(`Setting '${key}' not found`);
-    }
-    return setting;
-  }
-
-  /** Create or update a platform setting. */
-  async upsertSetting({ key, value, description, isPublic }: SettingDto, adminId: string) {
-    assertValidSetting(key, value);
-    const setting = await this.prisma.platformSetting.upsert({
-      where: { key },
-      update: { value, description, isPublic },
-      create: { key, value, description, isPublic: isPublic ?? false },
-    });
-    await this.settingChanged(key, value, adminId);
-    return setting;
-  }
-
-  async updateSetting(key: string, dto: UpdateSettingDto, adminId: string) {
-    await this.getSettingByKey(key);
-    return this.upsertSetting({ ...dto, key }, adminId);
-  }
-
-  private async settingChanged(key: string, value: Prisma.InputJsonValue | null, adminId: string) {
-    this.platformSettings.invalidate();
-    await this.audit(adminId, 'SETTING_CHANGE', 'PlatformSetting', key, { value });
-  }
-
-  /** Delete a platform setting. */
-  async deleteSetting(key: string, adminId: string) {
-    await this.getSettingByKey(key);
-    await this.prisma.platformSetting.delete({ where: { key } });
-    await this.settingChanged(key, null, adminId);
-    return { deleted: true, key };
-  }
-
-  /** Bulk upsert platform settings. */
-  async bulkUpsertSettings(settings: SettingDto[], adminId: string) {
-    for (const { key, value } of settings) assertValidSetting(key, value);
-    for (const setting of settings) await this.upsertSetting(setting, adminId);
-    return { updated: settings.length };
-  }
-
-  /** Initialize default platform settings if they don't exist. */
-  async initializeDefaultSettings() {
-    const results = await this.prisma.$transaction(
-      DEFAULT_SETTINGS.map((d) =>
-        this.prisma.platformSetting.upsert({
-          where: { key: d.key },
-          update: {},
-          create: { key: d.key, value: d.value, description: d.description, isPublic: d.isPublic },
-        })
-      )
-    );
-
-    return { initialized: results.length };
   }
 }
