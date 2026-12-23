@@ -11,6 +11,7 @@ export interface AuthenticatedUser {
   email: string;
   role: string;
   status: string;
+  twoFactorEnabled: boolean;
 }
 
 declare module 'express' {
@@ -63,6 +64,7 @@ export class JwtAuthGuard implements CanActivate {
           email: true,
           role: true,
           status: true,
+          twoFactorEnabled: true,
         },
       });
 
@@ -79,6 +81,7 @@ export class JwtAuthGuard implements CanActivate {
         email: user.email,
         role: user.role,
         status: user.status,
+        twoFactorEnabled: user.twoFactorEnabled,
       };
       return true;
     } catch (error) {

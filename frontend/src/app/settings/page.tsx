@@ -30,7 +30,7 @@ import {
 } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { AvatarPicker } from '@/components/avatar-picker';
 import { toast } from '@/components/ui/use-toast';
 import { Loader2, User as UserIcon, Shield, Key, Bell, Trash2, Save, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils/cn';
@@ -250,18 +250,7 @@ export default function SettingsPage() {
                   <CardDescription>Update your personal information</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-6">
-                  <div className="flex items-center gap-6">
-                    <Avatar className="h-20 w-20">
-                      <AvatarImage src={user.avatarUrl || undefined} alt={user.firstName} />
-                      <AvatarFallback className="text-2xl">
-                        {user.firstName[0]}{user.lastName[0]}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div>
-                      <p className="text-sm text-muted-foreground">Profile Picture</p>
-                      <Button variant="outline" size="sm">Change Avatar</Button>
-                    </div>
-                  </div>
+                  <AvatarPicker />
                   <Separator />
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">

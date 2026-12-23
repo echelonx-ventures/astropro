@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
+import { DocumentsService } from '../documents/documents.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 
 @Injectable()
@@ -13,6 +14,7 @@ export class UsersService {
   constructor(
     private prisma: PrismaService,
     private platformSettings: PlatformSettingsService,
+    private documents: DocumentsService,
   ) {}
 
   async findById(id: string) {
@@ -61,6 +63,15 @@ export class UsersService {
     });
 
     return this.findById(id);
+  }
+
+  /** Replaces the profile picture; without a file it is removed. */
+  async setAvatar(userId: string, file: Buffer | null): Promise<{ avatarUrl: string | null }> {
+    const avatarUrl = file && (await this.documents.storeAvatar(userId, file));
+    const previous = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { avatarUrl: true } });
+    await this.prisma.user.update({ where: { id: userId }, data: { avatarUrl } });
+    await this.documents.removeFiles(this.documents.avatarFiles(previous.avatarUrl));
+    return { avatarUrl };
   }
 
   async updatePreferences(userId: string, preferences: Record<string, any>) {

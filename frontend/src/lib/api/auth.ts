@@ -24,6 +24,16 @@ export const authApi = {
     return api.patch('/users/me', data);
   },
 
+  async uploadAvatar(picture: Blob): Promise<void> {
+    const form = new FormData();
+    form.append('file', picture, 'avatar.jpg');
+    await api.upload('/users/me/avatar', form);
+  },
+
+  async removeAvatar(): Promise<void> {
+    await api.delete('/users/me/avatar');
+  },
+
   async forgotPassword(data: ForgotPasswordDto): Promise<void> {
     await api.post('/auth/forgot-password', data);
   },

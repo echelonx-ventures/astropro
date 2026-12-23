@@ -84,6 +84,8 @@ export default function TwoFactorSetupPage() {
     return null;
   }
 
+  const isStaff = user.role === 'ADMIN' || user.role === 'SUPER_ADMIN';
+
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <header className="border-b">
@@ -103,7 +105,9 @@ export default function TwoFactorSetupPage() {
             </div>
             <h1 className="text-2xl font-bold">Two-Factor Authentication</h1>
             <p className="text-muted-foreground mt-2">
-              Add an extra layer of security to your account
+              {isStaff
+                ? 'The admin area needs it, because it opens other people\'s data'
+                : 'Add an extra layer of security to your account'}
             </p>
           </div>
 
@@ -123,7 +127,7 @@ export default function TwoFactorSetupPage() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <BackupCodes codes={setupData.backupCodes} />
-                <Button className="w-full" onClick={() => router.push('/settings')}>
+                <Button className="w-full" onClick={() => router.push(isStaff ? '/admin' : '/settings')}>
                   I have saved them
                 </Button>
               </CardContent>

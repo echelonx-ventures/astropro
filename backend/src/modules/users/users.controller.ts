@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   Patch,
   Body,
@@ -11,18 +12,24 @@ import {
   HttpCode,
   HttpStatus,
   Req,
+  Res,
+  Param,
 } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
-import { Request } from 'express';
+import { SkipThrottle, Throttle } from '@nestjs/throttler';
+import { Request, Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes } from '@nestjs/swagger';
 import { AuthService } from '../auth/auth.service';
 import { ChangePasswordDto } from '../auth/dto/password.dto';
+import { DocumentsService } from '../documents/documents.service';
 import { UsersService } from './users.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Public } from '../../common/decorators/public.decorator';
+
+/** The website sends about 50 KB: it makes the picture smaller first. */
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 
 @ApiTags('Users')
 @ApiBearerAuth()
@@ -32,6 +39,7 @@ export class UsersController {
   constructor(
     private usersService: UsersService,
     private authService: AuthService,
+    private documentsService: DocumentsService,
   ) {}
 
   @Get('me')
@@ -78,19 +86,39 @@ export class UsersController {
   }
 
   @Post('me/avatar')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
-  @UseInterceptors(FileInterceptor('file'))
-  @ApiOperation({ summary: 'Upload user avatar' })
-  async uploadAvatar(
-    @CurrentUser() ctx: any,
-    @UploadedFile() file: { originalname: string; size: number; mimetype: string },
-  ) {
-    // TODO: upload the file to S3 via the storage service and persist the
-    // URL; until then respond without storing anything.
-    if (!file) {
-      throw new BadRequestException('file is required');
-    }
-    return { data: { avatarUrl: null as string | null } };
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_AVATAR_BYTES, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Upload a profile picture (JPEG or PNG, up to 2 MB)' })
+  async uploadAvatar(@CurrentUser() user: any, @UploadedFile() file?: { buffer: Buffer }) {
+    if (!file) throw new BadRequestException('Choose a picture');
+    return { data: await this.usersService.setAvatar(user.id, file.buffer) };
+  }
+
+  @Delete('me/avatar')
+  @ApiOperation({ summary: 'Remove the profile picture' })
+  async removeAvatar(@CurrentUser() user: any) {
+    return { data: await this.usersService.setAvatar(user.id, null) };
+  }
+
+  // Public, as the consultant directory shows pictures to everyone. Not counted
+  // by the rate limit: one page of the directory loads many of them.
+  @Public()
+  @SkipThrottle()
+  @Get('avatars/:name')
+  @ApiOperation({ summary: 'A profile picture' })
+  async getAvatar(@Param('name') name: string, @Res() res: Response) {
+    const { mimeType, buffer } = await this.documentsService.readAvatar(name);
+    res.set({
+      'Content-Type': mimeType,
+      'X-Content-Type-Options': 'nosniff',
+      // A new picture gets a new address, so this one never changes.
+      'Cache-Control': 'public, max-age=86400, immutable',
+      // The website can be on another host than the API.
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+    });
+    res.send(buffer);
   }
 
   // ============================================

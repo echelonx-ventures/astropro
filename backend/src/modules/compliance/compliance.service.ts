@@ -157,6 +157,7 @@ export class ComplianceService {
     await this.auth.confirmIdentity(userId, proof.password, proof.code);
 
     const files = await this.prisma.$transaction(async (tx) => {
+      const { avatarUrl } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { avatarUrl: true } });
       const documents = await tx.document.findMany({ where: { ownerId: userId }, select: { storageKey: true } });
       await tx.documentShare.deleteMany({ where: { OR: [{ sharedWith: userId }, { sharedBy: userId }] } });
       await tx.document.deleteMany({ where: { ownerId: userId } });
@@ -206,7 +207,7 @@ export class ComplianceService {
       await tx.auditLog.create({
         data: { userId, action: 'ACCOUNT_DELETED_BY_OWNER', entityType: 'User', entityId: userId },
       });
-      return documents.map(({ storageKey }) => storageKey);
+      return [...documents.map(({ storageKey }) => storageKey), ...this.documents.avatarFiles(avatarUrl)];
     });
 
     // Only once the records are gone: a file cannot be brought back if they are not.

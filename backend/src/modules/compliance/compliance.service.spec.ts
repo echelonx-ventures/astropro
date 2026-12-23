@@ -24,7 +24,7 @@ function fakeDb(user: object, upcoming = 0, otherAdmins = 0) {
 
 describe('ComplianceService.deleteOwnAccount', () => {
   const auth = { confirmIdentity: jest.fn() };
-  const documents = { removeFiles: jest.fn() };
+  const documents = { removeFiles: jest.fn(), avatarFiles: jest.fn() };
   const earnings = { getBalances: jest.fn() };
   const service = (db: any) => new ComplianceService(db, auth as any, documents as any, earnings as any);
   const customer = { role: 'USER', consultant: null };
@@ -32,6 +32,7 @@ describe('ComplianceService.deleteOwnAccount', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     earnings.getBalances.mockResolvedValue([]);
+    documents.avatarFiles.mockReturnValue(['avatars/me.jpg']);
   });
 
   it('erases the person and their files, and keeps payments and appointments', async () => {
@@ -41,7 +42,7 @@ describe('ComplianceService.deleteOwnAccount', () => {
     expect(auth.confirmIdentity).toHaveBeenCalledWith('me', 'secret', undefined);
     const { data } = db.user.update.mock.calls[0][0];
     expect(data).toMatchObject({ firstName: 'Deleted', phone: null, passwordHash: null, status: 'DELETED' });
-    expect(documents.removeFiles).toHaveBeenCalledWith(['me/file.pdf']);
+    expect(documents.removeFiles).toHaveBeenCalledWith(['me/file.pdf', 'avatars/me.jpg']);
     expect(db.payment.deleteMany).not.toHaveBeenCalled();
     expect(db.appointment.deleteMany).not.toHaveBeenCalled();
     expect(db.consultantPayout.deleteMany).not.toHaveBeenCalled();

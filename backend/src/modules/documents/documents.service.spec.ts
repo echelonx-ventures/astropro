@@ -248,4 +248,32 @@ describe('DocumentsService', () => {
       });
     });
   });
+
+  describe('profile pictures', () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+
+    it('stores a picture, gives it back, and removes it', async () => {
+      const url = await service.storeAvatar('u1', jpeg);
+      expect(url).toMatch(/^\/users\/avatars\/[0-9a-f]{32}\.jpg$/);
+      const name = url.split('/').pop()!;
+      await expect(service.readAvatar(name)).resolves.toEqual({ mimeType: 'image/jpeg', buffer: jpeg });
+
+      await service.removeFiles(service.avatarFiles(url));
+      await expect(service.readAvatar(name)).rejects.toThrow();
+    });
+
+    it('refuses anything that is not a picture, and infected files', async () => {
+      await expect(service.storeAvatar('u1', Buffer.from('<svg onload="x()"/>'))).rejects.toThrow('JPEG or PNG');
+      mockScanner.scan.mockResolvedValue({ clean: false, virus: 'Eicar' });
+      await expect(service.storeAvatar('u1', jpeg)).rejects.toThrow('virus');
+      expect(existsSync(join(storageDir, 'avatars'))).toBe(false);
+    });
+
+    it('never reads or removes any other stored file', async () => {
+      await expect(service.readAvatar('../u1/secret.pdf')).rejects.toThrow('not found');
+      expect(service.avatarFiles('https://lh3.googleusercontent.com/a')).toEqual([]);
+      expect(service.avatarFiles('/users/avatars/../u1/secret.pdf')).toEqual([]);
+      expect(service.avatarFiles(null)).toEqual([]);
+    });
+  });
 });

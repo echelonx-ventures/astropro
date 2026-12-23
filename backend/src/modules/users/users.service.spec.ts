@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UsersService } from './users.service';
 import { PrismaService } from '../../database/prisma.service';
+import { DocumentsService } from '../documents/documents.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 
 /**
@@ -36,6 +37,7 @@ describe('UsersService referral configurability', () => {
         UsersService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: PlatformSettingsService, useValue: mockSettings },
+        { provide: DocumentsService, useValue: {} },
       ],
     }).compile();
     service = module.get(UsersService);
@@ -128,5 +130,38 @@ describe('UsersService referral configurability', () => {
       where: { id: 'u1' },
       data: { firstName: 'Ann', lastName: 'Lee', phone: undefined, timezone: 'Asia/Kolkata', locale: 'hi', currency: 'INR' },
     });
+  });
+});
+describe('UsersService.setAvatar', () => {
+  const documents = {
+    storeAvatar: jest.fn().mockResolvedValue('/users/avatars/new.jpg'),
+    avatarFiles: jest.fn((url: string | null) => (url ? [url] : [])),
+    removeFiles: jest.fn(),
+  };
+  const prisma = { user: { findUniqueOrThrow: jest.fn(), update: jest.fn() } };
+  const service = new UsersService(prisma as any, {} as any, documents as any);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prisma.user.findUniqueOrThrow.mockResolvedValue({ avatarUrl: 'old' });
+  });
+
+  it('saves the new picture, then removes the old file', async () => {
+    await expect(service.setAvatar('u1', Buffer.from('x'))).resolves.toEqual({ avatarUrl: '/users/avatars/new.jpg' });
+    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { avatarUrl: '/users/avatars/new.jpg' } });
+    expect(documents.removeFiles).toHaveBeenCalledWith(['old']);
+  });
+
+  it('keeps the old picture when the new one is refused', async () => {
+    documents.storeAvatar.mockRejectedValueOnce(new Error('virus'));
+    await expect(service.setAvatar('u1', Buffer.from('x'))).rejects.toThrow('virus');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(documents.removeFiles).not.toHaveBeenCalled();
+  });
+
+  it('removes the picture', async () => {
+    await expect(service.setAvatar('u1', null)).resolves.toEqual({ avatarUrl: null });
+    expect(documents.storeAvatar).not.toHaveBeenCalled();
+    expect(documents.removeFiles).toHaveBeenCalledWith(['old']);
   });
 });
