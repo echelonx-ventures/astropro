@@ -4,6 +4,9 @@ import { LEGAL } from '@/lib/legal';
 export function FooterLinks() {
   return (
     <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-4 gap-y-1">
+      <Link href="/about" className="hover:underline">
+        About
+      </Link>
       <Link href="/pricing" className="hover:underline">
         Pricing
       </Link>

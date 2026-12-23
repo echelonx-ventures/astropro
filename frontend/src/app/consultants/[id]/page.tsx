@@ -15,7 +15,6 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
-  Star,
   MapPin,
   Clock,
   Award,
@@ -23,12 +22,10 @@ import {
   ChevronLeft,
   ChevronRight,
   MessageSquare,
-  DollarSign,
   Shield,
 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils/cn';
-import { AccountLinks } from '@/components/layout/account-links';
 import { format, startOfWeek, endOfDay, addDays, isSameDay } from 'date-fns';
 import { useAuth } from '@/components/providers/auth-provider';
 import { toast } from '@/components/ui/use-toast';
@@ -36,6 +33,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { SiteFooter } from '@/components/layout/site-footer';
+import { SiteHeader } from '@/components/layout/site-header';
+import { Rating } from '@/components/rating';
+import { formatMoney } from '@/lib/utils/format';
 
 /** Monday to Sunday of the week containing `date`. */
 function getWeekDays(date: Date) {
@@ -176,26 +176,14 @@ export default function ConsultantProfile() {
     );
   }
 
-  const price = `${consultant.consultationFee} ${consultant.currency}`;
+  const price = formatMoney(consultant.consultationFee, consultant.currency);
   const selectedDateTime = selectedSlot
     ? format(new Date(selectedSlot.start), "EEEE, MMMM d, yyyy 'at' h:mm a")
     : 'Not selected';
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="border-b">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-          <Link href="/" className="text-lg font-semibold">
-            Consultancy Platform
-          </Link>
-          <nav className="flex items-center gap-4 text-sm">
-            <Link href="/consultants" className="hover:underline">
-              Consultants
-            </Link>
-            <AccountLinks />
-          </nav>
-        </div>
-      </header>
+      <SiteHeader />
 
       <main className="mx-auto max-w-6xl flex-1 px-4 py-8 w-full">
         <div className="w-full">
@@ -227,16 +215,12 @@ export default function ConsultantProfile() {
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-6 text-sm text-muted-foreground mb-4">
-                  <div className="flex items-center gap-1">
-                    <Star className="h-4 w-4 text-yellow-500 fill-current" />
-                    <span>{consultant.ratingAvg.toFixed(1)} ({consultant.ratingCount} reviews)</span>
-                  </div>
+                  <Rating average={consultant.ratingAvg} count={consultant.ratingCount} />
                   <div className="flex items-center gap-1">
                     <MapPin className="h-4 w-4" />
                     <span>{consultant.timezone}</span>
                   </div>
                   <div className="flex items-center gap-1">
-                    <DollarSign className="h-4 w-4" />
                     <span>{price} / {consultant.appointmentDurationMinutes} min session</span>
                   </div>
                 </div>
@@ -286,11 +270,7 @@ export default function ConsultantProfile() {
                       <Award className="h-5 w-5 text-muted-foreground" />
                       <div>
                         <p className="text-sm text-muted-foreground">Rating</p>
-                        <p className="flex items-center gap-1">
-                          <Star className="h-4 w-4 text-yellow-500 fill-current" />
-                          <span>{consultant.ratingAvg.toFixed(1)}</span>
-                          <span className="text-muted-foreground">({consultant.ratingCount} reviews)</span>
-                        </p>
+                        <Rating average={consultant.ratingAvg} count={consultant.ratingCount} />
                       </div>
                     </div>
                   </CardContent>

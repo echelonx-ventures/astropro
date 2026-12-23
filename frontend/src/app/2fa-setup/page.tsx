@@ -14,6 +14,7 @@ import { toast } from '@/components/ui/use-toast';
 import { Loader2, Shield, CheckCircle, Copy, Eye, EyeOff } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { SiteFooter } from '@/components/layout/site-footer';
+import { SiteHeader } from '@/components/layout/site-header';
 
 export default function TwoFactorSetupPage() {
   const { user, isLoading: authLoading, refreshUser } = useAuth();
@@ -88,14 +89,7 @@ export default function TwoFactorSetupPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <header className="border-b">
-        <div className="mx-auto flex max-w-md items-center justify-between px-4 py-4">
-          <a href="/settings" className="flex items-center gap-2 text-sm text-muted-foreground hover:underline">
-            <Shield className="h-4 w-4" />
-            Back to Settings
-          </a>
-        </div>
-      </header>
+      <SiteHeader />
 
       <main className="mx-auto max-w-md flex-1 px-4 py-8 w-full">
         <div className="w-full">
@@ -143,17 +137,18 @@ export default function TwoFactorSetupPage() {
               <CardContent className="space-y-6">
                 <div className="text-center space-y-4">
                   <div className="space-y-2">
-                    <Label>Setup Key</Label>
+                    <Label htmlFor="setup-key">Setup Key</Label>
                     <div className="flex items-center gap-2">
                       <Input
+                        id="setup-key"
                         value={showSecret ? setupData.secret : '••••••••••••••••'}
                         readOnly
                         className="flex-1 font-mono text-center text-lg"
                       />
-                      <Button variant="outline" size="icon" onClick={() => setShowSecret(!showSecret)}>
+                      <Button variant="outline" size="icon" aria-label={showSecret ? 'Hide the setup key' : 'Show the setup key'} onClick={() => setShowSecret(!showSecret)}>
                         {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </Button>
-                      <Button variant="outline" size="icon" onClick={() => copyToClipboard(setupData.secret)}>
+                      <Button variant="outline" size="icon" aria-label="Copy the setup key" onClick={() => copyToClipboard(setupData.secret)}>
                         <Copy className="h-4 w-4" />
                       </Button>
                     </div>

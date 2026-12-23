@@ -11,6 +11,9 @@ import { PlatformSettingsService } from '../platform-settings/platform-settings.
 import { Prisma, ChatRole, ChatSessionStatus } from '@prisma/client';
 import { CreateSessionDto, SendMessageDto, ListSessionsQueryDto } from './dto/ai.dto';
 
+/** How many earlier messages the model is given with each question. */
+const HISTORY_LENGTH = 19;
+
 /**
  * AI chat module.
  *
@@ -67,7 +70,7 @@ export class AiService {
   async listSessions(userId: string, query: ListSessionsQueryDto) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
-    const where: Prisma.AiChatSessionWhereInput = { userId };
+    const where: Prisma.AiChatSessionWhereInput = { userId, status: ChatSessionStatus.ACTIVE };
     const [items, total] = await this.prisma.$transaction([
       this.prisma.aiChatSession.findMany({
         where,
@@ -93,7 +96,7 @@ export class AiService {
     return session;
   }
 
-  /** Persist a user message and get a model reply appended to the session. */
+  /** Gets a reply to a message, and adds both to the session. */
   async sendMessage(userId: string, sessionId: string, dto: SendMessageDto) {
     await this.assertEnabled();
     const session = await this.prisma.aiChatSession.findFirst({
@@ -104,19 +107,22 @@ export class AiService {
       throw new BadRequestException('Chat session is archived');
     }
 
-    await this.prisma.aiChatMessage.create({
-      data: { sessionId, role: ChatRole.USER, content: dto.content },
-    });
-
-    const history = await this.prisma.aiChatMessage.findMany({
+    // The newest ones, or a long chat would never get to the new question.
+    const latest = await this.prisma.aiChatMessage.findMany({
       where: { sessionId },
-      orderBy: { createdAt: 'asc' },
-      take: 20,
+      orderBy: { createdAt: 'desc' },
+      take: HISTORY_LENGTH,
     });
+    const history = [...latest.reverse(), { role: ChatRole.USER, content: dto.content }];
+    const askedAt = new Date();
 
     const systemPrompt = await this.systemPromptFor(session.domain);
     const reply = await this.complete(systemPrompt, history.map((m) => ({ role: m.role.toLowerCase(), content: m.content })));
 
+    // Only saved once there is an answer: a question that failed can simply be sent again.
+    await this.prisma.aiChatMessage.create({
+      data: { sessionId, role: ChatRole.USER, content: dto.content, createdAt: askedAt },
+    });
     const assistant = await this.prisma.aiChatMessage.create({
       data: {
         sessionId,

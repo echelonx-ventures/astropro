@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import { astrologyApi, faceReadingPhoto, palmReadingPhoto, type BirthInput } from '@/lib/api/astrology';
 import type { WesternChart, BaZiChart, TarotReading, PhysiognomyReading, PalmistryReading } from '@/lib/api/types';
 import { NorthIndianChart, SouthIndianChart, WesternChartWheel } from '@/components/charts';
+import { SiteFooter } from '@/components/layout/site-footer';
+import { SiteHeader } from '@/components/layout/site-header';
+import { useAuth } from '@/components/providers/auth-provider';
 import { EngineConfigPanel } from '@/components/engine-config-panel';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -18,6 +21,8 @@ type ChartStyle = 'north' | 'south' | 'western';
 const PLANET_ORDER = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn', 'Uranus', 'Neptune', 'Pluto'];
 
 export default function AstrologyPage() {
+  const { user } = useAuth();
+  const isStaff = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'; // Only they can change it.
   const [style, setStyle] = useState<ChartStyle>('north');
   const [birth, setBirth] = useState<BirthInput>({
     year: 1990, month: 1, day: 1, hour: 12, minute: 0,
@@ -318,11 +323,13 @@ export default function AstrologyPage() {
   const ascSign = western ? signIndex(western.ascendantSign) : 0;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
+    <div className="flex min-h-screen flex-col">
+    <SiteHeader />
+    <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
       <header className="mb-6">
-        <h1 className="text-2xl font-bold">Astrology Engine</h1>
+        <h1 className="text-2xl font-bold sm:text-3xl">Astrology</h1>
         <p className="text-sm text-muted-foreground">
-          Vedic, Western, Chinese (BaZi), Tarot and face reading — all engines in one place.
+          Free Vedic, Western and Chinese (BaZi) charts, tarot, face and palm readings.
         </p>
       </header>
 
@@ -353,17 +360,17 @@ export default function AstrologyPage() {
       </Card>
 
       <Tabs defaultValue="charts" className="space-y-4">
-        <TabsList>
+        <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value="charts">Charts</TabsTrigger>
           <TabsTrigger value="bazi">BaZi (Chinese)</TabsTrigger>
           <TabsTrigger value="tarot">Tarot</TabsTrigger>
           <TabsTrigger value="face">Face Reading</TabsTrigger>
           <TabsTrigger value="palm">Palm Reading</TabsTrigger>
-          <TabsTrigger value="config">Settings</TabsTrigger>
+          {isStaff && <TabsTrigger value="config">Settings</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="charts" className="space-y-4">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {(['north', 'south', 'western'] as ChartStyle[]).map((s) => (
               <Button
                 key={s}
@@ -627,10 +634,14 @@ export default function AstrologyPage() {
           )}
         </TabsContent>
 
-        <TabsContent value="config" className="space-y-4">
-          <EngineConfigPanel />
-        </TabsContent>
+        {isStaff && (
+          <TabsContent value="config" className="space-y-4">
+            <EngineConfigPanel />
+          </TabsContent>
+        )}
       </Tabs>
+    </div>
+    <SiteFooter />
     </div>
   );
 }

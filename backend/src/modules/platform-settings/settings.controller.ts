@@ -28,9 +28,12 @@ export class SettingsController {
   @Get('settings')
   @Public()
   @ApiOperation({ summary: 'What the website needs to know before anyone signs in' })
-  site() {
+  async site() {
     return {
       googleSignIn: Boolean(this.config.get('oauth.googleClientId') && this.config.get('oauth.googleClientSecret')),
+      aiChat:
+        Boolean(this.config.get('ai.openrouterApiKey') || this.config.get('ai.openaiApiKey')) &&
+        (await this.settings.getBoolean('feature.enable_ai_chat', true)),
     };
   }
 

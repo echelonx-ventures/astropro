@@ -174,21 +174,17 @@ export interface DocumentContact {
 
 export interface AiSession {
   id: string;
-  userId: string;
   domain: 'LEGAL' | 'ASTROLOGY' | 'MEDICAL' | 'EDUCATION';
-  title: string;
-  isArchived: boolean;
+  /** Taken from the first question when none was given. */
+  title: string | null;
   createdAt: string;
   updatedAt: string;
-  messages: AiMessage[];
 }
 
 export interface AiMessage {
   id: string;
-  sessionId: string;
-  role: 'user' | 'assistant' | 'system';
+  role: 'USER' | 'ASSISTANT' | 'SYSTEM';
   content: string;
-  tokensUsed: number;
   createdAt: string;
 }
 

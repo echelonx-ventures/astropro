@@ -24,16 +24,17 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   Search,
   Filter,
-  Star,
   MapPin,
   Loader2,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
+import { Rating } from '@/components/rating';
 import { cn } from '@/lib/utils/cn';
-import { AccountLinks } from '@/components/layout/account-links';
+import { formatMoney } from '@/lib/utils/format';
 import { SiteFooter } from '@/components/layout/site-footer';
+import { SiteHeader } from '@/components/layout/site-header';
 
 const DOMAINS = [
   { value: 'LEGAL', label: 'Legal' },
@@ -63,6 +64,13 @@ export default function ConsultantsDirectory() {
   const [searchQuery, setSearchQuery] = useState('');
   const [loadFailed, setLoadFailed] = useState(false);
   const page = filters.page ?? 1;
+
+  // The home page links here with a field already chosen.
+  useEffect(() => {
+    const domain = new URLSearchParams(window.location.search).get('domain');
+    const known = DOMAINS.find(({ value }) => value === domain);
+    if (known) setFilters((prev) => ({ ...prev, domain: known.value }));
+  }, []);
 
   useEffect(() => {
     fetchConsultants();
@@ -109,19 +117,7 @@ export default function ConsultantsDirectory() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="border-b">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-          <Link href="/" className="text-lg font-semibold">
-            Consultancy Platform
-          </Link>
-          <nav className="flex items-center gap-4 text-sm">
-            <Link href="/consultants" className="font-medium">
-              Consultants
-            </Link>
-            <AccountLinks />
-          </nav>
-        </div>
-      </header>
+      <SiteHeader />
 
       <main className="mx-auto flex max-w-6xl flex-1 px-4 py-8 w-full">
         <div className="w-full">
@@ -140,6 +136,7 @@ export default function ConsultantsDirectory() {
                     <div className="relative">
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                       <Input
+                        aria-label="Search consultants"
                         placeholder="Search consultants..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
@@ -152,12 +149,12 @@ export default function ConsultantsDirectory() {
 
                   <div className="space-y-6">
                     <div>
-                      <Label className="font-medium mb-2 block">Domain</Label>
+                      <Label htmlFor="filter-domain" className="font-medium mb-2 block">Domain</Label>
                       <Select
                         value={filters.domain ?? 'ALL'}
                         onValueChange={(value) => handleFilterChange('domain', value === 'ALL' ? undefined : value)}
                       >
-                        <SelectTrigger>
+                        <SelectTrigger id="filter-domain">
                           <SelectValue placeholder="All domains" />
                         </SelectTrigger>
                         <SelectContent>
@@ -172,12 +169,12 @@ export default function ConsultantsDirectory() {
                     </div>
 
                     <div>
-                      <Label className="font-medium mb-2 block">Minimum Rating</Label>
+                      <Label htmlFor="filter-rating" className="font-medium mb-2 block">Minimum Rating</Label>
                       <Select
                         value={filters.minRating?.toString() || 'any'}
                         onValueChange={(value) => handleFilterChange('minRating', value === 'any' ? undefined : parseFloat(value))}
                       >
-                        <SelectTrigger>
+                        <SelectTrigger id="filter-rating">
                           <SelectValue placeholder="Any rating" />
                         </SelectTrigger>
                         <SelectContent>
@@ -191,12 +188,12 @@ export default function ConsultantsDirectory() {
                     </div>
 
                     <div>
-                      <Label className="font-medium mb-2 block">Max price per session</Label>
+                      <Label htmlFor="filter-price" className="font-medium mb-2 block">Max price per session</Label>
                       <Select
                         value={filters.maxPrice?.toString() || 'any'}
                         onValueChange={(value) => handleFilterChange('maxPrice', value === 'any' ? undefined : parseFloat(value))}
                       >
-                        <SelectTrigger>
+                        <SelectTrigger id="filter-price">
                           <SelectValue placeholder="Any price" />
                         </SelectTrigger>
                         <SelectContent>
@@ -210,12 +207,12 @@ export default function ConsultantsDirectory() {
                     </div>
 
                     <div>
-                      <Label className="font-medium mb-2 block">Availability</Label>
+                      <Label htmlFor="filter-availability" className="font-medium mb-2 block">Availability</Label>
                       <Select
                         value={filters.available?.toString() || 'any'}
                         onValueChange={(value) => handleFilterChange('available', value === 'true' ? true : value === 'false' ? false : undefined)}
                       >
-                        <SelectTrigger>
+                        <SelectTrigger id="filter-availability">
                           <SelectValue placeholder="All" />
                         </SelectTrigger>
                         <SelectContent>
@@ -227,12 +224,12 @@ export default function ConsultantsDirectory() {
                     </div>
 
                     <div>
-                      <Label className="font-medium mb-2 block">Sort By</Label>
+                      <Label htmlFor="filter-sort" className="font-medium mb-2 block">Sort By</Label>
                       <Select
                         value={`${filters.sortBy}-${filters.sortOrder}`}
                         onValueChange={handleSortChange}
                       >
-                        <SelectTrigger>
+                        <SelectTrigger id="filter-sort">
                           <SelectValue placeholder="Sort by" />
                         </SelectTrigger>
                         <SelectContent>
@@ -325,11 +322,7 @@ export default function ConsultantsDirectory() {
                                   )}
                                 </div>
                                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                                  <div className="flex items-center gap-1">
-                                    <Star className="h-4 w-4 text-yellow-500 fill-current" />
-                                    <span className="font-medium">{consultant.ratingAvg.toFixed(1)}</span>
-                                    <span className="text-muted-foreground">({consultant.ratingCount})</span>
-                                  </div>
+                                  <Rating average={consultant.ratingAvg} count={consultant.ratingCount} />
                                   <div className="flex items-center gap-1 text-muted-foreground">
                                     <MapPin className="h-3.5 w-3.5" />
                                     <span>{consultant.timezone}</span>
@@ -340,7 +333,7 @@ export default function ConsultantsDirectory() {
                           </CardContent>
                           <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t p-4">
                             <div className="flex items-baseline gap-1">
-                              <span className="font-semibold text-lg">{consultant.consultationFee} {consultant.currency}</span>
+                              <span className="font-semibold text-lg">{formatMoney(consultant.consultationFee, consultant.currency)}</span>
                               <span className="text-muted-foreground">/ {consultant.appointmentDurationMinutes} min</span>
                             </div>
                             <div className="flex items-center gap-2">

@@ -5,11 +5,11 @@ import Link from 'next/link';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { DataView, EmptyState, FilterSelect, PageHeader, Pager } from '@/components/data-view';
 import { SiteFooter } from '@/components/layout/site-footer';
+import { SiteHeader } from '@/components/layout/site-header';
 import { useAuth } from '@/components/providers/auth-provider';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { notificationsApi } from '@/lib/api';
-import { homePathForRole } from '@/lib/constants/roles';
 import { useAction } from '@/lib/hooks/use-action';
 import { notificationLink } from '@/lib/notification-link';
 import { cn } from '@/lib/utils/cn';
@@ -32,10 +32,8 @@ export default function NotificationsPage() {
 
   return (
     <div className="flex min-h-screen flex-col">
+      <SiteHeader />
       <div className="mx-auto w-full max-w-4xl flex-1 space-y-6 px-4 py-8">
-        <Link href={homePathForRole(user?.role)} className="text-sm text-muted-foreground hover:underline">
-          ← Back to your dashboard
-        </Link>
         <PageHeader title="Notifications">
           <FilterSelect
             label="Show"

@@ -35,24 +35,12 @@ import { toast } from '@/components/ui/use-toast';
 import { Loader2, User as UserIcon, Shield, Key, Bell, Trash2, Save, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils/cn';
 import { SiteFooter } from '@/components/layout/site-footer';
+import { SiteHeader } from '@/components/layout/site-header';
 
 const TIMEZONES = [
   'UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles',
   'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'Asia/Tokyo', 'Asia/Shanghai',
   'Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Australia/Sydney', 'Pacific/Auckland',
-];
-
-const LOCALES = [
-  { value: 'en', label: 'English' },
-  { value: 'es', label: 'Spanish' },
-  { value: 'fr', label: 'French' },
-  { value: 'de', label: 'German' },
-  { value: 'hi', label: 'Hindi' },
-  { value: 'zh', label: 'Chinese' },
-  { value: 'ja', label: 'Japanese' },
-  { value: 'ko', label: 'Korean' },
-  { value: 'ar', label: 'Arabic' },
-  { value: 'pt', label: 'Portuguese' },
 ];
 
 const CURRENCIES = [
@@ -81,7 +69,6 @@ export default function SettingsPage() {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [timezone, setTimezone] = useState('');
-  const [locale, setLocale] = useState('');
   const [currency, setCurrency] = useState('');
 
   // Security form state
@@ -118,7 +105,6 @@ export default function SettingsPage() {
       setFirstName(user.firstName);
       setLastName(user.lastName);
       setTimezone(user.timezone);
-      setLocale(user.locale);
       setCurrency(user.currency);
     }
   }, [user]);
@@ -145,7 +131,7 @@ export default function SettingsPage() {
     if (!validateProfile()) return;
     try {
       setIsSaving(true);
-      await authApi.updateProfile({ firstName, lastName, timezone, locale, currency });
+      await authApi.updateProfile({ firstName, lastName, timezone, currency });
       await refreshUser();
       toast({ title: 'Success', description: 'Profile updated successfully' });
     } catch (error) {
@@ -219,14 +205,7 @@ export default function SettingsPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <header className="border-b">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-4">
-          <a href="/user" className="flex items-center gap-2 text-sm text-muted-foreground hover:underline">
-            <UserIcon className="h-4 w-4" />
-            Back to Dashboard
-          </a>
-        </div>
-      </header>
+      <SiteHeader />
 
       <main className="mx-auto max-w-4xl flex-1 px-4 py-8 w-full">
         <div className="w-full">
@@ -236,7 +215,7 @@ export default function SettingsPage() {
           </div>
 
           <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as 'profile' | 'security' | 'notifications' | 'danger')} className="w-full">
-            <TabsList className="grid w-full grid-cols-4">
+            <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-4">
               <TabsTrigger value="profile"><UserIcon className="mr-2 h-4 w-4" />Profile</TabsTrigger>
               <TabsTrigger value="security"><Shield className="mr-2 h-4 w-4" />Security</TabsTrigger>
               <TabsTrigger value="notifications"><Bell className="mr-2 h-4 w-4" />Notifications</TabsTrigger>
@@ -279,29 +258,20 @@ export default function SettingsPage() {
                     <Input id="email" type="email" value={user.email} disabled />
                     <p className="text-xs text-muted-foreground">Email cannot be changed</p>
                   </div>
-                  <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor="timezone">Timezone</Label>
                       <Select value={timezone} onValueChange={setTimezone}>
-                        <SelectTrigger><SelectValue placeholder="Select timezone" /></SelectTrigger>
+                        <SelectTrigger id="timezone"><SelectValue placeholder="Select timezone" /></SelectTrigger>
                         <SelectContent>
                           {[...new Set([...TIMEZONES, timezone].filter(Boolean))].map((tz) => <SelectItem key={tz} value={tz}>{tz}</SelectItem>)}
                         </SelectContent>
                       </Select>
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="locale">Language</Label>
-                      <Select value={locale} onValueChange={setLocale}>
-                        <SelectTrigger><SelectValue placeholder="Select language" /></SelectTrigger>
-                        <SelectContent>
-                          {LOCALES.map((l) => <SelectItem key={l.value} value={l.value}>{l.label}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
                       <Label htmlFor="currency">Currency</Label>
                       <Select value={currency} onValueChange={setCurrency}>
-                        <SelectTrigger><SelectValue placeholder="Select currency" /></SelectTrigger>
+                        <SelectTrigger id="currency"><SelectValue placeholder="Select currency" /></SelectTrigger>
                         <SelectContent>
                           {CURRENCIES.map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
                         </SelectContent>
@@ -335,7 +305,7 @@ export default function SettingsPage() {
                         onChange={(e) => { setCurrentPassword(e.target.value); if (errors.currentPassword) setErrors({...errors, currentPassword: undefined}); }}
                         className={errors.currentPassword ? 'border-destructive focus:ring-destructive' : ''}
                       />
-                      <button type="button" onClick={() => setShowCurrentPassword(!showCurrentPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                      <button type="button" aria-label={showCurrentPassword ? 'Hide the current password' : 'Show the current password'} onClick={() => setShowCurrentPassword(!showCurrentPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
                         {showCurrentPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
                     </div>
@@ -351,7 +321,7 @@ export default function SettingsPage() {
                         onChange={(e) => { setNewPassword(e.target.value); if (errors.newPassword) setErrors({...errors, newPassword: undefined}); }}
                         className={errors.newPassword ? 'border-destructive focus:ring-destructive' : ''}
                       />
-                      <button type="button" onClick={() => setShowNewPassword(!showNewPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                      <button type="button" aria-label={showNewPassword ? 'Hide the new password' : 'Show the new password'} onClick={() => setShowNewPassword(!showNewPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
                         {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
                     </div>
@@ -367,7 +337,7 @@ export default function SettingsPage() {
                         onChange={(e) => { setConfirmPassword(e.target.value); if (errors.confirmPassword) setErrors({...errors, confirmPassword: undefined}); }}
                         className={errors.confirmPassword ? 'border-destructive focus:ring-destructive' : ''}
                       />
-                      <button type="button" onClick={() => setShowConfirmPassword(!showConfirmPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                      <button type="button" aria-label={showConfirmPassword ? 'Hide the repeated password' : 'Show the repeated password'} onClick={() => setShowConfirmPassword(!showConfirmPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
                         {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
                     </div>
