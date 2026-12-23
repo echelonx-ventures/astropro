@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MulterModule } from '@nestjs/platform-express';
 import { DocumentsController } from './documents.controller';
 import { DocumentsService } from './documents.service';
+import { VirusScannerService } from './virus-scanner.service';
 import { multerConfig } from './multer.config';
 
 @Module({
@@ -15,7 +16,7 @@ import { multerConfig } from './multer.config';
     }),
   ],
   controllers: [DocumentsController],
-  providers: [DocumentsService],
-  exports: [DocumentsService],
+  providers: [DocumentsService, VirusScannerService],
+  exports: [DocumentsService, VirusScannerService],
 })
 export class DocumentsModule {}

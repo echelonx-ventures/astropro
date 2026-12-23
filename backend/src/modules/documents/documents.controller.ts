@@ -15,39 +15,10 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
-import { IsString, IsOptional, IsNumber, Min, IsNotEmpty } from 'class-validator';
 import { AuthenticatedUser } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { DocumentsService, UploadedFileData } from './documents.service';
 import { ListDocumentsQueryDto, ShareDocumentDto, UploadDocumentDto } from './dto/document.dto';
-
-export class PresignedUploadDto {
-  @IsString()
-  @IsNotEmpty()
-  fileName: string;
-
-  @IsString()
-  @IsNotEmpty()
-  mimeType: string;
-
-  @IsNumber()
-  @Min(1)
-  maxSize: number;
-
-  @IsString()
-  @IsOptional()
-  appointmentId?: string;
-}
-
-export class ConfirmUploadDto {
-  @IsNumber()
-  @Min(1)
-  size: number;
-
-  @IsString()
-  @IsNotEmpty()
-  checksum: string;
-}
 
 @ApiTags('documents')
 @Controller('documents')
@@ -66,18 +37,6 @@ export class DocumentsController {
     @Body() body: UploadDocumentDto,
   ) {
     return this.documentsService.uploadDocument(req.user.id, file, body);
-  }
-
-  @Post('presigned-url')
-  @ApiOperation({ summary: 'Get a presigned POST URL for direct-to-S3 upload' })
-  getPresignedUrl(@Req() req: { user: AuthenticatedUser }, @Body() dto: PresignedUploadDto) {
-    return this.documentsService.getPresignedUploadUrl(req.user.id, dto);
-  }
-
-  @Post(':id/confirm-upload')
-  @ApiOperation({ summary: 'Confirm document upload completion' })
-  confirmUpload(@Req() req: { user: AuthenticatedUser }, @Param('id') id: string, @Body() dto: ConfirmUploadDto) {
-    return this.documentsService.confirmUpload(req.user.id, id, dto);
   }
 
   @Get()

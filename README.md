@@ -112,7 +112,7 @@ astropro/
 
 ### Backend (optional modules — env-gated, no keys = graceful fallback)
 - ✅ **Payments** — Stripe + Razorpay intents, webhook reconciliation, refunds with platform-fee split (`STRIPE_SECRET_KEY`, `RAZORPAY_KEY_ID`, `PLATFORM_FEE_PERCENTAGE`)
-- ✅ **Documents** — upload with MIME/size limits, AES-256-GCM at-rest encryption (local disk or S3 with SSE), sharing with access levels, audit trail (`DOCUMENTS_*`, `AWS_*`)
+- ✅ **Documents** — upload with MIME/size limits, virus scan (ClamAV, `CLAMAV_HOST`), AES-256-GCM at-rest encryption (local disk or S3 with SSE), sharing with access levels, audit trail (`DOCUMENTS_*`, `AWS_*`)
 - ✅ **AI chat** — persisted sessions/messages, OpenRouter or OpenAI provider, prompts from the database (`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `AI_*`)
 - ✅ **Notifications** — SendGrid email, Twilio SMS, in-app/push channels; missing keys degrade to log-only delivery (`SENDGRID_API_KEY`, `TWILIO_*`)
 - ✅ **Admin** — SUPER_ADMIN dashboard: platform counters, revenue aggregates, appointment trends, audit log, verification queue
@@ -198,7 +198,9 @@ API at `/api/v1` and websockets at `/socket.io/`.
 
 5. **Verify** — `https://your-domain.com/api/v1/health/ready` returns 200 only
    when Postgres and Redis are reachable (503 otherwise); `docker compose ps`
-   should show every service healthy.
+   should show every service healthy. `https://your-domain.com/api/v1/health`
+   also shows the virus scanner: `ok`, `outdated` (no new virus definitions for
+   a week: check that the server can reach `database.clamav.net`) or `error`.
 
 6. **Payment webhooks** — point Stripe (and Razorpay/PayPal if used) at
    `https://your-domain.com/api/v1/payments/webhooks/<gateway>` and put the
@@ -207,8 +209,10 @@ API at `/api/v1` and websockets at `/socket.io/`.
 What the production stack runs: the API (`backend`), a background `worker`
 (`WORKER_MODE=true`: notifications, email, appointment reminders, document
 jobs), the Next.js `frontend`, Postgres and Redis on persistent volumes (not
-published to the host), daily `db-backup`, and `nginx`. Swagger UI is off in
-production unless `SWAGGER_ENABLED=true`.
+published to the host), daily `db-backup`, the virus scanner `clamav`, and
+`nginx`. The scanner needs about 1 GB of memory, and 2 GB for a moment when it
+loads new virus definitions. While it is down, uploads are refused and
+everything else keeps working. Swagger UI is off in production unless `SWAGGER_ENABLED=true`.
 
 **User roles** — `USER` (clients) land on `/user`, `CONSULTANT` on
 `/consultant/dashboard`, `SUPER_ADMIN` on `/admin`; `ADMIN` has API-level

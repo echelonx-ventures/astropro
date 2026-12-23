@@ -22,4 +22,7 @@ export const documentsConfig = registerAs('documents', () => ({
   /** Key used to encrypt documents at rest (AES-256-GCM). Optional: when
    *  unset, files are stored unencrypted (development only). */
   encryptionKey: process.env.DOCUMENTS_ENCRYPTION_KEY || '',
+  /** ClamAV server that checks every upload. Production refuses files without it. */
+  scannerHost: process.env.CLAMAV_HOST || '',
+  scannerPort: parseInt(process.env.CLAMAV_PORT || '3310', 10),
 }));

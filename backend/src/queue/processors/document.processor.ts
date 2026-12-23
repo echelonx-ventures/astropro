@@ -34,9 +34,6 @@ export class DocumentProcessor extends WorkerHost {
         case 'ocr':
           await this.processOCR(documentId, filePath, mimeType);
           break;
-        case 'virus-scan':
-          await this.virusScan(documentId, filePath);
-          break;
         default:
           this.logger.warn(`Unknown document action: ${action}`);
       }
@@ -107,13 +104,6 @@ export class DocumentProcessor extends WorkerHost {
     // Use Tesseract.js or cloud OCR service (AWS Textract, Google Vision)
     // const extractedText = await this.ocrService.extractText(filePath, mimeType);
     // await this.documentsService.update(documentId, { ocrText: extractedText });
-  }
-
-  private async virusScan(documentId: string, filePath: string): Promise<void> {
-    // No scanner (ClamAV, cloud AV) is integrated yet. Do NOT set
-    // virusScanned=true here: that flag must only mean a scan actually ran
-    // and found the file clean. Integrate a scanner, then set it on success.
-    this.logger.warn(`No virus scanner configured; document ${documentId} left unscanned`);
   }
 
   @OnWorkerEvent('completed')

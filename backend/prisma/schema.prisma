@@ -675,6 +675,8 @@ model Document {
   extension       String
   encryptionKeyId String         @map("encryption_key_id")
   checksum        String
+  /// When the virus scanner found it clean. Empty: scanned before anyone can open it.
+  scannedAt       DateTime?      @map("scanned_at")
   version         Int            @default(1)
   isLatest        Boolean        @default(true) @map("is_latest")
   status          DocumentStatus @default(ACTIVE)

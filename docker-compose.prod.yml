@@ -127,6 +127,9 @@ services:
       DOCUMENTS_ENCRYPTION_KEY: ${DOCUMENTS_ENCRYPTION_KEY:?DOCUMENTS_ENCRYPTION_KEY is required}
       DOCUMENTS_MAX_FILE_SIZE: ${DOCUMENTS_MAX_FILE_SIZE:-52428800}
       DOCUMENTS_ALLOWED_MIME_TYPES: ${DOCUMENTS_ALLOWED_MIME_TYPES:-application/pdf,image/jpeg,image/png,text/plain}
+      # Every upload is scanned; without the scanner uploads are refused.
+      CLAMAV_HOST: ${CLAMAV_HOST:-clamav}
+      CLAMAV_PORT: ${CLAMAV_PORT:-3310}
 
       # Email (SendGrid)
       SENDGRID_API_KEY: ${SENDGRID_API_KEY:?SENDGRID_API_KEY is required}
@@ -191,6 +194,36 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    restart: unless-stopped
+
+  # Virus scanner for uploads (backend/src/modules/documents). Only reachable
+  # inside this network. The API does not wait for it: until it is up, uploads
+  # are refused and the rest works.
+  clamav:
+    image: clamav/clamav-debian:1.4
+    environment:
+      # Looks for new definitions this many times a day.
+      FRESHCLAM_CHECKS: "4"
+      # Files too deeply packed to be checked in full are refused.
+      CLAMD_CONF_AlertExceedsMax: "yes"
+      # Has to be above DOCUMENTS_MAX_FILE_SIZE.
+      CLAMD_CONF_StreamMaxLength: 100M
+    volumes:
+      - clamav_data:/var/lib/clamav
+    deploy:
+      resources:
+        limits:
+          # About 1 GB, and 2 GB while it loads new definitions. Do not save
+          # memory with ConcurrentDatabaseReload=no: in tests, clamd 1.4.7
+          # then stopped answering for half a minute when a file came in
+          # during an update.
+          memory: 3G
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 1m
+      timeout: 10s
+      retries: 3
+      start_period: 5m
     restart: unless-stopped
 
   # Background worker for BullMQ queues (appointment reminders, payment retries, notifications, document processing)
@@ -456,4 +489,5 @@ volumes:
   db_backups:
   backup_status:
   documents_data:
+  clamav_data:
   certbot_www:

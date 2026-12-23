@@ -1085,7 +1085,7 @@ export class AdminService {
   async readKycFile(kycId: string, adminId: string) {
     const kyc = await this.prisma.kycRecord.findUnique({ where: { id: kycId } });
     if (!kyc) throw new NotFoundException('KYC record not found');
-    const file = await this.documents.readForReview(kyc.documentFrontUrl);
+    const file = await this.documents.readForReview(kyc.documentFrontUrl, adminId);
     await this.audit(adminId, 'KYC_VIEW_FILE', 'KycRecord', kycId, { userId: kyc.userId });
     return file;
   }

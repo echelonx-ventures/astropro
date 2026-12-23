@@ -33,7 +33,7 @@ export interface NotificationJob {
 
 export interface DocumentProcessingJob {
   documentId: string;
-  action: 'encrypt' | 'decrypt' | 'generate-thumbnail' | 'ocr' | 'virus-scan';
+  action: 'encrypt' | 'decrypt' | 'generate-thumbnail' | 'ocr';
   filePath: string;
   mimeType: string;
 }

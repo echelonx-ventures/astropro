@@ -174,8 +174,8 @@ export default function PrivacyPage() {
       <h2>How we protect it</h2>
       <p>
         Connections are encrypted, stored documents are encrypted, passwords are scrambled, and staff access is limited by
-        role. You can add two-factor authentication. No system is perfectly safe: if a breach puts you at risk, we tell
-        you and the authorities as the law requires.
+        role. Documents you upload are checked for viruses on our own servers. You can add two-factor authentication. No
+        system is perfectly safe: if a breach puts you at risk, we tell you and the authorities as the law requires.
       </p>
 
       <h2>Children</h2>

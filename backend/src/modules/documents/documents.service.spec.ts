@@ -4,8 +4,9 @@ import { BadRequestException } from '@nestjs/common';
 import { DocumentsService, UploadedFileData } from './documents.service';
 import { PrismaService } from '../../database/prisma.service';
 import { QueueService } from '../../queue/queue.service';
+import { VirusScannerService } from './virus-scanner.service';
 import { DocumentStatus } from '@prisma/client';
-import { mkdtemp, rm } from 'fs/promises';
+import { mkdtemp, readdir, rm } from 'fs/promises';
 import { existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -32,6 +33,9 @@ const mockQueueService = {
   addNotification: jest.fn().mockResolvedValue(undefined),
 };
 
+const scannedAt = new Date('2026-12-23T10:00:00Z');
+const mockScanner = { isConfigured: true, scan: jest.fn() };
+
 const file = (overrides: Partial<UploadedFileData> = {}): UploadedFileData => ({
   originalname: 'consent.pdf',
   mimetype: 'application/pdf',
@@ -53,6 +57,7 @@ describe('DocumentsService', () => {
         DocumentsService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: QueueService, useValue: mockQueueService },
+        { provide: VirusScannerService, useValue: mockScanner },
         {
           provide: ConfigService,
           useValue: {
@@ -73,6 +78,7 @@ describe('DocumentsService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    mockScanner.scan.mockResolvedValue({ clean: true, scannedAt });
     storageDir = await mkdtemp(join(tmpdir(), 'docs-test-'));
     const module = await buildModule('test-encryption-key-32-bytes-long');
     service = module.get(DocumentsService);
@@ -131,6 +137,41 @@ describe('DocumentsService', () => {
 
     const result = await service.downloadDocument('user-1', 'doc-2');
     expect(result.buffer.toString()).toBe('hello world');
+  });
+
+  it('stores nothing when the file is infected or cannot be scanned', async () => {
+    mockScanner.scan.mockResolvedValueOnce({ clean: false, virus: 'Eicar' });
+    await expect(service.uploadDocument('user-1', file(), {})).rejects.toThrow('contains a virus and was not uploaded');
+    expect(mockPrisma.auditLog.create.mock.calls[0][0].data).toMatchObject({
+      userId: 'user-1',
+      action: 'document.virus_blocked',
+      newValues: { name: 'consent.pdf', virus: 'Eicar' },
+    });
+    mockScanner.scan.mockRejectedValueOnce(new Error('down'));
+    await expect(service.uploadDocument('user-1', file(), {})).rejects.toThrow('down');
+    expect(createMock).not.toHaveBeenCalled();
+    expect(await readdir(storageDir)).toEqual([]);
+  });
+
+  it('scans an older file once, the first time it is opened', async () => {
+    createMock.mockResolvedValue({ id: 'doc-5' } as never);
+    await service.uploadDocument('user-1', file(), {});
+    const stored = { ...createMock.mock.calls[0][0].data, id: 'doc-5', shares: [], scannedAt: null };
+    expect(createMock.mock.calls[0][0].data.scannedAt).toBe(scannedAt);
+    mockScanner.scan.mockClear();
+
+    findUniqueMock.mockResolvedValue(stored as never);
+    mockScanner.scan.mockResolvedValueOnce({ clean: false, virus: 'Eicar' });
+    await expect(service.downloadDocument('user-1', 'doc-5')).rejects.toThrow('cannot be opened');
+    expect(mockPrisma.document.update).not.toHaveBeenCalled();
+
+    await service.readForReview('doc-5', 'admin-1');
+    expect(mockScanner.scan.mock.calls[1][0].toString()).toBe('hello world');
+    expect(mockPrisma.document.update).toHaveBeenCalledWith({ where: { id: 'doc-5' }, data: { scannedAt } });
+
+    findUniqueMock.mockResolvedValue({ ...stored, scannedAt } as never);
+    await service.downloadDocument('user-1', 'doc-5');
+    expect(mockScanner.scan).toHaveBeenCalledTimes(2);
   });
 
   it('denies download for users without a share', async () => {

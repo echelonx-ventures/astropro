@@ -35,7 +35,7 @@
 | P1-8 | Payment Retry - Stripe | Implement actual Stripe retry logic in `PaymentRetryProcessor.retryStripePayment` (retrieve + confirm PaymentIntent) | 🟡 High | 0.5 day | Stripe SDK installed | Backend | ⬜ Todo |
 | P1-9 | Payment Retry - Razorpay | Implement actual Razorpay retry logic in `PaymentRetryProcessor.retryRazorpayPayment` | 🟡 High | 0.5 day | Razorpay SDK installed | Backend | ⬜ Todo |
 | P1-10 | Payment Retry - PayPal | Implement actual PayPal retry logic in `PaymentRetryProcessor.retryPayPalPayment` | 🟡 High | 0.5 day | PayPal SDK installed | Backend | ⬜ Todo |
-| P1-11 | Document Virus Scan | Integrate ClamAV sidecar or cloud scanner (AWS Textract/GCP VirusTotal) in `DocumentProcessor.virusScan` | 🟡 High | 1 day | ClamAV container or API key | Backend + DevOps | ⬜ Todo |
+| P1-11 | Document Virus Scan | ClamAV container; every upload is scanned before it is stored (`VirusScannerService`) | 🟡 High | 1 day | ClamAV container or API key | Backend + DevOps | ✅ Done |
 | P1-12 | Notification Delivery Tracking | Persist per-channel delivery status in Notification model; add retry logic for failed email/SMS | 🟡 High | 0.5 day | NotificationProcessor exists | Backend | ⬜ Todo |
 | P1-13 | Webhook Dead Letter Queue | Add DLQ table + admin UI for failed webhook events (Stripe/Razorpay/PayPal); manual retry button | 🟡 High | 0.5 day | Webhook controllers exist | Backend + Frontend | ⬜ Todo |
 

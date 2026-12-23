@@ -116,8 +116,6 @@ describe('App (e2e)', () => {
 
   const mockDocumentsService = {
     uploadDocument: jest.fn().mockResolvedValue({ id: 'test-doc' }),
-    getPresignedUploadUrl: jest.fn().mockResolvedValue({ url: 'http://test', fields: {}, storageKey: 'test', documentId: 'test' }),
-    confirmUpload: jest.fn().mockResolvedValue({}),
     downloadDocument: jest.fn().mockResolvedValue({ document: {}, buffer: Buffer.from('') }),
     shareDocument: jest.fn().mockResolvedValue({}),
     listUserDocuments: jest.fn().mockResolvedValue({ items: [], total: 0, page: 1, limit: 20, pages: 0 }),
@@ -209,8 +207,6 @@ describe('App (e2e)', () => {
 
   const mockDocumentsServiceForQueue = {
     uploadDocument: jest.fn().mockResolvedValue({ id: 'test-doc' }),
-    getPresignedUploadUrl: jest.fn().mockResolvedValue({ url: 'http://test', fields: {}, storageKey: 'test', documentId: 'test' }),
-    confirmUpload: jest.fn().mockResolvedValue({}),
     downloadDocument: jest.fn().mockResolvedValue({ document: {}, buffer: Buffer.from('') }),
     shareDocument: jest.fn().mockResolvedValue({}),
     listUserDocuments: jest.fn().mockResolvedValue({ items: [], total: 0, page: 1, limit: 20, pages: 0 }),
