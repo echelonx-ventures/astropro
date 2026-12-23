@@ -21,12 +21,12 @@ describe('AppointmentsService, after booking', () => {
     },
     consultant: { update: jest.fn() },
   };
-  const queue = { addNotification: jest.fn(), cancelAppointmentReminders: jest.fn() };
+  const queue = { addNotification: jest.fn(), cancelAppointmentReminders: jest.fn(), rescheduleAppointmentReminders: jest.fn() };
   const payments = { markForRefund: jest.fn(), sendMarkedRefunds: jest.fn().mockResolvedValue('REFUNDED') };
   const meetings = { createJoinUrl: jest.fn().mockResolvedValue('https://video.test/room?t=1') };
   const service = new AppointmentsService(
     db,
-    {} as any,
+    { assertSlotOpen: jest.fn() } as any,
     {} as any,
     queue as any,
     { getNumber: async () => 24 } as any,
@@ -98,6 +98,32 @@ describe('AppointmentsService, after booking', () => {
     startsIn(48);
     await service.cancel('a1', 'customer', 'Changed plans', true);
     expect(payments.markForRefund).toHaveBeenCalled();
+  });
+
+  it('does not bring a refund back by moving the appointment', async () => {
+    startsIn(2);
+    await service.reschedule('a1', 'customer', new Date(Date.now() + 90 * HOUR));
+    await service.reschedule('a1', 'customer', new Date(Date.now() + 200 * HOUR));
+    await service.cancel('a1', 'customer', 'Changed plans', true);
+    expect(payments.markForRefund).not.toHaveBeenCalled();
+  });
+
+  it('keeps the refund after a move in time, of an unpaid appointment, or when the consultant cancels', async () => {
+    startsIn(48);
+    await service.reschedule('a1', 'customer', new Date(Date.now() + 90 * HOUR));
+    await service.cancel('a1', 'customer', 'Changed plans', true);
+    expect(payments.markForRefund).toHaveBeenCalledTimes(1);
+
+    row.status = 'PENDING';
+    startsIn(2);
+    await service.reschedule('a1', 'customer', new Date(Date.now() + 90 * HOUR));
+    expect(row.refundWindowClosedAt).toBeUndefined();
+
+    row.status = 'CONFIRMED';
+    startsIn(2);
+    await service.reschedule('a1', 'customer', new Date(Date.now() + 90 * HOUR));
+    await service.cancelByConsultant('a1', 'expert', 'Ill');
+    expect(payments.markForRefund).toHaveBeenCalledTimes(2);
   });
 
   it('does not let a customer cancel or move it after the start', async () => {

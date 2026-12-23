@@ -2,8 +2,8 @@ import Link from 'next/link';
 import { LEGAL } from '@/lib/legal';
 import { SiteFooter } from './site-footer';
 
-/** Shared frame of the terms, privacy and refund pages. */
-export function LegalPage({ title, children }: { title: string; children: React.ReactNode }) {
+/** Shared frame of the public text pages. */
+export function PublicPage({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col">
       <header className="border-b">
@@ -15,11 +15,20 @@ export function LegalPage({ title, children }: { title: string; children: React.
       </header>
       <article className="prose prose-slate mx-auto w-full max-w-3xl flex-1 px-4 py-10 dark:prose-invert">
         <h1>{title}</h1>
-        <p>Last updated: {LEGAL.updated}</p>
         {children}
       </article>
       <SiteFooter />
     </div>
+  );
+}
+
+/** The terms, privacy and refund pages: the same frame, with a date. */
+export function LegalPage({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <PublicPage title={title}>
+      <p>Last updated: {LEGAL.updated}</p>
+      {children}
+    </PublicPage>
   );
 }
 

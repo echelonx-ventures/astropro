@@ -180,8 +180,10 @@ export class AppointmentsService {
           domain: apt.consultant.domain,
           ratingAvg: apt.consultant.ratingAvg,
           ratingCount: apt.consultant.ratingCount,
+          cancellationPolicyHours: apt.consultant.cancellationPolicyHours,
         },
         status: apt.status,
+        refundWindowClosedAt: apt.refundWindowClosedAt,
         scheduledAt: apt.scheduledAt,
         scheduledAtUserTz: apt.scheduledAtUserTz,
         durationMinutes: apt.durationMinutes,
@@ -237,6 +239,15 @@ export class AppointmentsService {
     }
   }
 
+  /** How long before the start a customer can still cancel for a full refund. */
+  private async refundWindowHours(consultantPolicy: number | null) {
+    return consultantPolicy ?? (await this.platformSettings.getNumber('appointment.cancellation_window_hours', 24));
+  }
+
+  private isBeforeDeadline(scheduledAt: Date, windowHours: number) {
+    return (scheduledAt.getTime() - Date.now()) / 3_600_000 >= windowHours;
+  }
+
   /**
    * Cancels and, when the customer is still inside the free cancellation
    * window, returns what was paid. The refund is marked in the same transaction
@@ -251,13 +262,14 @@ export class AppointmentsService {
 
     this.assertNotStarted(appointment.scheduledAt);
 
-    const platformWindow = await this.platformSettings.getNumber('appointment.cancellation_window_hours', 24);
-    const windowHours = appointment.consultant.cancellationPolicyHours ?? platformWindow;
+    const windowHours = await this.refundWindowHours(appointment.consultant.cancellationPolicyHours);
 
-    const result = await this.cancelAs(id, userId, reason, (scheduledAt) => {
-      const hoursLeft = (scheduledAt.getTime() - Date.now()) / 3_600_000;
-      return requestRefund && hoursLeft >= windowHours;
-    });
+    const result = await this.cancelAs(
+      id,
+      userId,
+      reason,
+      (current) => requestRefund && !current.refundWindowClosedAt && this.isBeforeDeadline(current.scheduledAt, windowHours),
+    );
     await this.notify(
       appointment.consultant.userId,
       'appointment_cancelled',
@@ -286,17 +298,17 @@ export class AppointmentsService {
     return result;
   }
 
-  private async cancelAs(id: string, userId: string, reason: string, isRefundDue: (scheduledAt: Date) => boolean) {
+  private async cancelAs(id: string, userId: string, reason: string, isRefundDue: (current: { scheduledAt: Date; refundWindowClosedAt: Date | null }) => boolean) {
     const cancelled = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM appointments WHERE id = ${id} FOR UPDATE`;
       const current = await tx.appointment.findUniqueOrThrow({
         where: { id },
-        select: { status: true, scheduledAt: true },
+        select: { status: true, scheduledAt: true, refundWindowClosedAt: true },
       });
       if (current.status === 'CANCELLED') throw new BadRequestException('Already cancelled');
       this.assertChangeable(current.status);
 
-      if (isRefundDue(current.scheduledAt)) await this.payments.markForRefund(tx, id, reason);
+      if (isRefundDue(current)) await this.payments.markForRefund(tx, id, reason);
 
       return tx.appointment.update({
         where: { id },
@@ -313,12 +325,13 @@ export class AppointmentsService {
   async reschedule(id: string, userId: string, newScheduledAt: Date) {
     const appointment = await this.prisma.appointment.findFirst({
       where: { id, userId },
-      include: { consultant: { select: { userId: true } } },
+      include: { consultant: { select: { userId: true, cancellationPolicyHours: true } } },
     });
 
     if (!appointment) throw new NotFoundException('Appointment not found');
     this.assertChangeable(appointment.status);
     this.assertNotStarted(appointment.scheduledAt);
+    const windowHours = await this.refundWindowHours(appointment.consultant.cancellationPolicyHours);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       await this.lockConsultant(tx, appointment.consultantId);
@@ -328,12 +341,20 @@ export class AppointmentsService {
       });
       // Re-read under a lock: it may have been paid for or cancelled meanwhile.
       await tx.$queryRaw`SELECT id FROM appointments WHERE id = ${id} FOR UPDATE`;
-      const current = await tx.appointment.findUniqueOrThrow({ where: { id }, select: { status: true } });
+      const current = await tx.appointment.findUniqueOrThrow({
+        where: { id },
+        select: { status: true, scheduledAt: true },
+      });
       this.assertChangeable(current.status);
+      this.assertNotStarted(current.scheduledAt);
+      // Too late for a refund: moving the appointment must not bring it back.
+      const closesRefundWindow =
+        current.status === 'CONFIRMED' && !this.isBeforeDeadline(current.scheduledAt, windowHours);
 
       return tx.appointment.update({
         where: { id },
         data: {
+          ...(closesRefundWindow && { refundWindowClosedAt: new Date() }),
           scheduledAt: newScheduledAt,
           scheduledAtUserTz: newScheduledAt,
           scheduledAtConsultantTz: newScheduledAt,

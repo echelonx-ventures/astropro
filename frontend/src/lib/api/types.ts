@@ -83,6 +83,8 @@ export interface Appointment {
   consultant: Consultant;
   user: User;
   paymentStatus: PaymentStatus;
+  /** Set when it was moved after the free cancellation deadline: no refund any more. */
+  refundWindowClosedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

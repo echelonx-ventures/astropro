@@ -28,6 +28,10 @@ export default function RefundsPage() {
             <td>Nothing</td>
           </tr>
           <tr>
+            <td>You move the appointment after that deadline, and cancel it later</td>
+            <td>Nothing, whatever the new date</td>
+          </tr>
+          <tr>
             <td>The consultant cancels</td>
             <td>Everything you paid</td>
           </tr>
@@ -49,7 +53,8 @@ export default function RefundsPage() {
       <h2>Changing the time</h2>
       <p>
         You can move an appointment to another free time of the same consultant, at no cost, until it starts. Open the
-        appointment and choose Reschedule.
+        appointment and choose Reschedule. If the refund deadline has already passed, moving it does not bring the
+        refund back.
       </p>
 
       <h2>How to cancel</h2>

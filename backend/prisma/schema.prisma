@@ -546,6 +546,8 @@ model Appointment {
   cancelledBy               String?           @map("cancelled_by")
   cancelledAt               DateTime?         @map("cancelled_at")
   completedAt               DateTime?         @map("completed_at")
+  /// Set when it was moved after the free cancellation deadline: no refund on a later cancellation.
+  refundWindowClosedAt      DateTime?         @map("refund_window_closed_at")
   rescheduledFrom           String?           @map("rescheduled_from")
   paymentStatus             PaymentStatus     @default(PENDING) @map("payment_status")
   amountCharged             Decimal           @default(0) @map("amount_charged")

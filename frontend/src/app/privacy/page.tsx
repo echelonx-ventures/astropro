@@ -56,6 +56,10 @@ export default function PrivacyPage() {
             <td>To answer you, and to show you earlier chats</td>
           </tr>
           <tr>
+            <td>What you write to us, such as with the contact form</td>
+            <td>To answer you. It reaches us by email and is not stored on the platform.</td>
+          </tr>
+          <tr>
             <td>Reviews</td>
             <td>To help others choose a consultant. They are public.</td>
           </tr>

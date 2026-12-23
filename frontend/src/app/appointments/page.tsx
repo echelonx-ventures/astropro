@@ -34,6 +34,7 @@ import { toast } from '@/components/ui/use-toast';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { refundIfCancelled } from '@/lib/refund';
 import { SiteFooter } from '@/components/layout/site-footer';
 
 export default function AppointmentsPage() {
@@ -133,6 +134,9 @@ export default function AppointmentsPage() {
         return <Badge variant="outline">{status}</Badge>;
     }
   };
+
+  const toCancel = appointments.find((appointment) => appointment.id === cancellingId);
+  const refundDue = toCancel ? refundIfCancelled(toCancel) : null;
 
   const canCancel = (status: string) => ['PENDING', 'CONFIRMED', 'RESCHEDULED'].includes(status);
 
@@ -340,6 +344,16 @@ export default function AppointmentsPage() {
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
+              {refundDue !== null && (
+                <p className="text-sm text-muted-foreground">
+                  {refundDue
+                    ? 'You will get a full refund.'
+                    : 'The deadline for a refund has passed, so you will not get your money back.'}{' '}
+                  <Link href="/refunds" target="_blank" className="underline">
+                    Refund policy
+                  </Link>
+                </p>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="cancelReason">Reason for cancellation</Label>
                 <Textarea

@@ -132,6 +132,8 @@ services:
       SENDGRID_API_KEY: ${SENDGRID_API_KEY:?SENDGRID_API_KEY is required}
       EMAIL_FROM: ${EMAIL_FROM:?EMAIL_FROM is required}
       EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Platform}
+      # Receives the messages from the contact form.
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-${NEXT_PUBLIC_LEGAL_EMAIL}}
 
       # SMS (Twilio)
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID}

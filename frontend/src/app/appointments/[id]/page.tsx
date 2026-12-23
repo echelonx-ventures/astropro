@@ -38,6 +38,7 @@ import { endOfDay, format } from 'date-fns';
 import Link from 'next/link';
 import { toast } from '@/components/ui/use-toast';
 import { openVideoRoom } from '@/lib/open-video-room';
+import { refundIfCancelled } from '@/lib/refund';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -109,6 +110,8 @@ export default function AppointmentDetail() {
       setIsLoading(false);
     }
   };
+
+  const refundDue = appointment && refundIfCancelled(appointment);
 
   const handleCancel = async () => {
     if (!cancelReason.trim()) return;
@@ -654,6 +657,16 @@ export default function AppointmentDetail() {
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
+              {refundDue !== null && (
+                <p className="text-sm text-muted-foreground">
+                  {refundDue
+                    ? 'You will get a full refund.'
+                    : 'The deadline for a refund has passed, so you will not get your money back.'}{' '}
+                  <Link href="/refunds" target="_blank" className="underline">
+                    Refund policy
+                  </Link>
+                </p>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="cancelReason">Reason for cancellation</Label>
                 <Textarea
@@ -685,6 +698,12 @@ export default function AppointmentDetail() {
               <DialogTitle>Reschedule Appointment</DialogTitle>
             </DialogHeader>
             <div className="space-y-4 py-4">
+              {refundDue === false && (
+                <p className="text-sm text-muted-foreground">
+                  The deadline for a refund has passed. You can still move the appointment, but you will not get your
+                  money back if you cancel it later.
+                </p>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="newDate">New Date</Label>
                 <Input
