@@ -11,3 +11,4 @@ export { adminApi } from './admin';
 export { siteApi } from './site';
 export { astrologyApi } from './astrology';
 export { messagingApi } from './messaging';
+export { tenantsApi } from './tenants';

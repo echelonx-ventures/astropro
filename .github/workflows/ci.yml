@@ -83,6 +83,11 @@ jobs:
           npx prisma migrate deploy
           npx prisma migrate diff --exit-code --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma
 
+      - name: Tests on that database
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+        run: npm run test:db
+
       - name: Build
         run: npm run build
 

@@ -1,0 +1,172 @@
+import {
+  Body, CanActivate, Controller, Delete, ExecutionContext, ForbiddenException, Get, HttpCode, Injectable, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import {
+  AddDomainDto, CreateTenantDto, DecideDto, InviteDto, MoveTenantDto, SetMemberPermissionDto, SetPermissionDto, SetSlugDto, SetStatusDto, UpdateTenantDto,
+} from './dto';
+import type { Actor } from './tenant-access.service';
+import { TenantsService } from './tenants.service';
+
+/** Whoever manages a platform can do harm with a stolen password alone. */
+@Injectable()
+export class TwoFactorGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    if (context.switchToHttp().getRequest().user?.twoFactorEnabled) return true;
+    throw new ForbiddenException('Turn on two-factor authentication in your settings to manage a platform');
+  }
+}
+
+const Id = (name = 'id') => Param(name, ParseUUIDPipe);
+
+/** Answering an invitation comes before two-factor is needed. */
+@ApiTags('tenants')
+@ApiBearerAuth()
+@Controller('tenant-invitations')
+export class TenantInvitationsController {
+  constructor(private readonly tenants: TenantsService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'Invitations for my email address' })
+  list(@CurrentUser() user: Actor) {
+    return this.tenants.myInvitations(user);
+  }
+
+  @Post(':id/answer')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Accept or decline an invitation' })
+  async answer(@CurrentUser() user: Actor, @Id() id: string, @Body() { approve }: DecideDto) {
+    await this.tenants.answerInvitation(user, id, approve);
+    return { ok: true };
+  }
+}
+
+/** What each person may see and do here is decided in TenantAccessService. */
+@ApiTags('tenants')
+@ApiBearerAuth()
+@UseGuards(TwoFactorGuard)
+@Controller('tenants')
+export class TenantsController {
+  constructor(private readonly tenants: TenantsService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'Tenants I can see' })
+  list(@CurrentUser() user: Actor) {
+    return this.tenants.list(user);
+  }
+
+  @Post()
+  @ApiOperation({ summary: 'Create a tenant, at the top or below another one' })
+  create(@CurrentUser() user: Actor, @Body() dto: CreateTenantDto) {
+    return this.tenants.create(user, dto);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'A tenant, as far as I may see it' })
+  get(@CurrentUser() user: Actor, @Id() id: string) {
+    return this.tenants.get(user, id);
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Change details, or propose the change' })
+  update(@CurrentUser() user: Actor, @Id() id: string, @Body() dto: UpdateTenantDto) {
+    return this.tenants.update(user, id, dto);
+  }
+
+  @Get(':id/history')
+  @ApiOperation({ summary: 'Who changed what' })
+  history(@CurrentUser() user: Actor, @Id() id: string, @Query('page') page?: string) {
+    return this.tenants.history(user, id, Math.min(Math.max(Math.trunc(Number(page)) || 1, 1), 10_000));
+  }
+
+  @Put(':id/status')
+  @ApiOperation({ summary: 'Go live, pause or close, with everything below' })
+  async setStatus(@CurrentUser() user: Actor, @Id() id: string, @Body() { status }: SetStatusDto) {
+    await this.tenants.setStatus(user, id, status);
+    return { ok: true };
+  }
+
+  @Put(':id/parent')
+  @ApiOperation({ summary: 'Move a branch (Super Admin)' })
+  async move(@CurrentUser() user: Actor, @Id() id: string, @Body() { parentId }: MoveTenantDto) {
+    await this.tenants.move(user, id, parentId ?? null);
+    return { ok: true };
+  }
+
+  @Put(':id/permissions/:area')
+  @ApiOperation({ summary: 'What the tenant may do in one area' })
+  async setPermission(@CurrentUser() user: Actor, @Id() id: string, @Param('area') area: string, @Body() dto: SetPermissionDto) {
+    await this.tenants.setPermission(user, id, area, dto);
+    return { ok: true };
+  }
+
+  @Post(':id/proposals/:proposalId')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Approve or reject a proposed change' })
+  async decide(@CurrentUser() user: Actor, @Id() id: string, @Id('proposalId') proposalId: string, @Body() { approve }: DecideDto) {
+    await this.tenants.decide(user, id, proposalId, approve);
+    return { ok: true };
+  }
+
+  @Post(':id/invitations')
+  @Throttle({ default: { limit: 20, ttl: 3_600_000 } })
+  @ApiOperation({ summary: 'Invite an Owner or Admin' })
+  invite(@CurrentUser() user: Actor, @Id() id: string, @Body() dto: InviteDto) {
+    return this.tenants.invite(user, id, dto);
+  }
+
+  @Delete(':id/invitations/:invitationId')
+  @ApiOperation({ summary: 'Withdraw an invitation' })
+  async withdraw(@CurrentUser() user: Actor, @Id() id: string, @Id('invitationId') invitationId: string) {
+    await this.tenants.withdrawInvitation(user, id, invitationId);
+    return { ok: true };
+  }
+
+  @Delete(':id/members/:memberId')
+  @ApiOperation({ summary: 'Remove somebody from the tenant' })
+  async removeMember(@CurrentUser() user: Actor, @Id() id: string, @Id('memberId') memberId: string) {
+    await this.tenants.removeMember(user, id, memberId);
+    return { ok: true };
+  }
+
+  @Put(':id/members/:memberId/permissions/:area')
+  @ApiOperation({ summary: 'What an Admin of the tenant may do in one area' })
+  async setMemberPermission(
+    @CurrentUser() user: Actor, @Id() id: string, @Id('memberId') memberId: string, @Param('area') area: string, @Body() { level }: SetMemberPermissionDto,
+  ) {
+    await this.tenants.setMemberPermission(user, id, memberId, area, level);
+    return { ok: true };
+  }
+
+  @Put(':id/slug')
+  @ApiOperation({ summary: 'Change the sub-domain' })
+  async setSlug(@CurrentUser() user: Actor, @Id() id: string, @Body() { slug }: SetSlugDto) {
+    await this.tenants.setSlug(user, id, slug);
+    return { ok: true };
+  }
+
+  @Post(':id/domains')
+  @ApiOperation({ summary: 'Add an own domain' })
+  async addDomain(@CurrentUser() user: Actor, @Id() id: string, @Body() { host }: AddDomainDto) {
+    await this.tenants.addDomain(user, id, host);
+    return { ok: true };
+  }
+
+  @Post(':id/domains/:domainId/verify')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Look for the DNS entry that proves the domain' })
+  async verifyDomain(@CurrentUser() user: Actor, @Id() id: string, @Id('domainId') domainId: string) {
+    await this.tenants.verifyDomain(user, id, domainId);
+    return { ok: true };
+  }
+
+  @Delete(':id/domains/:domainId')
+  @ApiOperation({ summary: 'Remove a domain' })
+  async removeDomain(@CurrentUser() user: Actor, @Id() id: string, @Id('domainId') domainId: string) {
+    await this.tenants.removeDomain(user, id, domainId);
+    return { ok: true };
+  }
+}

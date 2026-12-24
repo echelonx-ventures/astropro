@@ -12,6 +12,7 @@ import {
   UserStatus,
 } from '@prisma/client';
 import { dateRange, skipTake, toPage } from '../../common/dto/page-query.dto';
+import { leaveTenants } from '../tenants/leave-tenants';
 import { PrismaService } from '../../database/prisma.service';
 import { EarningsService, KEPT_PAYMENT } from '../consultants/earnings.service';
 import { DocumentsService } from '../documents/documents.service';
@@ -414,6 +415,7 @@ export class AdminService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      await leaveTenants(tx, userId, user.email);
       await this.endSessions(tx, userId);
       await tx.oauthAccount.deleteMany({ where: { userId } });
       await tx.consultant.updateMany({ where: { userId }, data: { isAvailable: false } });

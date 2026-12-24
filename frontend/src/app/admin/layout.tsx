@@ -2,7 +2,7 @@
 
 import { useEffect, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Banknote, CreditCard, FileText, LayoutDashboard, Loader2, Mail, ScrollText, Settings, UserCheck, Users } from 'lucide-react';
+import { Banknote, CreditCard, FileText, LayoutDashboard, Loader2, Mail, Network, ScrollText, Settings, UserCheck, Users } from 'lucide-react';
 import { DashboardShell, type NavItem } from '@/components/layout/dashboard-shell';
 import { useAuth } from '@/components/providers/auth-provider';
 import { homePathForRole } from '@/lib/constants/roles';
@@ -17,7 +17,10 @@ const NAVIGATION: NavItem[] = [
   { name: 'Audit log', href: '/admin/audit', icon: ScrollText },
   { name: 'Email templates', href: '/admin/emails/preview', icon: Mail },
 ];
-const SUPER_ADMIN_ONLY: NavItem[] = [{ name: 'Settings', href: '/admin/settings', icon: Settings }];
+const SUPER_ADMIN_ONLY: NavItem[] = [
+  { name: 'Tenants', href: '/tenants', icon: Network },
+  { name: 'Settings', href: '/admin/settings', icon: Settings },
+];
 
 /** Only decides what is shown: the API checks the role and two-factor on every request. */
 export default function AdminLayout({ children }: { children: ReactNode }) {

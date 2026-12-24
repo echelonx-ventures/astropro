@@ -23,6 +23,7 @@ export class UsersService {
       include: {
         preferences: true,
         consultant: true,
+        tenantMemberships: { select: { id: true }, take: 1 },
       },
     });
 
@@ -30,7 +31,8 @@ export class UsersService {
       throw new NotFoundException('User not found');
     }
 
-    return this.mapUserResponse(user);
+    // Decides only whether the menu shows "Tenants".
+    return { ...this.mapUserResponse(user), managesTenants: Boolean(user.tenantMemberships?.length) };
   }
 
   async findByEmail(email: string) {

@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { leaveTenants } from '../tenants/leave-tenants';
 import { PrismaService } from '../../database/prisma.service';
 import { Prisma, UserRole, UserStatus } from '@prisma/client';
 import { AuthService } from '../auth/auth.service';
@@ -11,6 +12,7 @@ import { DeleteAccountDto } from './dto/delete-account.dto';
  * that a new column (a token, a storage path) never ends up in it by accident.
  */
 const EXPORT = {
+  tenantMemberships: { select: { role: true, createdAt: true, tenant: { select: { name: true } } } },
   email: true,
   emailVerifiedAt: true,
   firstName: true,
@@ -157,7 +159,8 @@ export class ComplianceService {
     await this.auth.confirmIdentity(userId, proof.password, proof.code);
 
     const files = await this.prisma.$transaction(async (tx) => {
-      const { avatarUrl } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { avatarUrl: true } });
+      const { avatarUrl, email } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { avatarUrl: true, email: true } });
+      await leaveTenants(tx, userId, email);
       const documents = await tx.document.findMany({ where: { ownerId: userId }, select: { storageKey: true } });
       await tx.documentShare.deleteMany({ where: { OR: [{ sharedWith: userId }, { sharedBy: userId }] } });
       await tx.document.deleteMany({ where: { ownerId: userId } });

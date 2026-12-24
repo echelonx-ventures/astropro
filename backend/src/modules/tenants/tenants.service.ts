@@ -1,0 +1,608 @@
+import { randomBytes, randomUUID } from 'crypto';
+import { Resolver } from 'dns/promises';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Prisma, Tenant, TenantRole, TenantStatus } from '@prisma/client';
+import { PrismaService } from '../../database/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { EmailProvider } from '../notifications/providers/channel.providers';
+import { CreateTenantDto, InviteDto, SetPermissionDto, UpdateTenantDto } from './dto';
+import { Area, AreaId, AREAS, findArea, isCountry, Limits, NOTHING, readLimits, reasonAgainst } from './permissions';
+import { Access, Actor, idsInPath, permissionOf, statusOf, TenantAccessService } from './tenant-access.service';
+
+type Db = Prisma.TransactionClient;
+type Changes = Pick<UpdateTenantDto, 'name' | 'company' | 'countries'>;
+
+/** Any fixed number: everything that changes the tree or a permission waits for its turn. */
+const TREE_LOCK = 7_310_001;
+const INVITATION_DAYS = 14;
+/** Addresses that the platform needs itself, or that could deceive people. */
+const RESERVED_SLUGS = new Set(['www', 'api', 'app', 'admin', 'mail', 'smtp', 'ftp', 'login', 'support', 'help', 'status', 'static', 'cdn', 'billing', 'root']);
+const DNS_NAME = '_tenant-proof';
+
+/** The history is kept for good, so it does not hold whole addresses. */
+const maskEmail = (email: string) => email.replace(/^(.).*(?=@)/, '$1***');
+
+@Injectable()
+export class TenantsService {
+  private readonly logger = new Logger(TenantsService.name);
+  private readonly mailer: EmailProvider;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: TenantAccessService,
+    private readonly config: ConfigService,
+    private readonly notifications: NotificationsService,
+  ) {
+    this.mailer = new EmailProvider(config);
+  }
+
+  // ---------------------------------------------------------------- reading
+
+  /** Every tenant they can see, parents before children. */
+  async list(actor: Actor) {
+    const branches = await this.access.branches(actor);
+    const tenants = await this.prisma.tenant.findMany({
+      where: branches
+        ? { OR: [{ id: { in: branches.ids } }, ...branches.paths.map((path) => ({ path: { startsWith: path } }))] }
+        : undefined,
+      select: { id: true, parentId: true, path: true, name: true, slug: true, status: true, countries: true, createdAt: true, _count: { select: { members: true } } },
+    });
+    // A pause above counts here as well, also when the tenant above is not visible.
+    const aboveIds = [...new Set(tenants.flatMap(({ path }) => idsInPath(path)))];
+    const statuses = new Map(
+      (await this.prisma.tenant.findMany({ where: { id: { in: aboveIds } }, select: { id: true, status: true } })).map((t) => [t.id, t.status]),
+    );
+    const visible = new Set(tenants.map(({ id }) => id));
+    const items = tenants.map(({ path, _count, parentId, ...tenant }) => ({
+      ...tenant,
+      // Nobody learns about a tenant above their own.
+      parentId: parentId && visible.has(parentId) ? parentId : null,
+      people: _count.members,
+      effectiveStatus: statusOf(idsInPath(path).map((id) => ({ status: statuses.get(id)! }))),
+    }));
+    return { items, canCreateAtTop: actor.role === 'SUPER_ADMIN' };
+  }
+
+  async get(actor: Actor, tenantId: string) {
+    const access = await this.access.open(actor, tenantId);
+    const { tenant, chain } = access;
+    const sees = (area: AreaId) => access.can(area).level !== 'HIDDEN';
+    const full = await this.prisma.tenant.findUniqueOrThrow({
+      where: { id: tenantId },
+      include: {
+        members: { include: { permissions: true, user: { select: { firstName: true, lastName: true, email: true, status: true, twoFactorEnabled: true } } }, orderBy: { createdAt: 'asc' } },
+        invitations: { where: { expiresAt: { gt: new Date() } }, orderBy: { createdAt: 'asc' } },
+        domains: { orderBy: { createdAt: 'asc' } },
+        proposals: { where: { status: 'WAITING' }, orderBy: { createdAt: 'asc' } },
+      },
+    });
+    return {
+      id: tenant.id,
+      name: tenant.name,
+      status: tenant.status,
+      effectiveStatus: statusOf(chain),
+      createdAt: tenant.createdAt,
+      isSuperAdmin: access.isSuperAdmin,
+      managesFromAbove: access.managesFromAbove,
+      areas: AREAS,
+      can: access.describe(),
+      company: sees('company') ? tenant.company : null,
+      countries: sees('countries') ? tenant.countries : null,
+      addresses: sees('addresses')
+        ? {
+            slug: tenant.slug,
+            domains: full.domains.map(({ id, host, proof, verifiedAt }) => ({ id, host, verifiedAt, record: { name: `${DNS_NAME}.${host}`, type: 'TXT', value: proof } })),
+          }
+        : null,
+      people: sees('staff')
+        ? {
+            members: full.members.map(({ id, role, user, permissions }) => ({
+              id,
+              role,
+              ...user,
+              permissions: role === 'ADMIN' ? Object.fromEntries(permissions.map(({ area, level }) => [area, level])) : null,
+            })),
+            invitations: full.invitations.map(({ id, email, role, expiresAt }) => ({ id, email, role, expiresAt })),
+            mayGive: Object.fromEntries(AREAS.map(({ id }) => [id, access.mayGiveToAdmins(id)])),
+          }
+        : null,
+      // What the tenant may do is for those who decide it.
+      permissions: access.managesFromAbove
+        ? AREAS.map(({ id }) => {
+            const set = chain[chain.length - 1].permissions.find(({ area }) => area === id);
+            return {
+              area: id,
+              level: set?.level ?? 'HIDDEN',
+              limits: (set?.limits ?? {}) as Limits,
+              canDelegate: set?.canDelegate ?? false,
+              isLocked: set?.isLocked ?? false,
+              effective: permissionOf(chain, id),
+              mayGive: access.mayGive(id),
+            };
+          })
+        : null,
+      proposals: full.proposals
+        .filter(({ proposedBy }) => access.managesFromAbove || proposedBy === actor.id)
+        .map(({ id, changes, createdAt }) => ({ id, changes, createdAt })),
+      missing: this.missingToGoLive(full),
+    };
+  }
+
+  async history(actor: Actor, tenantId: string, page: number) {
+    const access = await this.access.open(actor, tenantId);
+    access.require('history', 'VIEW');
+    const where = { entityType: 'Tenant', entityId: tenantId };
+    const size = 50;
+    const [entries, total] = await Promise.all([
+      this.prisma.auditLog.findMany({
+        where,
+        orderBy: { id: 'desc' },
+        skip: (page - 1) * size,
+        take: size,
+        include: { user: { select: { firstName: true, lastName: true } } },
+      }),
+      this.prisma.auditLog.count({ where }),
+    ]);
+    const members = await this.prisma.tenantMember.findMany({ where: { tenantId }, select: { userId: true } });
+    const isKnown = (userId: string | null) => access.managesFromAbove || members.some((member) => member.userId === userId);
+    const readable = await this.withNames(entries.flatMap(({ oldValues, newValues }) => [oldValues, newValues]), access, isKnown);
+    return {
+      items: entries.map(({ id, action, oldValues, newValues, createdAt, user, userId }) => ({
+        id,
+        action,
+        oldValues: readable(oldValues),
+        newValues: readable(newValues),
+        createdAt,
+        // A tenant does not learn who works for the ones above it.
+        by: isKnown(userId) && user ? `${user.firstName} ${user.lastName}` : null,
+      })),
+      total,
+      pages: Math.max(1, Math.ceil(total / size)),
+    };
+  }
+
+  /** The history holds ids; people read names. Who or what is above a tenant is left out for the tenant itself. */
+  private async withNames(all: Prisma.JsonValue[], access: Access, isKnown: (userId: string) => boolean) {
+    const idsOf = (...keys: string[]) =>
+      all.flatMap((values) => keys.map((key) => (values as Prisma.JsonObject | null)?.[key])).filter((id): id is string => typeof id === 'string');
+    const [users, tenants] = await Promise.all([
+      this.prisma.user.findMany({ where: { id: { in: idsOf('userId', 'proposedBy') } }, select: { id: true, firstName: true, lastName: true } }),
+      this.prisma.tenant.findMany({ where: { id: { in: idsOf('parentId') } }, select: { id: true, name: true } }),
+    ]);
+    const nameOf = (id: string) => {
+      const user = isKnown(id) && users.find((item) => item.id === id);
+      return user ? `${user.firstName} ${user.lastName}` : 'somebody who left';
+    };
+    return (values: Prisma.JsonValue): Record<string, unknown> | null => {
+      if (!values) return null;
+      const { userId, proposedBy, parentId, ...rest } = values as Prisma.JsonObject;
+      return {
+        ...rest,
+        ...(typeof userId === 'string' && { person: nameOf(userId) }),
+        ...(typeof proposedBy === 'string' && { proposedBy: nameOf(proposedBy) }),
+        ...(access.isSuperAdmin && parentId !== undefined && { below: tenants.find(({ id }) => id === parentId)?.name ?? null }),
+      };
+    };
+  }
+
+  // ---------------------------------------------------------------- the tree
+
+  async create(actor: Actor, dto: CreateTenantDto) {
+    this.checkSlug(dto.slug);
+    return this.change(async (db) => {
+      let parentPath = '/';
+      if (dto.parentId) {
+        const access = await this.access.open(actor, dto.parentId, db);
+        access.require('tenants', 'CHANGE');
+        if (statusOf(access.chain) === 'CLOSED') throw new BadRequestException('The tenant above is closed');
+        if (!access.isSuperAdmin) await this.checkRoom(access, db);
+        parentPath = access.tenant.path;
+      } else if (actor.role !== 'SUPER_ADMIN') {
+        throw new ForbiddenException('Only the Super Admin can create a tenant at the top');
+      }
+      const id = randomUUID();
+      const tenant = await this.unique('This sub-domain is already taken', () =>
+        db.tenant.create({
+          data: { id, parentId: dto.parentId ?? null, path: `${parentPath}${id}/`, name: dto.name, slug: dto.slug, createdBy: actor.id },
+        }),
+      );
+      await this.log(db, actor, id, 'TENANT_CREATED', null, { name: dto.name, slug: dto.slug, parentId: dto.parentId ?? null });
+      return { id: tenant.id };
+    });
+  }
+
+  /** Every tenant above has its own limits for the whole branch below it. */
+  private async checkRoom(access: Access, db: Db) {
+    for (const [index, above] of access.chain.entries()) {
+      const { maxTenants, maxLevels } = permissionOf(access.chain.slice(0, index + 1), 'tenants').limits;
+      if (typeof maxLevels === 'number' && access.chain.length - index > maxLevels) {
+        throw new ForbiddenException(`No more levels are allowed here (limit: ${maxLevels})`);
+      }
+      if (typeof maxTenants === 'number') {
+        const below = await db.tenant.count({ where: { path: { startsWith: above.path }, id: { not: above.id } } });
+        if (below >= maxTenants) throw new ForbiddenException(`No more tenants are allowed here (limit: ${maxTenants})`);
+      }
+    }
+  }
+
+  /** Moves a tenant with everything below it. What it may do then follows from its new place. */
+  async move(actor: Actor, tenantId: string, parentId: string | null) {
+    if (actor.role !== 'SUPER_ADMIN') throw new ForbiddenException('Only the Super Admin can move a tenant');
+    await this.change(async (db) => {
+      const { tenant } = await this.access.open(actor, tenantId, db);
+      const parent = parentId ? (await this.access.open(actor, parentId, db)).tenant : null;
+      if (parent?.path.startsWith(tenant.path)) throw new BadRequestException('A tenant cannot be moved below itself');
+      const path = `${parent?.path ?? '/'}${tenant.id}/`;
+      await db.$executeRaw`
+        UPDATE tenants SET path = ${path} || substr(path, ${tenant.path.length + 1}::int)
+        WHERE left(path, ${tenant.path.length}::int) = ${tenant.path}`;
+      await db.tenant.update({ where: { id: tenant.id }, data: { parentId } });
+      await this.log(db, actor, tenant.id, 'TENANT_MOVED', { parentId: tenant.parentId }, { parentId });
+    });
+  }
+
+  async setStatus(actor: Actor, tenantId: string, status: TenantStatus) {
+    await this.change(async (db) => {
+      const access = await this.access.open(actor, tenantId, db);
+      access.requireFromAbove();
+      const { tenant } = access;
+      if (tenant.status === status) return;
+      if (status === 'PREPARING') throw new BadRequestException('A tenant cannot go back to being prepared; pause it instead');
+      if (tenant.status === 'CLOSED' && !access.isSuperAdmin) throw new ForbiddenException('Only the Super Admin can open a closed tenant again');
+      if (status === 'LIVE') {
+        const missing = this.missingToGoLive(
+          await db.tenant.findUniqueOrThrow({ where: { id: tenantId }, include: { members: { include: { user: { select: { status: true } } } } } }),
+        );
+        if (missing.length) throw new BadRequestException(`Still missing: ${missing.join(', ')}`);
+      }
+      await db.tenant.update({ where: { id: tenantId }, data: { status } });
+      await this.log(db, actor, tenantId, 'TENANT_STATUS', { status: tenant.status }, { status });
+    });
+  }
+
+  private missingToGoLive(tenant: Tenant & { members: Array<{ role: TenantRole; user: { status: string } }> }): string[] {
+    const company = tenant.company as Record<string, unknown>;
+    return [
+      !tenant.members.some(({ role, user }) => role === 'OWNER' && user.status === 'ACTIVE') && 'an Owner',
+      !company.legalName && 'the legal name',
+      !company.contactEmail && 'a contact email',
+      tenant.countries.length === 0 && 'a country',
+    ].filter((item): item is string => Boolean(item));
+  }
+
+  // ---------------------------------------------------------------- details
+
+  /** Changes at once, or leaves a proposal where only that is allowed. */
+  async update(actor: Actor, tenantId: string, dto: UpdateTenantDto) {
+    return this.change(async (db) => {
+      const access = await this.access.open(actor, tenantId, db);
+      const changes = this.readChanges(access, dto);
+      const areas = this.areasOf(changes);
+      if (!areas.length) throw new BadRequestException('Nothing to change');
+      for (const area of areas) access.require(area, 'PROPOSE');
+
+      if (areas.every((area) => access.can(area).level === 'CHANGE')) {
+        await this.apply(db, actor, access.tenant, changes);
+        return { proposed: false };
+      }
+      await db.tenantProposal.create({ data: { tenantId, changes: changes as Prisma.InputJsonValue, proposedBy: actor.id } });
+      await this.log(db, actor, tenantId, 'TENANT_CHANGE_PROPOSED', null, changes);
+      return { proposed: true };
+    });
+  }
+
+  async decide(actor: Actor, tenantId: string, proposalId: string, approve: boolean) {
+    await this.change(async (db) => {
+      const access = await this.access.open(actor, tenantId, db);
+      access.requireFromAbove();
+      const proposal = await db.tenantProposal.findFirst({ where: { id: proposalId, tenantId, status: 'WAITING' } });
+      if (!proposal) throw new NotFoundException('This proposal is no longer waiting');
+      if (proposal.proposedBy === actor.id) throw new ForbiddenException('Somebody else has to approve your proposal');
+      const changes = proposal.changes as Changes;
+      await db.tenantProposal.update({
+        where: { id: proposal.id },
+        data: { status: approve ? 'APPROVED' : 'REJECTED', decidedBy: actor.id, decidedAt: new Date() },
+      });
+      // Checked again: the limits may have changed while it waited.
+      if (approve) await this.apply(db, actor, access.tenant, this.readChanges(access, changes), proposal.proposedBy);
+      else await this.log(db, actor, tenantId, 'TENANT_CHANGE_REJECTED', null, changes);
+    });
+  }
+
+  private areasOf({ name, company, countries }: Changes): AreaId[] {
+    return [...(name !== undefined || company ? (['company'] as const) : []), ...(countries ? (['countries'] as const) : [])];
+  }
+
+  private readChanges(access: Access, { name, company, countries }: Changes): Changes {
+    if (countries) {
+      const wrong = countries.filter((code) => !isCountry(code));
+      if (wrong.length) throw new BadRequestException(`Not a country code: ${wrong.join(', ')}`);
+      // Binding for everybody but the Super Admin, whose access has no limits.
+      const { allowed } = access.isSuperAdmin ? {} as Limits : permissionOf(access.chain, 'countries').limits;
+      const outside = Array.isArray(allowed) ? countries.filter((code) => !allowed.includes(code)) : [];
+      if (outside.length) throw new ForbiddenException(`Not allowed for this tenant: ${outside.join(', ')}`);
+    }
+    const given = company && Object.fromEntries(Object.entries(company).filter(([, value]) => value !== undefined));
+    return {
+      ...(name !== undefined && { name }),
+      ...(given && Object.keys(given).length && { company: given }),
+      ...(countries && { countries: [...new Set(countries)].sort() }),
+    };
+  }
+
+  private async apply(db: Db, actor: Actor, tenant: Tenant, changes: Changes, proposedBy?: string) {
+    const before = tenant.company as Record<string, unknown>;
+    const old = {
+      ...(changes.name !== undefined && { name: tenant.name }),
+      ...(changes.company && { company: Object.fromEntries(Object.keys(changes.company).map((key) => [key, before[key] ?? null])) }),
+      ...(changes.countries && { countries: tenant.countries }),
+    };
+    await db.tenant.update({
+      where: { id: tenant.id },
+      data: { ...changes, ...(changes.company && { company: { ...before, ...changes.company } as Prisma.InputJsonValue }) } as Prisma.TenantUpdateInput,
+    });
+    await this.log(db, actor, tenant.id, 'TENANT_CHANGED', old, { ...changes, ...(proposedBy && { proposedBy }) });
+  }
+
+  // ---------------------------------------------------------------- permissions
+
+  async setPermission(actor: Actor, tenantId: string, areaId: string, dto: SetPermissionDto) {
+    const area = this.areaOrFail(areaId, dto.level);
+    const read = readLimits(area, dto.limits ?? {});
+    if ('error' in read) throw new BadRequestException(read.error);
+
+    await this.change(async (db) => {
+      const access = await this.access.open(actor, tenantId, db);
+      access.requireFromAbove();
+      const where = { tenantId_area: { tenantId, area: areaId } };
+      const old = await db.tenantPermission.findUnique({ where });
+      const wanted = { level: dto.level, limits: read.limits, canDelegate: dto.canDelegate ?? false };
+      if (!access.isSuperAdmin) {
+        if (old?.isLocked) throw new ForbiddenException('The Super Admin has locked this permission');
+        if (dto.isLocked) throw new ForbiddenException('Only the Super Admin can lock a permission');
+        const reason = reasonAgainst(area, wanted, access.mayGive(areaId as AreaId));
+        if (reason) throw new ForbiddenException(reason);
+      }
+      const data = { ...wanted, isLocked: dto.isLocked ?? false };
+      await db.tenantPermission.upsert({ where, create: { tenantId, area: areaId, ...data }, update: data });
+      await this.log(
+        db,
+        actor,
+        tenantId,
+        'TENANT_PERMISSION',
+        { area: areaId, level: old?.level ?? 'HIDDEN', limits: old?.limits ?? {}, canDelegate: old?.canDelegate ?? false, isLocked: old?.isLocked ?? false },
+        { area: areaId, ...data },
+      );
+    });
+  }
+
+  async setMemberPermission(actor: Actor, tenantId: string, memberId: string, areaId: string, level: SetPermissionDto['level']) {
+    const area = this.areaOrFail(areaId, level);
+    await this.change(async (db) => {
+      const access = await this.access.open(actor, tenantId, db);
+      const member = await db.tenantMember.findFirst({ where: { id: memberId, tenantId } });
+      if (!member) throw new NotFoundException('This person does not belong to the tenant');
+      if (member.role === 'OWNER') throw new BadRequestException('An Owner always has everything the tenant may do');
+      if (member.userId === actor.id) throw new ForbiddenException('You cannot change your own permissions');
+      const reason = reasonAgainst(area, { ...NOTHING, level }, access.mayGiveToAdmins(areaId as AreaId));
+      if (reason) throw new ForbiddenException(reason);
+      const where = { memberId_area: { memberId, area: areaId } };
+      const old = await db.tenantMemberPermission.findUnique({ where });
+      await db.tenantMemberPermission.upsert({ where, create: { memberId, area: areaId, level }, update: { level } });
+      await this.log(db, actor, tenantId, 'TENANT_ADMIN_PERMISSION', { area: areaId, level: old?.level ?? 'HIDDEN' }, { area: areaId, level, userId: member.userId });
+    });
+  }
+
+  private areaOrFail(id: string, level: SetPermissionDto['level']): Area {
+    const area = findArea(id);
+    if (!area) throw new BadRequestException(`There is no area "${id}"`);
+    if (!area.levels.includes(level)) throw new BadRequestException(`"${area.label}" cannot be set to ${level}`);
+    return area;
+  }
+
+  // ---------------------------------------------------------------- people
+
+  /** Answers the same whether or not the address has an account here. */
+  async invite(actor: Actor, tenantId: string, { email, role }: InviteDto) {
+    const tenant = await this.change(async (db) => {
+      const access = await this.access.open(actor, tenantId, db);
+      this.requirePeople(access, role);
+      const isMember = await db.tenantMember.findFirst({ where: { tenantId, user: { email } } });
+      if (isMember) throw new ConflictException('This person already belongs to the tenant');
+      const data = { role, invitedBy: actor.id, expiresAt: new Date(Date.now() + INVITATION_DAYS * 86_400_000) };
+      const where = { tenantId_email: { tenantId, email } };
+      const old = await db.tenantInvitation.findUnique({ where });
+      if (old?.role === 'OWNER') this.requirePeople(access, 'OWNER');
+      await db.tenantInvitation.upsert({ where, create: { tenantId, email, ...data }, update: data });
+      await this.log(db, actor, tenantId, 'TENANT_INVITED', null, { email: maskEmail(email), role });
+      return access.tenant;
+    });
+
+    const user = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
+    if (user) {
+      const text = `You are invited to manage "${tenant.name}". Open Tenants to answer.`;
+      this.notifications
+        .queueNotification(user.id, 'TENANT_INVITATION', 'Invitation', text, { link: '/tenants' }, ['in_app'])
+        .catch((error: Error) => this.logger.error(`An invitation notice could not be queued: ${error.message}`));
+    }
+    if (!this.mailer.isConfigured()) return { emailed: false };
+    const site = this.config.get<string>('app.frontendUrl') || 'http://localhost:3000';
+    const result = await this.mailer.send(
+      email,
+      `Invitation to manage ${tenant.name}`,
+      `You are invited to manage "${tenant.name}" as ${role === 'OWNER' ? 'an Owner' : 'an Admin'}.\n\n` +
+        `Sign in or register with this email address, then accept the invitation here:\n${site}/tenants\n\n` +
+        `It is valid for ${INVITATION_DAYS} days. If you did not expect this, you can ignore it.`,
+      {},
+    );
+    if (!result.ok) this.logger.error(`An invitation could not be emailed: ${result.error}`);
+    return { emailed: result.ok };
+  }
+
+  async withdrawInvitation(actor: Actor, tenantId: string, invitationId: string) {
+    await this.change(async (db) => {
+      const access = await this.access.open(actor, tenantId, db);
+      const invitation = await db.tenantInvitation.findFirst({ where: { id: invitationId, tenantId } });
+      if (!invitation) throw new NotFoundException('Invitation not found');
+      this.requirePeople(access, invitation.role);
+      await db.tenantInvitation.delete({ where: { id: invitation.id } });
+      await this.log(db, actor, tenantId, 'TENANT_INVITATION_WITHDRAWN', { email: maskEmail(invitation.email), role: invitation.role }, null);
+    });
+  }
+
+  async myInvitations(actor: Actor) {
+    const invitations = await this.prisma.tenantInvitation.findMany({
+      where: { email: actor.email.toLowerCase(), expiresAt: { gt: new Date() } },
+      include: { tenant: { select: { name: true } } },
+    });
+    return { items: invitations.map(({ id, role, expiresAt, tenant }) => ({ id, role, expiresAt, tenant: tenant.name })) };
+  }
+
+  /** The email address must be confirmed: it is the only proof that the invitation is theirs. */
+  async answerInvitation(actor: Actor, invitationId: string, accept: boolean) {
+    await this.change(async (db) => {
+      const user = await db.user.findUniqueOrThrow({ where: { id: actor.id }, select: { email: true, emailVerifiedAt: true } });
+      const invitation = await db.tenantInvitation.findFirst({
+        where: { id: invitationId, email: user.email.toLowerCase(), expiresAt: { gt: new Date() } },
+      });
+      if (!invitation) throw new NotFoundException('This invitation is no longer valid');
+      if (!user.emailVerifiedAt) throw new ForbiddenException('Confirm your email address first');
+      const { tenantId, role } = invitation;
+      if (accept) {
+        await db.tenantMember.upsert({
+          where: { tenantId_userId: { tenantId, userId: actor.id } },
+          create: { tenantId, userId: actor.id, role },
+          update: { role },
+        });
+      }
+      await db.tenantInvitation.delete({ where: { id: invitation.id } });
+      await this.log(db, actor, tenantId, accept ? 'TENANT_JOINED' : 'TENANT_INVITATION_DECLINED', null, { role });
+    });
+  }
+
+  async removeMember(actor: Actor, tenantId: string, memberId: string) {
+    await this.change(async (db) => {
+      const access = await this.access.open(actor, tenantId, db);
+      const member = await db.tenantMember.findFirst({ where: { id: memberId, tenantId } });
+      if (!member) throw new NotFoundException('This person does not belong to the tenant');
+      this.requirePeople(access, member.role);
+      if (member.role === 'OWNER' && !['PREPARING', 'CLOSED'].includes(access.tenant.status)) {
+        const others = await db.tenantMember.count({ where: { tenantId, role: 'OWNER', id: { not: memberId }, user: { status: 'ACTIVE' } } });
+        if (!others) throw new BadRequestException('A tenant needs an Owner. Add another one first');
+      }
+      await db.tenantMember.delete({ where: { id: memberId } });
+      await this.log(db, actor, tenantId, 'TENANT_MEMBER_REMOVED', { userId: member.userId, role: member.role }, null);
+    });
+  }
+
+  /** Owners are chosen from above; the tenant itself looks after its Admins. */
+  private requirePeople(access: Access, role: TenantRole) {
+    if (role === 'OWNER') access.requireFromAbove();
+    else access.require('staff', 'CHANGE');
+  }
+
+  // ---------------------------------------------------------------- addresses
+
+  async setSlug(actor: Actor, tenantId: string, slug: string) {
+    this.checkSlug(slug);
+    await this.change(async (db) => {
+      const access = await this.access.open(actor, tenantId, db);
+      access.require('addresses', 'CHANGE');
+      await this.unique('This sub-domain is already taken', () => db.tenant.update({ where: { id: tenantId }, data: { slug } }));
+      await this.log(db, actor, tenantId, 'TENANT_ADDRESS', { slug: access.tenant.slug }, { slug });
+    });
+  }
+
+  async addDomain(actor: Actor, tenantId: string, host: string) {
+    await this.change(async (db) => {
+      const access = await this.access.open(actor, tenantId, db);
+      access.require('addresses', 'CHANGE');
+      const { maxDomains } = access.can('addresses').limits;
+      if (typeof maxDomains === 'number' && (await db.tenantDomain.count({ where: { tenantId } })) >= maxDomains) {
+        throw new ForbiddenException(`No more domains are allowed here (limit: ${maxDomains})`);
+      }
+      await this.unique('This domain is already on the list', () =>
+        db.tenantDomain.create({ data: { tenantId, host, proof: randomBytes(24).toString('hex') } }),
+      );
+      await this.log(db, actor, tenantId, 'TENANT_DOMAIN_ADDED', null, { host });
+    });
+  }
+
+  async verifyDomain(actor: Actor, tenantId: string, domainId: string) {
+    const access = await this.access.open(actor, tenantId);
+    access.require('addresses', 'CHANGE');
+    const domain = await this.prisma.tenantDomain.findFirst({ where: { id: domainId, tenantId } });
+    if (!domain) throw new NotFoundException('Domain not found');
+    if (domain.verifiedAt) return;
+
+    const records = await this.readTxt(`${DNS_NAME}.${domain.host}`);
+    if (!records.includes(domain.proof)) {
+      throw new BadRequestException('The DNS entry was not found yet. New entries can take up to a day to appear');
+    }
+    await this.change(async (db) => {
+      await this.unique('This domain already belongs to another tenant', () =>
+        db.tenantDomain.update({ where: { id: domain.id }, data: { verifiedHost: domain.host, verifiedAt: new Date() } }),
+      );
+      await this.log(db, actor, tenantId, 'TENANT_DOMAIN_VERIFIED', null, { host: domain.host });
+    });
+  }
+
+  async removeDomain(actor: Actor, tenantId: string, domainId: string) {
+    await this.change(async (db) => {
+      const access = await this.access.open(actor, tenantId, db);
+      access.require('addresses', 'CHANGE');
+      const domain = await db.tenantDomain.findFirst({ where: { id: domainId, tenantId } });
+      if (!domain) throw new NotFoundException('Domain not found');
+      await db.tenantDomain.delete({ where: { id: domain.id } });
+      await this.log(db, actor, tenantId, 'TENANT_DOMAIN_REMOVED', { host: domain.host }, null);
+    });
+  }
+
+  /** On its own, so that tests need no DNS. */
+  protected async readTxt(name: string): Promise<string[]> {
+    try {
+      const resolver = new Resolver({ timeout: 3000, tries: 2 });
+      return (await resolver.resolveTxt(name)).map((parts) => parts.join(''));
+    } catch {
+      return [];
+    }
+  }
+
+  private checkSlug(slug: string) {
+    if (RESERVED_SLUGS.has(slug)) throw new BadRequestException('This sub-domain is reserved');
+  }
+
+  // ---------------------------------------------------------------- shared
+
+  /** One change at a time, with its rights read and its history written in the same step. */
+  private change<T>(run: (db: Db) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(async (db) => {
+      await db.$executeRaw`SELECT pg_advisory_xact_lock(${TREE_LOCK}::bigint)`;
+      return run(db);
+    });
+  }
+
+  private async unique<T>(message: string, write: () => Promise<T>): Promise<T> {
+    try {
+      return await write();
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException(message);
+      throw error;
+    }
+  }
+
+  private log(db: Db, actor: Actor, tenantId: string, action: string, oldValues: object | null, newValues: object | null) {
+    return db.auditLog.create({
+      data: {
+        userId: actor.id,
+        action,
+        entityType: 'Tenant',
+        entityId: tenantId,
+        oldValues: (oldValues ?? undefined) as Prisma.InputJsonValue | undefined,
+        newValues: (newValues ?? undefined) as Prisma.InputJsonValue | undefined,
+        metadata: { tenantId },
+      },
+    });
+  }
+}

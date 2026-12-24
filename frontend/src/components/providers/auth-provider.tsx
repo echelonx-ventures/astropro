@@ -31,6 +31,7 @@ interface User {
   currency: string;
   twoFactorEnabled: boolean;
   hasPassword: boolean;
+  managesTenants: boolean;
   consultant?: ConsultantProfile;
 }
 
