@@ -1,11 +1,13 @@
-import { Column, COLOR, IMAGE, listProblem } from './lists';
+import { Column, COLOR, IMAGE, isOn, Item, listProblem } from './lists';
 import {
+  CURRENCY_COLUMNS,
   FIELD_COLUMNS,
   MENU_COLUMNS,
   PAGE_COLUMNS,
   Preset,
   PRESETS,
   SECTION_COLUMNS,
+  STARTER_CURRENCIES,
   STARTER_FIELDS,
   STARTER_FOOTER,
   STARTER_MENU,
@@ -25,6 +27,8 @@ export interface SettingDefinition {
   type: 'text' | 'long' | 'email' | 'secret' | 'number' | 'boolean' | 'choice' | 'color' | 'image' | 'list';
   /** What an entry of a list consists of. */
   columns?: Column[];
+  /** At least one entry has to be switched on. */
+  needsOne?: boolean;
   /** For the button that adds an entry. */
   itemName?: string;
   /**
@@ -61,11 +65,11 @@ export interface SettingGroup {
   forTenants?: 'own' | 'shared';
   /**
    * Every tenant can have its own, if it is allowed this area (permissions.ts).
-   * A rule or list of fields that it did not set is the one of the platform.
+   * A rule, or a list of fields or currencies, that it did not set is the one of the platform.
    * A brand, a page or a legal text is never that of somebody else: then the
    * default counts.
    */
-  area?: 'brand' | 'pages' | 'fields' | 'legal' | 'rules';
+  area?: 'brand' | 'pages' | 'fields' | 'currencies' | 'legal' | 'rules';
   /** Fills in several values at once; nothing is saved by that. */
   presets?: Preset[];
   settings: SettingDefinition[];
@@ -183,8 +187,8 @@ export const SETTING_GROUPS: SettingGroup[] = [
   {
     id: 'money',
     area: 'rules',
-    title: 'Fees and payouts',
-    description: 'Changes apply to new payments and payouts.',
+    title: 'Commission',
+    description: 'Changes apply to new payments. The smallest payout is set for each currency.',
     settings: [
       {
         key: 'payment.platform_fee_percentage',
@@ -195,7 +199,6 @@ export const SETTING_GROUPS: SettingGroup[] = [
         max: 100,
         decimals: true,
       },
-      { key: 'consultant.payout_minimum_usd', label: 'Smallest payout, in USD', type: 'number', default: 50, min: 0, max: 100_000 },
     ],
   },
   {
@@ -258,12 +261,11 @@ export const SETTING_GROUPS: SettingGroup[] = [
     id: 'referrals',
     area: 'rules',
     title: 'Referrals',
-    description: 'Changes apply to new codes and rewards.',
+    description: 'Changes apply to new codes. The reward is set for each currency.',
     settings: [
       { key: 'referral.code_prefix', label: 'Codes start with', type: 'text', default: 'ASTRO' },
       { key: 'referral.max_uses', label: 'Uses per code', type: 'number', default: 100, min: 1, max: 100_000 },
       { key: 'referral.code_valid_days', label: 'Days a code is valid', type: 'number', default: 365, min: 1, max: 3650 },
-      { key: 'referral.reward_usd', label: 'Reward, in USD', type: 'number', default: 10, min: 0, max: 1000, decimals: true },
     ],
   },
 ];
@@ -349,6 +351,16 @@ SETTING_GROUPS.push(
     presets: PRESETS,
     settings: [{ key: 'fields.list', label: 'Fields', type: 'list', itemName: 'field', columns: FIELD_COLUMNS, default: STARTER_FIELDS }],
   },
+  {
+    id: 'currencies',
+    area: 'currencies',
+    title: 'Currencies',
+    description:
+      'What prices can be in. The first one that is switched on is the default. Check that your payment service takes it. Existing bookings, payments and earnings keep their currency.',
+    settings: [
+      { key: 'currencies.list', label: 'Currencies', type: 'list', itemName: 'currency', columns: CURRENCY_COLUMNS, needsOne: true, default: STARTER_CURRENCIES },
+    ],
+  },
   legalText('terms', 'Terms of Service'),
   legalText('privacy', 'Privacy Policy'),
   legalText('refunds', 'Cancellation and Refund Policy'),
@@ -373,7 +385,10 @@ export function settingProblem(setting: SettingDefinition, value: unknown): stri
     if (value < min || value > max) return `${label} must be between ${min} and ${max}`;
     return setting.decimals || Number.isInteger(value) ? null : `${label} must be a whole number`;
   }
-  if (type === 'list') return listProblem(label, setting.columns!, value);
+  if (type === 'list') {
+    const problem = listProblem(label, setting.columns!, value);
+    return problem ?? (setting.needsOne && !(value as Item[]).some(isOn) ? `${label}: at least one has to be switched on` : null);
+  }
   const longest = type === 'long' ? LEGAL_TEXT_LENGTH : 500;
   if (typeof value !== 'string' || !value.trim() || value.length > longest) return `${label} must be text of up to ${longest} characters`;
   if (type === 'color') return COLOR.test(value) ? null : `${label} must be a colour such as #1d4ed8`;

@@ -4,6 +4,7 @@ import { AppointmentStatus, ConsultantPayout, PaymentStatus, PayoutStatus, Prism
 import { PrismaService } from '../../database/prisma.service';
 import { CryptoService, EncryptedData } from '../../common/crypto/crypto.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
+import { amountProblem, moneyText } from '../payments/money';
 import { BankDetailsDto } from './dto/consultant-profile.dto';
 
 /**
@@ -80,8 +81,6 @@ export class EarningsService {
     consultantId: string,
     request: { amount: number; currency?: string; bankDetails: BankDetailsDto },
   ): Promise<ConsultantPayout> {
-    const minimumUsd = await this.platformSettings.getNumber('consultant.payout_minimum_usd', 50);
-
     return this.prisma.$transaction(async (tx) => {
       // Locks the consultant, so two requests at once cannot both be paid
       // from the same earnings.
@@ -90,13 +89,14 @@ export class EarningsService {
       if (!consultant) throw new NotFoundException('Consultant not found');
 
       const currency = request.currency ?? consultant.currency;
-      if (currency === 'USD' && request.amount < minimumUsd) {
-        throw new BadRequestException(`The smallest payout is ${minimumUsd.toFixed(2)} USD`);
-      }
+      const { payoutMinimum = 0 } = this.platformSettings.currency(currency);
+      if (request.amount < payoutMinimum) throw new BadRequestException(`The smallest payout is ${moneyText(payoutMinimum, currency)}`);
+      const problem = amountProblem(request.amount, currency);
+      if (problem) throw new BadRequestException(problem);
       const available = (await this.getBalances(consultantId, tx)).find((b) => b.currency === currency)?.available ?? 0;
       if (request.amount > available) {
         throw new BadRequestException(
-          `Requested amount exceeds available earnings (${Math.max(available, 0).toFixed(2)} ${currency})`,
+          `Requested amount exceeds available earnings (${moneyText(Math.max(available, 0), currency)})`,
         );
       }
 

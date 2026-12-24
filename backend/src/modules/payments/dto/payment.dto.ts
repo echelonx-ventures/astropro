@@ -1,4 +1,5 @@
-import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { CURRENCIES } from '../money';
+import { IsIn, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { PaymentGateway } from '@prisma/client';
@@ -38,4 +39,11 @@ export class ListPaymentsQueryDto {
   @Min(1)
   @Max(100)
   limit?: number = 20;
+}
+
+export class GatewaysQueryDto {
+  @ApiPropertyOptional({ description: 'Only gateways that take this currency' })
+  @IsOptional()
+  @IsIn(CURRENCIES)
+  currency?: string;
 }

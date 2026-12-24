@@ -170,3 +170,10 @@ describe('PayPalProvider', () => {
     expect(await provider.readWebhook(Buffer.from(raw), {})).toBeNull();
   });
 });
+
+it('offers PayPal only for a currency that it takes', () => {
+  const values = config();
+  const registry = new PaymentProviderRegistryService(new StripeProvider(values), new RazorpayProvider(values), new PayPalProvider(values));
+  expect(registry.getEnabledGateways('EUR')).toContain('PAYPAL');
+  expect(registry.getEnabledGateways('INR')).toEqual(registry.getEnabledGateways().filter((gateway) => gateway !== 'PAYPAL'));
+});

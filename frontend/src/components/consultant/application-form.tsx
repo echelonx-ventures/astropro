@@ -11,12 +11,13 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { consultantsApi } from '@/lib/api';
 import type { Application, AvailabilityWindow } from '@/lib/api/types';
+import { currencyName, priceStep } from '@/lib/currencies';
+import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { useFields } from '@/lib/hooks/use-fields';
 import { useAction } from '@/lib/hooks/use-action';
 import { cn } from '@/lib/utils/cn';
 import { weeklyHoursProblem } from '@/lib/weekly-hours';
 
-const CURRENCIES = ['USD', 'EUR', 'GBP', 'INR'];
 const DURATIONS = [15, 30, 45, 60, 90, 120];
 const WORKING_WEEK = [1, 2, 3, 4, 5].map((dayOfWeek) => ({ dayOfWeek, startTime: '09:00', endTime: '17:00' }));
 
@@ -26,6 +27,7 @@ const SELECT = 'h-10 w-full rounded-md border border-input bg-background px-3 te
 export function ApplicationForm({ previous, onSent }: { previous: Application | null; onSent: () => void }) {
   const { user } = useAuth();
   const { fields, find } = useFields();
+  const currencies = useSiteSettings()?.currencies ?? [];
   const [form, setForm] = useState({
     domain: previous && find(previous.domain) ? previous.domain : (fields[0]?.id ?? ''),
     tagline: previous?.tagline ?? '',
@@ -34,7 +36,7 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
     licenseNumber: previous?.licenseNumber ?? '',
     specialties: previous?.specialties ?? [],
     consultationFee: String(previous?.consultationFee ?? ''),
-    currency: previous?.currency ?? 'USD',
+    currency: currencies.some(({ code }) => code === previous?.currency) ? previous!.currency : (user?.currency ?? currencies[0]?.code ?? ''),
     appointmentDurationMinutes: previous?.appointmentDurationMinutes ?? 30,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || user?.timezone || 'UTC',
   });
@@ -174,9 +176,9 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
             <Input
               id="fee"
               type="number"
-              min={1}
+              min={priceStep(form.currency)}
               max={1000000}
-              step={0.01}
+              step={priceStep(form.currency)}
               required
               value={form.consultationFee}
               onChange={(e) => set({ consultationFee: e.target.value })}
@@ -185,8 +187,10 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
           <div className="space-y-2">
             <Label htmlFor="currency">Currency</Label>
             <select id="currency" className={SELECT} value={form.currency} onChange={(e) => set({ currency: e.target.value })}>
-              {CURRENCIES.map((currency) => (
-                <option key={currency}>{currency}</option>
+              {currencies.map(({ code }) => (
+                <option key={code} value={code}>
+                  {currencyName(code)}
+                </option>
               ))}
             </select>
           </div>

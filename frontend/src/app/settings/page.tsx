@@ -3,6 +3,9 @@
 import { API_URL } from '@/lib/api-url';
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
+import { TimezoneSelect } from '@/components/consultant/weekly-hours';
+import { CountrySelect } from '@/components/country-select';
+import { currencyName } from '@/lib/currencies';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import Link from 'next/link';
 import { authApi } from '@/lib/api';
@@ -22,13 +25,6 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
 import { AvatarPicker } from '@/components/avatar-picker';
@@ -38,18 +34,7 @@ import { cn } from '@/lib/utils/cn';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 
-const TIMEZONES = [
-  'UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles',
-  'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'Asia/Tokyo', 'Asia/Shanghai',
-  'Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Australia/Sydney', 'Pacific/Auckland',
-];
-
-const CURRENCIES = [
-  { value: 'USD', label: 'USD ($)' },
-  { value: 'EUR', label: 'EUR (€)' },
-  { value: 'GBP', label: 'GBP (£)' },
-  { value: 'INR', label: 'INR (₹)' },
-];
+const SELECT = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm';
 
 interface FormErrors {
   firstName?: string;
@@ -61,7 +46,8 @@ interface FormErrors {
 
 export default function SettingsPage() {
   const { user, isLoading: authLoading, refreshUser } = useAuth();
-  const googleSignIn = useSiteSettings()?.googleSignIn;
+  const site = useSiteSettings();
+  const googleSignIn = site?.googleSignIn;
   const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'notifications' | 'danger'>('profile');
   const [isSaving, setIsSaving] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -71,6 +57,7 @@ export default function SettingsPage() {
   const [lastName, setLastName] = useState('');
   const [timezone, setTimezone] = useState('');
   const [currency, setCurrency] = useState('');
+  const [country, setCountry] = useState('');
 
   // Security form state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -107,6 +94,7 @@ export default function SettingsPage() {
       setLastName(user.lastName);
       setTimezone(user.timezone);
       setCurrency(user.currency);
+      setCountry(user.country ?? '');
     }
   }, [user]);
 
@@ -132,7 +120,7 @@ export default function SettingsPage() {
     if (!validateProfile()) return;
     try {
       setIsSaving(true);
-      await authApi.updateProfile({ firstName, lastName, timezone, currency });
+      await authApi.updateProfile({ firstName, lastName, timezone, currency, country: country || undefined });
       await refreshUser();
       toast({ title: 'Success', description: 'Profile updated successfully' });
     } catch (error) {
@@ -261,22 +249,23 @@ export default function SettingsPage() {
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
+                      <Label htmlFor="country">Country</Label>
+                      <CountrySelect id="country" autoComplete="country" className={SELECT} served={site?.countries ?? []} value={country} onChange={(e) => setCountry(e.target.value)} />
+                    </div>
+                    <div className="space-y-2">
                       <Label htmlFor="timezone">Timezone</Label>
-                      <Select value={timezone} onValueChange={setTimezone}>
-                        <SelectTrigger id="timezone"><SelectValue placeholder="Select timezone" /></SelectTrigger>
-                        <SelectContent>
-                          {[...new Set([...TIMEZONES, timezone].filter(Boolean))].map((tz) => <SelectItem key={tz} value={tz}>{tz}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
+                      <TimezoneSelect id="timezone" value={timezone} onChange={setTimezone} />
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="currency">Currency</Label>
-                      <Select value={currency} onValueChange={setCurrency}>
-                        <SelectTrigger id="currency"><SelectValue placeholder="Select currency" /></SelectTrigger>
-                        <SelectContent>
-                          {CURRENCIES.map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
+                      <select id="currency" className={SELECT} value={currency} onChange={(e) => setCurrency(e.target.value)}>
+                        {site?.currencies.map(({ code }) => (
+                          <option key={code} value={code}>
+                            {currencyName(code)}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-xs text-muted-foreground">Used to filter prices. You pay in the currency of the consultant.</p>
                     </div>
                   </div>
                   <div className="flex justify-end pt-4 border-t">

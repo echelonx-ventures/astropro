@@ -787,7 +787,8 @@ consultancy-platform/
 | status | VARCHAR(20) | NOT NULL, DEFAULT 'active' | Enum: active, suspended, deleted |
 | timezone | VARCHAR(50) | NOT NULL, DEFAULT 'UTC' | IANA timezone identifier |
 | locale | VARCHAR(10) | NOT NULL, DEFAULT 'en' | Language locale code |
-| currency | VARCHAR(3) | NOT NULL, DEFAULT 'USD' | ISO 4217 currency code |
+| currency | VARCHAR(3) | NULLABLE | Own choice; without one, that of the country or the first one of the site |
+| country | VARCHAR(2) | NULLABLE | Decides whether bookings are possible |
 | two_factor_enabled | BOOLEAN | NOT NULL, DEFAULT false | 2FA enabled flag |
 | two_factor_secret | VARCHAR(255) | NULLABLE | Encrypted 2FA secret |
 | last_login_at | TIMESTAMP WITH TIME ZONE | NULLABLE | Last successful login timestamp |
@@ -866,7 +867,7 @@ consultancy-platform/
 | years_of_experience | INTEGER | NOT NULL, DEFAULT 0 | Years in practice |
 | hourly_rate | DECIMAL(10,2) | NOT NULL | Base hourly rate in consultant's currency |
 | consultation_fee | DECIMAL(10,2) | NOT NULL | Per-session fee |
-| currency | VARCHAR(3) | NOT NULL, DEFAULT 'USD' | ISO 4217 currency code |
+| currency | VARCHAR(3) | NOT NULL | One of the currencies of the site (setting `currencies.list`) |
 | rating_avg | DECIMAL(3,2) | NOT NULL, DEFAULT 0.00 | Average rating (0.00-5.00) |
 | rating_count | INTEGER | NOT NULL, DEFAULT 0 | Total number of ratings |
 | total_consultations | INTEGER | NOT NULL, DEFAULT 0 | Lifetime consultation count |

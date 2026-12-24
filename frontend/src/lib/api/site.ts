@@ -52,6 +52,10 @@ export interface Site {
   design: { font: string; headingFont: string; corners: string; mode: string; homeLayout: string; picture: string | null };
   /** Only those that are switched on. */
   fields: SiteField[];
+  /** Those that prices can be in; the first one is the default. */
+  currencies: Array<{ code: string; countries?: string[]; payoutMinimum?: number }>;
+  /** Where customers can book from. None: everywhere. */
+  countries: string[];
   sections: SiteSection[];
   menu: SiteLink[];
   footer: SiteLink[];

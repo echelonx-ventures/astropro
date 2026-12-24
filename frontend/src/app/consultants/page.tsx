@@ -34,6 +34,9 @@ import { FieldBadge } from '@/components/field-badge';
 import { useFields } from '@/lib/hooks/use-fields';
 import { Rating } from '@/components/rating';
 import { cn } from '@/lib/utils/cn';
+import { useAuth } from '@/components/providers/auth-provider';
+import { currencyName } from '@/lib/currencies';
+import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { formatMoney } from '@/lib/utils/format';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
@@ -59,6 +62,9 @@ export default function ConsultantsDirectory() {
   const [searchQuery, setSearchQuery] = useState('');
   const [loadFailed, setLoadFailed] = useState(false);
   const { fields } = useFields();
+  const { user } = useAuth();
+  const currencies = useSiteSettings()?.currencies ?? [];
+  const ownCurrency = user?.currency ?? currencies[0]?.code;
   const page = filters.page ?? 1;
 
   // The home page links here with a field already chosen.
@@ -177,24 +183,46 @@ export default function ConsultantsDirectory() {
                       </Select>
                     </div>
 
-                    <div>
-                      <Label htmlFor="filter-price" className="font-medium mb-2 block">Max price per session</Label>
-                      <Select
-                        value={filters.maxPrice?.toString() || 'any'}
-                        onValueChange={(value) => handleFilterChange('maxPrice', value === 'any' ? undefined : parseFloat(value))}
-                      >
-                        <SelectTrigger id="filter-price">
-                          <SelectValue placeholder="Any price" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="any">Any price</SelectItem>
-                          <SelectItem value="50">Up to 50</SelectItem>
-                          <SelectItem value="100">Up to 100</SelectItem>
-                          <SelectItem value="200">Up to 200</SelectItem>
-                          <SelectItem value="500">Up to 500</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
+                    {currencies.length > 1 && (
+                      <div>
+                        <Label htmlFor="filter-currency" className="font-medium mb-2 block">Prices in</Label>
+                        <Select
+                          value={filters.currency ?? 'any'}
+                          onValueChange={(value) => setFilters((prev) => ({ ...prev, currency: value === 'any' ? undefined : value, maxPrice: undefined, page: 1 }))}
+                        >
+                          <SelectTrigger id="filter-currency">
+                            <SelectValue placeholder="All currencies" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="any">All currencies</SelectItem>
+                            {currencies.map(({ code }) => (
+                              <SelectItem key={code} value={code}>
+                                {currencyName(code)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const maxPrice = Number(new FormData(e.currentTarget).get('maxPrice')) || undefined;
+                        // An amount only means something in one currency.
+                        setFilters((prev) => ({ ...prev, maxPrice, currency: maxPrice ? (prev.currency ?? ownCurrency) : prev.currency, page: 1 }));
+                      }}
+                    >
+                      <Label htmlFor="filter-price" className="font-medium mb-2 block">
+                        Max price per session{(filters.currency ?? ownCurrency) && `, in ${filters.currency ?? ownCurrency}`}
+                      </Label>
+                      <div className="flex gap-2">
+                        <Input key={`${filters.currency} ${filters.maxPrice}`} id="filter-price" name="maxPrice" type="number" min={0} step="any" placeholder="Any price" defaultValue={filters.maxPrice ?? ''} />
+                        <Button type="submit" variant="outline">
+                          Apply<span className="sr-only"> maximum price</span>
+                        </Button>
+                      </div>
+                    </form>
 
                     <div>
                       <Label htmlFor="filter-availability" className="font-medium mb-2 block">Availability</Label>

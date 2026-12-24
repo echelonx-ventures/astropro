@@ -37,7 +37,8 @@ export class ReportQueryDto {
 
   @IsOptional()
   @Matches(/^[A-Z]{3}$/)
-  currency = 'USD';
+  /** Left out: the default one of the site. */
+  currency?: string;
 }
 
 export class TopConsultantsQueryDto extends ReportQueryDto {
@@ -59,7 +60,8 @@ export class MonthlyQueryDto {
 
   @IsOptional()
   @Matches(/^[A-Z]{3}$/)
-  currency = 'USD';
+  /** Left out: the default one of the site. */
+  currency?: string;
 }
 
 export class ListAuditLogsQueryDto extends SearchQueryDto {

@@ -11,6 +11,7 @@ const NOTES: Record<ConfigurationArea, string> = {
   brand: 'What visitors see first. Changes show within some seconds.',
   pages: 'What visitors find on this site. Changes show within some seconds.',
   fields: 'Without a list of its own, a tenant has the fields of the platform. Consultants of a field that is off are not shown and cannot be booked.',
+  currencies: 'Without a list of its own, a tenant has the currencies of the platform. Consultants whose price is in one that is off are not shown and cannot be booked.',
   legal: 'Every version is kept, and each customer’s consent says which one they accepted.',
   rules: 'What is not changed here follows the platform. Changes apply to new bookings and payments.',
 };
@@ -26,6 +27,7 @@ export function Configuration({ tenant, area }: { tenant: Tenant; area: Configur
         {NOTES[area]}
         {typeof limits.maxCommission === 'number' && ` The commission can be at most ${limits.maxCommission} percent.`}
         {typeof limits.maxFields === 'number' && ` At most ${limits.maxFields} fields can be switched on.`}
+        {Array.isArray(limits.allowed) && ` Only these can be switched on: ${limits.allowed.join(', ') || 'none'}.`}
       </p>
       <DataView query={query}>
         {(groups) =>

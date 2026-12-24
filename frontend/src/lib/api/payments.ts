@@ -5,8 +5,8 @@ import { toQuery } from '@/lib/utils/format';
 
 export const paymentsApi = {
   /** Gateways that are set up on the server; the page offers only these. */
-  async gateways(): Promise<PaymentGateway[]> {
-    return api.get('/payments/gateways');
+  async gateways(currency: string): Promise<PaymentGateway[]> {
+    return api.get(`/payments/gateways?currency=${currency}`);
   },
 
   async createCheckout(appointmentId: string, gateway: PaymentGateway): Promise<Checkout> {

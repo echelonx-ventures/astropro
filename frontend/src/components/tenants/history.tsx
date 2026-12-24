@@ -12,7 +12,7 @@ const NAMES: Record<string, string> = {
   isLocked: 'Locked',
   slug: 'Sub-domain',
   host: 'Domain',
-  allowed: 'Only these countries',
+  allowed: 'Only these',
   maxTenants: 'Tenants at most',
   maxLevels: 'Levels at most',
   maxDomains: 'Domains at most',

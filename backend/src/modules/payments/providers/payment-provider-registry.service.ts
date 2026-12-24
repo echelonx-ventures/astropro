@@ -14,8 +14,9 @@ export class PaymentProviderRegistryService {
     this.providers = [stripe, razorpay, paypal];
   }
 
-  getEnabledGateways(): PaymentGateway[] {
-    return this.providers.filter((provider) => provider.isConfigured()).map((provider) => provider.gateway);
+  /** With a currency, only those that take it. */
+  getEnabledGateways(currency?: string): PaymentGateway[] {
+    return this.providers.filter((provider) => provider.isConfigured() && (!currency || (provider.supports?.(currency) ?? true))).map((provider) => provider.gateway);
   }
 
   get(gateway: PaymentGateway): PaymentProvider {

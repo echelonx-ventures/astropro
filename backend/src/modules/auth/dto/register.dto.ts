@@ -1,5 +1,7 @@
-import { IsEmail, IsString, MinLength, IsBoolean, IsOptional } from 'class-validator';
+import { IsEmail, IsString, MinLength, IsBoolean, IsIn, IsOptional } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { IsCountry } from '../../../common/decorators/is-country.decorator';
+import { CURRENCIES } from '../../payments/money';
 import { IsStrongPassword } from './password.decorator';
 
 export class RegisterDto {
@@ -36,10 +38,15 @@ export class RegisterDto {
   @IsOptional()
   locale?: string;
 
-  @ApiProperty({ default: 'USD' })
-  @IsString()
+  @ApiProperty({ required: false, description: 'Left out: that of the country, or the first one of the site' })
+  @IsIn(CURRENCIES)
   @IsOptional()
   currency?: string;
+
+  @ApiProperty({ required: false, example: 'IN' })
+  @IsCountry()
+  @IsOptional()
+  country?: string;
 
   @ApiProperty()
   @IsBoolean()

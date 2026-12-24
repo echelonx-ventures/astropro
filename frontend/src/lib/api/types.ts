@@ -9,6 +9,8 @@ export interface User {
   timezone: string;
   locale: string;
   currency: string;
+  /** Two letters; null: not known yet. */
+  country: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -50,6 +52,8 @@ export interface ConsultantFilters {
   domain?: string;
   minRating?: number;
   maxPrice?: number;
+  /** Only prices in this currency. */
+  currency?: string;
   specialty?: string;
   available?: boolean;
   search?: string;
@@ -648,14 +652,15 @@ export interface AstrologyConfig {
 }
 
 /** An entry of a setting that is a list, such as a field or a menu entry. */
-export type Item = Record<string, string | boolean | string[]>;
+export type Item = Record<string, string | boolean | number | string[]>;
 export type SettingValue = string | number | boolean | Item[] | null;
 
 export interface Column {
   key: string;
   label: string;
   hint?: string;
-  type: 'text' | 'long' | 'lines' | 'choice' | 'boolean' | 'color' | 'image' | 'link' | 'code' | 'slug';
+  type: 'text' | 'long' | 'lines' | 'choice' | 'boolean' | 'color' | 'image' | 'link' | 'code' | 'slug' | 'number' | 'currency' | 'countries';
+  max?: number;
   isRequired?: boolean;
   options?: string[];
   default?: string | boolean;
@@ -687,7 +692,7 @@ export interface SettingGroup {
   /** Has to be entered at the service. */
   address?: { label: string; urls: string[] };
   canTest?: boolean;
-  area?: 'brand' | 'pages' | 'fields' | 'legal' | 'rules';
+  area?: 'brand' | 'pages' | 'fields' | 'currencies' | 'legal' | 'rules';
   presets?: Array<{ name: string; values: Record<string, SettingValue> }>;
   settings: Setting[];
 }

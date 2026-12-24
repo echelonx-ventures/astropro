@@ -30,6 +30,7 @@ interface User {
   timezone: string;
   locale: string;
   currency: string;
+  country: string | null;
   twoFactorEnabled: boolean;
   hasPassword: boolean;
   managesTenants: boolean;
@@ -53,7 +54,7 @@ interface RegisterData {
   phone?: string;
   timezone?: string;
   locale?: string;
-  currency?: string;
+  country?: string;
   consentTerms: boolean;
   consentPrivacy: boolean;
 }

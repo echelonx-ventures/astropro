@@ -4,6 +4,7 @@ import { PlatformSettingsService } from '../platform-settings/platform-settings.
 import { NotificationsService } from '../notifications/notifications.service';
 import { AppointmentStatus, Prisma, VerificationStatus } from '@prisma/client';
 import { DateRangeQueryDto, dateRange, PageQueryDto, SearchQueryDto, skipTake, toPage } from '../../common/dto/page-query.dto';
+import { amountProblem, moneyText, roundPrice } from '../payments/money';
 import { EarningsService, KEPT_PAYMENT } from './earnings.service';
 import { parseAppointmentStatuses } from '../appointments/appointment-status';
 import {
@@ -17,6 +18,8 @@ import {
 /** Weekly hours are stored as plain clock times; the UTC date part is unused. */
 const toClockTime = (time: string) => new Date(`1970-01-01T${time}:00Z`);
 const fromClockTime = (time: Date) => time.toISOString().slice(11, 16);
+
+const hourlyRate = (fee: number, minutes: number, currency: string) => roundPrice((fee * 60) / minutes, currency).toNumber();
 
 /** Customers write some of this text; unescaped, a line break could add calendar entries. */
 const escapeIcs = (text: string) => text.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n');
@@ -51,13 +54,14 @@ export class ConsultantsService {
     domain?: string;
     minRating?: number;
     maxPrice?: number;
+    currency?: string;
     specialty?: string;
     available?: boolean;
     search?: string;
     sortBy?: string;
     sortOrder?: 'asc' | 'desc';
   }) {
-    const { page, limit, domain, minRating, maxPrice, specialty, available, search, sortBy = 'ratingAvg', sortOrder = 'desc' } = params;
+    const { page, limit, domain, minRating, maxPrice, currency, specialty, available, search, sortBy = 'ratingAvg', sortOrder = 'desc' } = params;
     const skip = (page - 1) * limit;
 
     const where: any = {
@@ -68,6 +72,10 @@ export class ConsultantsService {
     // One that is switched off finds nobody.
     where.domain = { in: this.platformSettings.fieldIds().filter((id) => !domain || id === domain) };
     if (minRating) where.ratingAvg = { gte: minRating };
+    const currencies = this.platformSettings.currencyCodes();
+    // 100 means something else in every currency.
+    const wanted = currency ?? (maxPrice ? currencies[0] : undefined);
+    where.currency = { in: currencies.filter((code) => !wanted || code === wanted) };
     if (maxPrice) where.consultationFee = { lte: maxPrice };
     if (available !== undefined) where.isAvailable = available;
     if (specialty) {
@@ -88,6 +96,7 @@ export class ConsultantsService {
       orderBy.push({ ratingAvg: sortOrder });
       orderBy.push({ ratingCount: 'desc' });
     } else {
+      if (sortField === 'consultationFee') orderBy.push({ currency: 'asc' });
       orderBy.push({ [sortField]: sortOrder });
     }
 
@@ -167,7 +176,7 @@ export class ConsultantsService {
   /** Public profile: verified consultants only, without contact or licence details. */
   async findPublicById(id: string) {
     const consultant = await this.prisma.consultant.findFirst({
-      where: { id, verificationStatus: 'VERIFIED', user: { status: 'ACTIVE' }, domain: { in: this.platformSettings.fieldIds() } },
+      where: { id, verificationStatus: 'VERIFIED', user: { status: 'ACTIVE' }, domain: { in: this.platformSettings.fieldIds() }, currency: { in: this.platformSettings.currencyCodes() } },
       select: {
         id: true,
         userId: true,
@@ -200,11 +209,9 @@ export class ConsultantsService {
     const { specialties = [], availability = [], timezone, ...profile } = data;
     const field = this.platformSettings.requireField(profile.domain);
     if (field.needsLicence && !profile.licenseNumber?.trim()) throw new BadRequestException('Please add your licence number');
-    const duration = profile.appointmentDurationMinutes ?? 30;
-    const values = {
-      ...profile,
-      hourlyRate: profile.hourlyRate ?? Math.round((profile.consultationFee * 6000) / duration) / 100,
-    };
+    const currency = profile.currency ?? this.platformSettings.defaultCurrency();
+    this.requirePrice(profile.consultationFee, currency);
+    const values = { ...profile, currency, hourlyRate: profile.hourlyRate ?? hourlyRate(profile.consultationFee, profile.appointmentDurationMinutes ?? 30, currency) };
 
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.consultant.findUnique({ where: { userId } });
@@ -234,11 +241,21 @@ export class ConsultantsService {
     });
   }
 
+  /** A new price or currency counts for new bookings only: each booking has its own copy. */
   async update(id: string, data: UpdateConsultantDto) {
-    return this.prisma.consultant.update({
-      where: { id },
-      data,
-    });
+    const { consultationFee, currency, appointmentDurationMinutes } = data;
+    if (consultationFee === undefined && currency === undefined) return this.prisma.consultant.update({ where: { id }, data });
+    const now = await this.prisma.consultant.findUniqueOrThrow({ where: { id } });
+    const price = { fee: consultationFee ?? now.consultationFee.toNumber(), currency: currency ?? now.currency };
+    this.requirePrice(price.fee, price.currency);
+    const rate = hourlyRate(price.fee, appointmentDurationMinutes ?? now.appointmentDurationMinutes, price.currency);
+    return this.prisma.consultant.update({ where: { id }, data: { ...data, hourlyRate: data.hourlyRate ?? rate } });
+  }
+
+  private requirePrice(fee: number, currency: string) {
+    this.platformSettings.requireCurrency(currency);
+    const problem = amountProblem(fee, currency);
+    if (problem) throw new BadRequestException(problem);
   }
 
   async getAvailabilitySettings(consultantId: string) {
@@ -832,7 +849,7 @@ export class ConsultantsService {
 
       const payment = appt.payments?.[0];
       const paymentStatus = payment ? payment.status : 'N/A';
-      const amount = payment ? `${Number(payment.amount).toFixed(2)} ${payment.currency}` : 'N/A';
+      const amount = payment ? moneyText(payment.amount, payment.currency) : 'N/A';
 
       const description = [
         `Client: ${appt.user.firstName} ${appt.user.lastName} (${appt.user.email})`,

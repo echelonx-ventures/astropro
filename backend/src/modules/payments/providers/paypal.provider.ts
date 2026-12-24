@@ -5,6 +5,11 @@ import { Payment, PaymentGateway, PaymentMethod, Prisma } from '@prisma/client';
 import { priceDecimals } from '../money';
 import { CheckoutRequest, CreatedCheckout, GatewayEvent, GatewayState, PaymentProvider } from './payment-provider';
 
+/** https://developer.paypal.com/api/rest/reference/currency-codes/ */
+const TAKEN = new Set(
+  'AUD BRL CAD CHF CNY CZK DKK EUR GBP HKD HUF ILS JPY MXN MYR NOK NZD PHP PLN SEK SGD THB TWD USD'.split(' '),
+);
+
 class PayPalError extends Error {
   constructor(
     message: string,
@@ -31,6 +36,10 @@ export class PayPalProvider implements PaymentProvider {
 
   isConfigured(): boolean {
     return Boolean(this.setting('paypalClientId') && this.setting('paypalClientSecret'));
+  }
+
+  supports(currency: string): boolean {
+    return TAKEN.has(currency.toUpperCase());
   }
 
   private get baseUrl(): string {

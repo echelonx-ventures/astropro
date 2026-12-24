@@ -43,6 +43,7 @@ describe('AdminService', () => {
     {} as any,
     earnings,
     {} as any,
+    { defaultCurrency: () => 'INR' } as any,
   );
   const lastAudit = () => db.auditLog.create.mock.calls.at(-1)?.[0].data;
 

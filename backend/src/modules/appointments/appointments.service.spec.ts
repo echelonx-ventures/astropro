@@ -180,6 +180,8 @@ describe('AppointmentsService, unpaid bookings', () => {
       {
         getNumber: async (_: string, fallback: number) => fallback,
         requireField: () => ({ questions }),
+        requireCountry: () => undefined,
+        requireCurrency: () => undefined,
         getBoolean: async (key: string, fallback: boolean) => (key === 'feature.require_verified_email' ? requireVerified : fallback),
       } as any,
       { paymentDeadline: async (from: Date) => new Date(from.getTime() + HOUR / 2) } as any,

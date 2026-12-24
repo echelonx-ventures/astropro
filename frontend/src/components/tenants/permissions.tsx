@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { tenantsApi } from '@/lib/api';
 import type { Area, Limits, Permission, Tenant, TenantPermission } from '@/lib/api/tenants';
+import { currencyName } from '@/lib/currencies';
 import { useAction } from '@/lib/hooks/use-action';
 import { countryName, isAtLeast, levelName } from '@/lib/tenants';
 
@@ -34,9 +35,9 @@ const same = (a: object, b: object) => JSON.stringify(Object.entries(a).sort()) 
 const describeLimits = (area: Area, { limits }: Permission) =>
   area.limits
     .filter(({ key }) => limits[key] !== undefined)
-    .map(({ key, label }) => {
+    .map(({ key, label, of }) => {
       const value = limits[key];
-      return `${label}: ${Array.isArray(value) ? value.map(countryName).join(', ') || 'none' : value}`;
+      return `${label}: ${Array.isArray(value) ? value.map(of === 'currencies' ? currencyName : countryName).join(', ') || 'none' : value}`;
     });
 
 function AreaForm({ tenant, area, permission }: { tenant: Tenant; area: Area; permission: TenantPermission }) {
@@ -77,7 +78,7 @@ function AreaForm({ tenant, area, permission }: { tenant: Tenant; area: Area; pe
             </select>
           </div>
           {value.level !== 'HIDDEN' &&
-            area.limits.map(({ key, label, kind }) => {
+            area.limits.map(({ key, label, kind, of, options }) => {
               const id = `${area.id}-${key}`;
               const limit = value.limits[key];
               const above = mayGive.limits[key];
@@ -98,10 +99,10 @@ function AreaForm({ tenant, area, permission }: { tenant: Tenant; area: Area; pe
                 <div key={key} className="space-y-2">
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={limit !== undefined} onChange={(e) => setLimit(key, e.target.checked ? [] : undefined)} />
-                    Limit to some countries
+                    Limit to some {of ?? 'countries'}
                   </label>
                   {Array.isArray(limit) && (
-                    <CountryPicker id={id} label={label} value={limit} allowed={Array.isArray(above) ? above : undefined} disabled={isFixed} onChange={(list) => setLimit(key, list)} />
+                    <CountryPicker id={id} label={label} options={options} value={limit} allowed={Array.isArray(above) ? above : undefined} disabled={isFixed} onChange={(list) => setLimit(key, list)} />
                   )}
                 </div>
               );

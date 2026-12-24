@@ -13,6 +13,7 @@ import {
 } from '@prisma/client';
 import { dateRange, skipTake, toPage } from '../../common/dto/page-query.dto';
 import { leaveTenants } from '../tenants/leave-tenants';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { PrismaService } from '../../database/prisma.service';
 import { EarningsService, KEPT_PAYMENT } from '../consultants/earnings.service';
 import { DocumentsService } from '../documents/documents.service';
@@ -73,6 +74,7 @@ export class AdminService {
     private payments: PaymentsService,
     private earnings: EarningsService,
     private documents: DocumentsService,
+    private platformSettings: PlatformSettingsService,
   ) {}
 
   private audit(
@@ -512,7 +514,7 @@ export class AdminService {
   }
 
   /** Revenue analytics - daily totals for the last N days. */
-  async getRevenueTrend({ days, currency }: ReportQueryDto) {
+  async getRevenueTrend({ days, currency = this.platformSettings.defaultCurrency() }: ReportQueryDto) {
     const start = startOfPeriod(days);
 
     const rows = await this.prisma.payment.groupBy({
@@ -572,7 +574,7 @@ export class AdminService {
   // ============================================
 
   /** Revenue breakdown by domain (appointment category). */
-  async getRevenueByDomain({ days, currency }: ReportQueryDto) {
+  async getRevenueByDomain({ days, currency = this.platformSettings.defaultCurrency() }: ReportQueryDto) {
     const start = startOfPeriod(days);
 
     const rows = await this.prisma.payment.groupBy({
@@ -613,7 +615,7 @@ export class AdminService {
   }
 
   /** Revenue breakdown by payment type (appointment, subscription, etc.). */
-  async getRevenueByType({ days, currency }: ReportQueryDto) {
+  async getRevenueByType({ days, currency = this.platformSettings.defaultCurrency() }: ReportQueryDto) {
     const start = startOfPeriod(days);
 
     const rows = await this.prisma.payment.groupBy({
@@ -638,7 +640,7 @@ export class AdminService {
   }
 
   /** Top consultants by revenue. */
-  async getTopConsultantsByRevenue({ limit, days, currency }: TopConsultantsQueryDto) {
+  async getTopConsultantsByRevenue({ limit, days, currency = this.platformSettings.defaultCurrency() }: TopConsultantsQueryDto) {
     const start = startOfPeriod(days);
 
     const rows = await this.prisma.payment.groupBy({
@@ -704,7 +706,7 @@ export class AdminService {
   }
 
   /** Revenue comparison: current period vs previous period. */
-  async getRevenueComparison({ days, currency }: ReportQueryDto) {
+  async getRevenueComparison({ days, currency = this.platformSettings.defaultCurrency() }: ReportQueryDto) {
     const now = new Date();
     const currentStart = new Date(now);
     currentStart.setDate(currentStart.getDate() - days);
@@ -755,7 +757,7 @@ export class AdminService {
   }
 
   /** Average order value and related metrics. */
-  async getRevenueMetrics({ days, currency }: ReportQueryDto) {
+  async getRevenueMetrics({ days, currency = this.platformSettings.defaultCurrency() }: ReportQueryDto) {
     const start = startOfPeriod(days);
 
     const payments = await this.prisma.payment.findMany({
@@ -817,7 +819,7 @@ export class AdminService {
   }
 
   /** Monthly revenue trend for the last N months. */
-  async getMonthlyRevenueTrend({ months, currency }: MonthlyQueryDto) {
+  async getMonthlyRevenueTrend({ months, currency = this.platformSettings.defaultCurrency() }: MonthlyQueryDto) {
     const start = new Date();
     start.setDate(1);
     start.setMonth(start.getMonth() - months);

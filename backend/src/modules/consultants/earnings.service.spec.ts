@@ -23,7 +23,7 @@ describe('EarningsService', () => {
     encryptObject: (o: object) => ({ iv: 'i', tag: 't', ciphertext: Buffer.from(JSON.stringify(o)).toString('base64') }),
     decryptObject: (e: any) => JSON.parse(Buffer.from(e.ciphertext, 'base64').toString()),
   };
-  const service = new EarningsService(db, crypto, { getNumber: async () => 50 } as any);
+  const service = new EarningsService(db, crypto, { currency: (code: string) => ({ code, payoutMinimum: ({ USD: 50, JPY: 1000 } as Record<string, number>)[code] }) } as any);
 
   beforeEach(() => {
     earned = [{ currency: 'USD', _sum: { consultantEarning: money(300) } }];
@@ -55,6 +55,9 @@ describe('EarningsService', () => {
     await expect(service.createPayout('c1', { amount: 300.01, bankDetails })).rejects.toThrow(BadRequestException);
     await expect(service.createPayout('c1', { amount: 49.99, bankDetails })).rejects.toThrow('smallest payout');
     await expect(service.createPayout('c1', { amount: 60, currency: 'INR', bankDetails })).rejects.toThrow('exceeds');
+    earned.push({ currency: 'JPY', _sum: { consultantEarning: money(5000) } });
+    await expect(service.createPayout('c1', { amount: 999, currency: 'JPY', bankDetails })).rejects.toThrow('smallest payout is 1000 JPY');
+    await expect(service.createPayout('c1', { amount: 1000.5, currency: 'JPY', bankDetails })).rejects.toThrow('no decimals');
     expect(db.consultantPayout.create).not.toHaveBeenCalled();
   });
 
