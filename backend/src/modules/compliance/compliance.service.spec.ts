@@ -15,10 +15,12 @@ function fakeDb(user: object, upcoming = 0, otherAdmins = 0) {
       },
     },
   );
-  db.user.findUniqueOrThrow.mockResolvedValue(user);
+  db.user.findUniqueOrThrow.mockResolvedValue({ email: 'me@mail.test', ...user });
   db.user.count.mockResolvedValue(otherAdmins);
   db.appointment.count.mockResolvedValue(upcoming);
   db.document.findMany.mockResolvedValue([{ storageKey: 'me/file.pdf' }]);
+  db.tenantMember.findMany.mockResolvedValue([]);
+  db.tenantMember.count.mockResolvedValue(0);
   return db;
 }
 
@@ -61,6 +63,14 @@ describe('ComplianceService.deleteOwnAccount', () => {
     earnings.getBalances.mockResolvedValue([{ available: 40, inPayout: 0, upcoming: 0 }]);
     const consultant = { role: 'CONSULTANT', consultant: { id: 'c1' } };
     await expect(service(fakeDb(consultant)).deleteOwnAccount('me', {})).rejects.toThrow('not paid out');
+  });
+
+  it('keeps the last owner of a tenant that is in use', async () => {
+    const db = fakeDb(customer);
+    db.tenantMember.findMany.mockResolvedValue([{ tenantId: 't1', tenant: { name: 'Acme' } }]);
+    await expect(service(db).deleteOwnAccount('me', {})).rejects.toThrow('"Acme" needs another Owner first');
+    expect(db.user.update).not.toHaveBeenCalled();
+    expect(documents.removeFiles).not.toHaveBeenCalled();
   });
 
   it('keeps the last super admin', async () => {

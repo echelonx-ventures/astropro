@@ -11,5 +11,6 @@ export function notificationLink({ type, data }: Pick<Notification, 'type' | 'da
   if (data.reviewId) return '/consultant/reviews';
   if (data.kycId || type === 'CONSULTANT_REJECTED') return '/consultant/onboarding';
   if (type === 'CONSULTANT_VERIFIED') return '/consultant/dashboard';
+  if (type === 'TENANT_INVITATION') return '/tenants';
   return null;
 }

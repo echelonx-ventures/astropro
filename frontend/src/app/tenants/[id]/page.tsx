@@ -1,0 +1,161 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft } from 'lucide-react';
+import { useAuth } from '@/components/providers/auth-provider';
+import { ConfirmDialog, type Confirmation } from '@/components/confirm-dialog';
+import { StatusBadge } from '@/components/status-badge';
+import { Addresses } from '@/components/tenants/addresses';
+import { CreateTenant } from '@/components/tenants/create-tenant';
+import { Details, Proposals } from '@/components/tenants/details';
+import { History } from '@/components/tenants/history';
+import { People } from '@/components/tenants/people';
+import { Permissions } from '@/components/tenants/permissions';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { tenantsApi } from '@/lib/api';
+import type { Tenant, TenantStatus } from '@/lib/api/tenants';
+import { useAction } from '@/lib/hooks/use-action';
+import { errorMessage, humanize } from '@/lib/utils/format';
+
+export default function TenantPage() {
+  const { id } = useParams<{ id: string }>();
+  const { user } = useAuth();
+  const { data: tenant, error } = useQuery({
+    queryKey: ['tenant', id],
+    queryFn: () => tenantsApi.get(id),
+    enabled: Boolean(user?.twoFactorEnabled),
+  });
+
+  return (
+    <div className="space-y-6">
+      <Link href="/tenants" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:underline">
+        <ArrowLeft className="h-4 w-4" />
+        All tenants
+      </Link>
+      {user && !user.twoFactorEnabled && (
+        <p>
+          Turn on two-factor authentication to manage a tenant.{' '}
+          <Link href="/2fa-setup" className="underline">
+            Turn it on
+          </Link>
+        </p>
+      )}
+      {error && <p role="alert" className="text-destructive">{errorMessage(error)}</p>}
+      {!tenant && !error && user?.twoFactorEnabled && <p role="status">Loading…</p>}
+      {tenant && <Content key={tenant.id} tenant={tenant} />}
+    </div>
+  );
+}
+
+function Content({ tenant }: { tenant: Tenant }) {
+  const [isCreating, setIsCreating] = useState(false);
+  const tabs = [
+    { id: 'details', name: 'Details', content: <Details tenant={tenant} /> },
+    tenant.people && { id: 'people', name: 'People', content: <People tenant={tenant} people={tenant.people} /> },
+    tenant.permissions && { id: 'permissions', name: 'Permissions', content: <Permissions tenant={tenant} permissions={tenant.permissions} /> },
+    tenant.addresses && { id: 'addresses', name: 'Web addresses', content: <Addresses key={tenant.addresses.slug} tenant={tenant} addresses={tenant.addresses} /> },
+    tenant.can.history.level !== 'HIDDEN' && { id: 'history', name: 'History', content: <History tenant={tenant} /> },
+  ].filter((tab) => tab !== null && tab !== false);
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-bold">{tenant.name}</h1>
+          <StatusBadge status={tenant.effectiveStatus} />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {tenant.can.tenants.level === 'CHANGE' && tenant.effectiveStatus !== 'CLOSED' && (
+            <Button variant="outline" onClick={() => setIsCreating(true)}>
+              New tenant below
+            </Button>
+          )}
+          {tenant.managesFromAbove && <StatusButtons tenant={tenant} />}
+        </div>
+      </div>
+      {tenant.effectiveStatus !== tenant.status && (
+        <p className="rounded-md border p-3 text-sm">
+          A tenant above this one is {humanize(tenant.effectiveStatus).toLowerCase()}, so this one is too.
+        </p>
+      )}
+      {tenant.managesFromAbove && tenant.status !== 'LIVE' && tenant.missing.length > 0 && (
+        <p className="rounded-md border p-3 text-sm">Before it can go live, it needs: {tenant.missing.join(', ')}.</p>
+      )}
+      <Proposals tenant={tenant} />
+      <Tabs defaultValue="details">
+        <div className="overflow-x-auto">
+          <TabsList>
+            {tabs.map(({ id, name }) => (
+              <TabsTrigger key={id} value={id}>
+                {name}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
+        {tabs.map(({ id, content }) => (
+          <TabsContent key={id} value={id} className="pt-4">
+            {content}
+          </TabsContent>
+        ))}
+      </Tabs>
+      <CreateTenant open={isCreating} onClose={() => setIsCreating(false)} below={tenant} />
+    </>
+  );
+}
+
+function StatusButtons({ tenant: { id, name, status, missing, isSuperAdmin } }: { tenant: Tenant }) {
+  const [request, setRequest] = useState<Confirmation | null>(null);
+  const change = useAction((next: TenantStatus) => tenantsApi.setStatus(id, next), { success: 'Status changed' });
+  const run = (next: TenantStatus) => () => change.mutateAsync(next);
+  return (
+    <>
+      {status !== 'LIVE' && (status !== 'CLOSED' || isSuperAdmin) && (
+        <Button
+          disabled={missing.length > 0}
+          onClick={() =>
+            setRequest({ title: `Make "${name}" live?`, description: 'It counts as open for business from now on.', confirm: 'Go live', run: run('LIVE') })
+          }
+        >
+          Go live
+        </Button>
+      )}
+      {status === 'LIVE' && (
+        <Button
+          variant="outline"
+          onClick={() =>
+            setRequest({
+              title: `Pause "${name}"?`,
+              description: 'Its Owners and Admins, and those of every tenant below it, can then look at it but change nothing.',
+              confirm: 'Pause',
+              run: run('PAUSED'),
+            })
+          }
+        >
+          Pause
+        </Button>
+      )}
+      {status !== 'CLOSED' && (
+        <Button
+          variant="outline"
+          onClick={() =>
+            setRequest({
+              title: `Close "${name}"?`,
+              description:
+                'Its Owners and Admins, and those of every tenant below it, can no longer open it. Nothing is deleted, and the Super Admin can open it again.',
+              confirm: 'Close tenant',
+              destructive: true,
+              run: run('CLOSED'),
+            })
+          }
+        >
+          Close
+        </Button>
+      )}
+      <ConfirmDialog request={request} onClose={() => setRequest(null)} />
+    </>
+  );
+}

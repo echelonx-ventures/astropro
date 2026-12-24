@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 /** Pages that need an account. Any other address is shown, or is not found. */
-const MEMBER_ROUTES = ['/user', '/appointments', '/documents', '/messages', '/notifications', '/settings', '/ai-chat'];
+const MEMBER_ROUTES = ['/user', '/appointments', '/documents', '/messages', '/notifications', '/settings', '/ai-chat', '/tenants'];
 
 const ADMIN_ROUTES = ['/admin'];
 const CONSULTANT_ROUTES = ['/consultant'];

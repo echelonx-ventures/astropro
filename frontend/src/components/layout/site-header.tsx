@@ -26,11 +26,12 @@ const VISITOR: MenuLink[] = [
 ];
 
 /** What each kind of member uses most. Consultants and admins have more in their own area. */
-function memberLinks(role: string, aiChat: boolean): MenuLink[] {
+function memberLinks(role: string, aiChat: boolean, managesTenants: boolean): MenuLink[] {
   const dashboard = { name: 'Dashboard', href: homePathForRole(role) };
   const shared = [
     { name: 'Messages', href: '/messages' },
     { name: 'Documents', href: '/documents' },
+    ...(managesTenants ? [{ name: 'Tenants', href: '/tenants' }] : []),
   ];
   if (role === 'CONSULTANT') return [dashboard, { name: 'Appointments', href: '/consultant/appointments' }, ...shared];
   if (role !== 'USER') return [dashboard, { name: 'Consultants', href: '/consultants' }, ...shared];
@@ -54,7 +55,7 @@ export function SiteHeader() {
   useEffect(() => setIsOpen(false), [pathname]);
 
   // Until it is known who this is, show neither menu: it would jump.
-  const links = isLoading ? [] : user ? memberLinks(user.role, Boolean(settings?.aiChat)) : VISITOR;
+  const links = isLoading ? [] : user ? memberLinks(user.role, Boolean(settings?.aiChat), user.managesTenants) : VISITOR;
   const item = ({ name, href }: MenuLink, className: string) => {
     const isCurrent = pathname === href || pathname.startsWith(`${href}/`);
     return (

@@ -1,0 +1,137 @@
+import { api } from './client';
+
+export type Level = 'HIDDEN' | 'VIEW' | 'PROPOSE' | 'CHANGE';
+export type TenantStatus = 'PREPARING' | 'LIVE' | 'PAUSED' | 'CLOSED';
+export type TenantRole = 'OWNER' | 'ADMIN';
+export type AreaId = 'company' | 'countries' | 'staff' | 'addresses' | 'tenants' | 'history';
+export type Limits = Record<string, number | string[]>;
+
+export interface Permission {
+  level: Level;
+  limits: Limits;
+  canDelegate: boolean;
+}
+
+export interface Area {
+  id: AreaId;
+  label: string;
+  description: string;
+  levels: Level[];
+  limits: Array<{ key: string; label: string; kind: 'list' | 'max' }>;
+}
+
+export interface TenantListItem {
+  id: string;
+  parentId: string | null;
+  name: string;
+  slug: string;
+  status: TenantStatus;
+  effectiveStatus: TenantStatus;
+  countries: string[];
+  people: number;
+  createdAt: string;
+}
+
+export interface TenantPermission extends Permission {
+  area: AreaId;
+  isLocked: boolean;
+  /** After everything above the tenant is taken into account. */
+  effective: Permission;
+  mayGive: Permission;
+}
+
+export interface TenantMember {
+  id: string;
+  role: TenantRole;
+  firstName: string;
+  lastName: string;
+  email: string;
+  status: string;
+  twoFactorEnabled: boolean;
+  /** null for an Owner, who has everything the tenant may do. */
+  permissions: Partial<Record<AreaId, Level>> | null;
+}
+
+export interface Company {
+  legalName?: string;
+  taxNumber?: string;
+  address?: string;
+  phone?: string;
+  contactEmail?: string;
+}
+
+export interface TenantChanges {
+  name?: string;
+  company?: Company;
+  countries?: string[];
+}
+
+export interface TenantDomain {
+  id: string;
+  host: string;
+  verifiedAt: string | null;
+  record: { name: string; type: string; value: string };
+}
+
+/** Parts that this person may not see are null. */
+export interface Tenant {
+  id: string;
+  name: string;
+  status: TenantStatus;
+  effectiveStatus: TenantStatus;
+  createdAt: string;
+  isSuperAdmin: boolean;
+  managesFromAbove: boolean;
+  areas: Area[];
+  can: Record<AreaId, Permission>;
+  company: Company | null;
+  countries: string[] | null;
+  addresses: { slug: string; domains: TenantDomain[] } | null;
+  people: {
+    members: TenantMember[];
+    invitations: Array<{ id: string; email: string; role: TenantRole; expiresAt: string }>;
+    mayGive: Record<AreaId, Permission>;
+  } | null;
+  permissions: TenantPermission[] | null;
+  proposals: Array<{ id: string; changes: TenantChanges; createdAt: string }>;
+  missing: string[];
+}
+
+export interface HistoryEntry {
+  id: number;
+  action: string;
+  oldValues: Record<string, unknown> | null;
+  newValues: Record<string, unknown> | null;
+  createdAt: string;
+  by: string | null;
+}
+
+const at = (id: string, rest = '') => `/tenants/${id}${rest}`;
+
+export const tenantsApi = {
+  list: () => api.get<{ items: TenantListItem[]; canCreateAtTop: boolean }>('/tenants'),
+  get: (id: string) => api.get<Tenant>(at(id)),
+  history: (id: string, page: number) => api.get<{ items: HistoryEntry[]; total: number; pages: number }>(at(id, `/history?page=${page}`)),
+  create: (input: { parentId?: string; name: string; slug: string }) => api.post<{ id: string }>('/tenants', input),
+  update: (id: string, changes: TenantChanges) => api.patch<{ proposed: boolean }>(at(id), changes),
+  decide: (id: string, proposalId: string, approve: boolean) => api.post(at(id, `/proposals/${proposalId}`), { approve }),
+  setStatus: (id: string, status: TenantStatus) => api.put(at(id, '/status'), { status }),
+  move: (id: string, parentId: string | null) => api.put(at(id, '/parent'), { parentId }),
+  setPermission: (id: string, area: AreaId, permission: Permission & { isLocked: boolean }) =>
+    api.put(at(id, `/permissions/${area}`), permission),
+
+  invite: (id: string, email: string, role: TenantRole) => api.post<{ emailed: boolean }>(at(id, '/invitations'), { email, role }),
+  withdraw: (id: string, invitationId: string) => api.delete(at(id, `/invitations/${invitationId}`)),
+  removeMember: (id: string, memberId: string) => api.delete(at(id, `/members/${memberId}`)),
+  setMemberPermission: (id: string, memberId: string, area: AreaId, level: Level) =>
+    api.put(at(id, `/members/${memberId}/permissions/${area}`), { level }),
+
+  setSlug: (id: string, slug: string) => api.put(at(id, '/slug'), { slug }),
+  addDomain: (id: string, host: string) => api.post(at(id, '/domains'), { host }),
+  verifyDomain: (id: string, domainId: string) => api.post(at(id, `/domains/${domainId}/verify`), {}),
+  removeDomain: (id: string, domainId: string) => api.delete(at(id, `/domains/${domainId}`)),
+
+  myInvitations: () =>
+    api.get<{ items: Array<{ id: string; tenant: string; role: TenantRole; expiresAt: string }> }>('/tenant-invitations'),
+  answer: (id: string, approve: boolean) => api.post(`/tenant-invitations/${id}/answer`, { approve }),
+};

@@ -23,6 +23,8 @@ describe('AdminService', () => {
     refreshToken: { updateMany: jest.fn() },
     oauthAccount: { deleteMany: jest.fn() },
     consultant: { updateMany: jest.fn() },
+    tenantMember: { findMany: jest.fn(async () => []), count: jest.fn(), deleteMany: jest.fn() },
+    tenantInvitation: { deleteMany: jest.fn() },
     appointment: { count: jest.fn() },
     auditLog: { create: jest.fn() },
   };
@@ -143,6 +145,7 @@ describe('AdminService', () => {
       available = 0;
       await service.deleteUser('u1', superAdmin);
       expect(db.user.update.mock.calls[0][0].data).toMatchObject({ status: 'DELETED' });
+      expect(db.tenantMember.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
     });
   });
 });

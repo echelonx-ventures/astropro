@@ -340,6 +340,7 @@ model User {
   referrer            User?              @relation("Referrals", fields: [referredBy], references: [id])
   referrals           User[]             @relation("Referrals")
   referralCode        ReferralCode?
+  tenantMemberships   TenantMember[]
 
   @@index([email])
   @@index([role])
@@ -1019,4 +1020,161 @@ model ProviderHealthCheck {
 
   @@index([providerId, checkedAt(sort: Desc)])
   @@map("provider_health_checks")
+}
+
+// ===========================
+// TENANTS
+// ===========================
+
+enum TenantStatus {
+  PREPARING
+  LIVE
+  PAUSED
+  CLOSED
+}
+
+enum TenantRole {
+  OWNER
+  ADMIN
+}
+
+enum PermissionLevel {
+  HIDDEN
+  VIEW
+  PROPOSE
+  CHANGE
+}
+
+enum ProposalStatus {
+  WAITING
+  APPROVED
+  REJECTED
+}
+
+/// A platform of its own. Tenants form a tree of any depth.
+model Tenant {
+  id        String       @id @default(uuid())
+  parentId  String?      @map("parent_id")
+  /// Every id from the top down to this one: "/a/b/this/". A branch is a prefix.
+  path      String       @unique
+  name      String
+  /// The first part of its address below the platform's own domain.
+  slug      String       @unique
+  status    TenantStatus @default(PREPARING)
+  /// Company details; see CompanyDto.
+  company   Json         @default("{}")
+  /// Where it operates, as two-letter country codes.
+  countries String[]     @default([])
+  createdBy String?      @map("created_by")
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+
+  parent      Tenant?            @relation("TenantTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children    Tenant[]           @relation("TenantTree")
+  members     TenantMember[]
+  invitations TenantInvitation[]
+  permissions TenantPermission[]
+  domains     TenantDomain[]
+  proposals   TenantProposal[]
+
+  @@index([parentId])
+  @@map("tenants")
+}
+
+model TenantMember {
+  id        String     @id @default(uuid())
+  tenantId  String     @map("tenant_id")
+  userId    String     @map("user_id")
+  role      TenantRole
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  tenant      Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user        User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permissions TenantMemberPermission[]
+
+  @@unique([tenantId, userId])
+  @@index([userId])
+  @@map("tenant_members")
+}
+
+model TenantInvitation {
+  id        String     @id @default(uuid())
+  tenantId  String     @map("tenant_id")
+  email     String
+  role      TenantRole
+  invitedBy String?    @map("invited_by")
+  expiresAt DateTime   @map("expires_at")
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, email])
+  @@index([email])
+  @@map("tenant_invitations")
+}
+
+/// What a tenant may do in one area. What counts is the least of this and of every tenant above it.
+model TenantPermission {
+  id          String          @id @default(uuid())
+  tenantId    String          @map("tenant_id")
+  area        String
+  level       PermissionLevel
+  limits      Json            @default("{}")
+  /// May be passed on to its own Admins and to the tenants below it.
+  canDelegate Boolean         @default(false) @map("can_delegate")
+  /// Only the Super Admin can change it.
+  isLocked    Boolean         @default(false) @map("is_locked")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, area])
+  @@map("tenant_permissions")
+}
+
+/// What an Admin of a tenant may do, never more than the tenant itself.
+model TenantMemberPermission {
+  id       String          @id @default(uuid())
+  memberId String          @map("member_id")
+  area     String
+  level    PermissionLevel
+
+  member TenantMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, area])
+  @@map("tenant_member_permissions")
+}
+
+model TenantDomain {
+  id           String    @id @default(uuid())
+  tenantId     String    @map("tenant_id")
+  host         String
+  /// Has to be entered in the DNS of the domain to prove who controls it.
+  proof        String
+  /// Equal to host once proven. Unique, while anybody may still try to claim a host.
+  verifiedHost String?   @unique @map("verified_host")
+  verifiedAt   DateTime? @map("verified_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, host])
+  @@map("tenant_domains")
+}
+
+/// A change that waits for somebody above the tenant to approve it.
+model TenantProposal {
+  id         String         @id @default(uuid())
+  tenantId   String         @map("tenant_id")
+  changes    Json
+  status     ProposalStatus @default(WAITING)
+  proposedBy String         @map("proposed_by")
+  decidedBy  String?        @map("decided_by")
+  decidedAt  DateTime?      @map("decided_at")
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@map("tenant_proposals")
 }

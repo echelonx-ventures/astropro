@@ -32,6 +32,7 @@ import { ComplianceModule } from './modules/compliance/compliance.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { BackupModule } from './modules/backup/backup.module';
 import { AstrologyModule } from './modules/astrology/astrology.module';
+import { TenantsModule } from './modules/tenants/tenants.module';
 import { ContactModule } from './modules/contact/contact.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
@@ -114,6 +115,7 @@ import {
     BackupModule,
     AstrologyModule,
     ContactModule,
+    TenantsModule,
     // Provides JwtService globally so the global JwtAuthGuard can resolve it
     // in every module's context (the guard is instantiated per-module).
     JwtGlobalModule,
