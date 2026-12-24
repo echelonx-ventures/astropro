@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -21,6 +22,8 @@ export function CreateTenant({ open, onClose, below }: { open: boolean; onClose:
 function CreateForm({ onClose, below }: { onClose: () => void; below?: { id: string; name: string } }) {
   const router = useRouter();
   const [name, setName] = useState('');
+  const [preset, setPreset] = useState('');
+  const presets = useQuery({ queryKey: ['tenant-presets'], queryFn: tenantsApi.presets });
   const [slug, setSlug] = useState<string | null>(null);
   const address = slug ?? toSlug(name);
   const create = useAction(tenantsApi.create, {
@@ -32,7 +35,7 @@ function CreateForm({ onClose, below }: { onClose: () => void; below?: { id: str
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    create.mutate({ parentId: below?.id, name, slug: address });
+    create.mutate({ parentId: below?.id, name, slug: address, preset: preset || undefined });
   };
   return (
     <DialogContent className="max-w-md">
@@ -51,6 +54,22 @@ function CreateForm({ onClose, below }: { onClose: () => void; below?: { id: str
           <Label htmlFor="tenant-slug">Sub-domain</Label>
           <Input id="tenant-slug" required maxLength={50} value={address} onChange={(e) => setSlug(e.target.value.toLowerCase())} aria-describedby="tenant-slug-hint" />
           <p id="tenant-slug-hint" className="text-xs text-muted-foreground">Small letters, digits and hyphens</p>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="tenant-preset">Start with</Label>
+          <select
+            id="tenant-preset"
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            value={preset}
+            onChange={(e) => setPreset(e.target.value)}
+            aria-describedby="tenant-preset-hint"
+          >
+            <option value="">The fields of the platform</option>
+            {presets.data?.map((item) => (
+              <option key={item}>{item}</option>
+            ))}
+          </select>
+          <p id="tenant-preset-hint" className="text-xs text-muted-foreground">Everything can be changed later.</p>
         </div>
         <DialogFooter className="gap-2">
           <Button type="button" variant="outline" onClick={onClose}>

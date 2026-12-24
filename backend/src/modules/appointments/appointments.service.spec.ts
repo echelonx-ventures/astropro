@@ -152,7 +152,7 @@ describe('AppointmentsService, after booking', () => {
 describe('AppointmentsService, unpaid bookings', () => {
   const SLOT = new Date(Date.now() + 48 * HOUR);
 
-  function setup({ verified = true, requireVerified = true, held = 0, fee = 50 } = {}) {
+  function setup({ verified = true, requireVerified = true, held = 0, fee = 50, questions = [] as string[] } = {}) {
     const db: any = {
       $transaction: jest.fn((work: any) => work(db)),
       $queryRaw: jest.fn(),
@@ -179,6 +179,7 @@ describe('AppointmentsService, unpaid bookings', () => {
       queue as any,
       {
         getNumber: async (_: string, fallback: number) => fallback,
+        requireField: () => ({ questions }),
         getBoolean: async (key: string, fallback: boolean) => (key === 'feature.require_verified_email' ? requireVerified : fallback),
       } as any,
       { paymentDeadline: async (from: Date) => new Date(from.getTime() + HOUR / 2) } as any,
@@ -186,7 +187,7 @@ describe('AppointmentsService, unpaid bookings', () => {
       { run: (_: string, work: () => unknown) => work() } as any,
     );
     db.platform = { appointment: { findMany: jest.fn().mockResolvedValue([{ tenantId: 't1' }]) } };
-    return { db, queue, service, book: () => service.create('customer', { consultantId: 'c1', scheduledAt: SLOT }) };
+    return { db, queue, service, book: (more: object = {}) => service.create('customer', { consultantId: 'c1', scheduledAt: SLOT, ...more }) };
   }
 
   it('needs a confirmed email address, unless that is switched off', async () => {
@@ -194,6 +195,15 @@ describe('AppointmentsService, unpaid bookings', () => {
     await expect(refused.book()).rejects.toThrow(ForbiddenException);
     expect(refused.db.appointment.create).not.toHaveBeenCalled();
     await expect(setup({ verified: false, requireVerified: false }).book()).resolves.toBeDefined();
+  });
+
+  it('asks what the field needs to know, and keeps it with the question', async () => {
+    const { db, book } = setup({ questions: ['Born when?', 'Born where?'] });
+    await expect(book({ answers: ['1990', '  '] })).rejects.toThrow('Please answer this: Born where?');
+    await expect(book()).rejects.toThrow('Born when?');
+    expect(db.appointment.create).not.toHaveBeenCalled();
+    await book({ answers: ['1990', 'Pune'], notes: 'Thanks' });
+    expect(db.appointment.create.mock.calls[0][0].data.notes).toBe('Born when?\n1990\n\nBorn where?\nPune\n\nThanks');
   });
 
   it('limits the bookings that cost nothing to make', async () => {

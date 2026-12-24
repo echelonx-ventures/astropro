@@ -10,8 +10,10 @@ import type { AdminUser } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
 import { useStaff } from '@/lib/hooks/use-staff';
 import { formatDate, humanize } from '@/lib/utils/format';
+import { useFields } from '@/lib/hooks/use-fields';
 
 export default function UsersPage() {
+  const { nameOf } = useFields();
   const { me, isSuperAdmin, mayChange, mayDeleteAccounts } = useStaff();
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const setStatus = useAction(
@@ -50,7 +52,7 @@ export default function UsersPage() {
               {humanize(user.role)}
               {user.consultant && (
                 <div className="text-muted-foreground">
-                  {humanize(user.consultant.domain)}, {user.consultant.verificationStatus.toLowerCase()}
+                  {nameOf(user.consultant.domain)}, {user.consultant.verificationStatus.toLowerCase()}
                 </div>
               )}
             </td>

@@ -10,21 +10,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { consultantsApi } from '@/lib/api';
-import type { Application, AvailabilityWindow, ConsultantDomain } from '@/lib/api/types';
+import type { Application, AvailabilityWindow } from '@/lib/api/types';
+import { useFields } from '@/lib/hooks/use-fields';
 import { useAction } from '@/lib/hooks/use-action';
 import { cn } from '@/lib/utils/cn';
-import { humanize } from '@/lib/utils/format';
 import { weeklyHoursProblem } from '@/lib/weekly-hours';
 
-const SPECIALTIES: Record<ConsultantDomain, string[]> = {
-  LEGAL: ['Corporate Law', 'Family Law', 'Criminal Law', 'Intellectual Property', 'Immigration Law', 'Tax Law', 'Real Estate Law', 'Employment Law'],
-  ASTROLOGY: ['Vedic Astrology', 'Western Astrology', 'Horoscope Reading', 'Palmistry', 'Numerology', 'Tarot Reading', 'Vastu Shastra', 'Gemstone Consultation'],
-  MEDICAL: ['General Medicine', 'Cardiology', 'Dermatology', 'Psychiatry', 'Pediatrics', 'Gynecology', 'Orthopedics', 'Neurology'],
-  EDUCATION: ['Career Counseling', 'Study Abroad', 'Test Preparation', 'Skill Development', 'Language Learning', 'Academic Tutoring', 'Professional Certification', 'Mentorship'],
-};
-const DOMAINS = Object.keys(SPECIALTIES) as ConsultantDomain[];
-/** Professions that need a licence to practise. */
-const LICENSED: ConsultantDomain[] = ['LEGAL', 'MEDICAL'];
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'INR'];
 const DURATIONS = [15, 30, 45, 60, 90, 120];
 const WORKING_WEEK = [1, 2, 3, 4, 5].map((dayOfWeek) => ({ dayOfWeek, startTime: '09:00', endTime: '17:00' }));
@@ -34,8 +25,9 @@ const SELECT = 'h-10 w-full rounded-md border border-input bg-background px-3 te
 /** Filled in once to apply, and again to correct a rejected application. */
 export function ApplicationForm({ previous, onSent }: { previous: Application | null; onSent: () => void }) {
   const { user } = useAuth();
+  const { fields, find } = useFields();
   const [form, setForm] = useState({
-    domain: previous?.domain ?? ('LEGAL' as ConsultantDomain),
+    domain: previous && find(previous.domain) ? previous.domain : (fields[0]?.id ?? ''),
     tagline: previous?.tagline ?? '',
     bio: previous?.bio ?? '',
     yearsOfExperience: String(previous?.yearsOfExperience ?? ''),
@@ -48,6 +40,9 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
   });
   const [hours, setHours] = useState<AvailabilityWindow[]>(WORKING_WEEK);
   const [problem, setProblem] = useState<string | null>(null);
+  const field = find(form.domain);
+  // Those of an earlier application stay to be chosen.
+  const specialties = [...new Set([...(field?.specialties ?? []), ...form.specialties])];
   const set = (update: Partial<typeof form>) => setForm((current) => ({ ...current, ...update }));
 
   const apply = useAction(consultantsApi.apply, { success: 'Application sent', onSuccess: onSent });
@@ -55,7 +50,7 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const found =
-      (form.specialties.length === 0 && 'Choose at least one specialty') ||
+      (specialties.length > 0 && form.specialties.length === 0 && 'Choose at least one specialty') ||
       (hours.length === 0 && 'Add the hours you are available') ||
       weeklyHoursProblem(hours);
     setProblem(found || null);
@@ -86,11 +81,11 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
                 id="domain"
                 className={SELECT}
                 value={form.domain}
-                onChange={(e) => set({ domain: e.target.value as ConsultantDomain, specialties: [] })}
+                onChange={(e) => set({ domain: e.target.value, specialties: [] })}
               >
-                {DOMAINS.map((domain) => (
-                  <option key={domain} value={domain}>
-                    {humanize(domain)}
+                {fields.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
                   </option>
                 ))}
               </select>
@@ -109,10 +104,10 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
               />
             </div>
           </div>
-          <fieldset className="space-y-2">
+          <fieldset className="space-y-2" hidden={specialties.length === 0}>
             <legend className="text-sm font-medium">Specialties</legend>
             <div className="flex flex-wrap gap-2">
-              {SPECIALTIES[form.domain].map((name) => {
+              {specialties.map((name) => {
                 const isChosen = form.specialties.includes(name);
                 return (
                   <button
@@ -155,11 +150,11 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
             <p className="text-xs text-muted-foreground">Your background and how you help people, in at least 50 characters.</p>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="license">Licence number{LICENSED.includes(form.domain) ? '' : ' (optional)'}</Label>
+            <Label htmlFor="license">Licence number{field?.needsLicence ? '' : ' (optional)'}</Label>
             <Input
               id="license"
               maxLength={100}
-              required={LICENSED.includes(form.domain)}
+              required={field?.needsLicence}
               value={form.licenseNumber}
               onChange={(e) => set({ licenseNumber: e.target.value })}
             />

@@ -7,7 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 
 interface ConsultantProfile {
   id: string;
-  domain: 'LEGAL' | 'ASTROLOGY' | 'MEDICAL' | 'EDUCATION';
+  domain: string;
   verificationStatus: 'PENDING' | 'VERIFIED' | 'REJECTED';
   rejectionReason: string | null;
   isAvailable: boolean;

@@ -17,7 +17,7 @@ const config: Config = {
     },
     extend: {
       fontFamily: {
-        sans: ['var(--font-inter)', 'system-ui', 'sans-serif'],
+        sans: ['var(--font-text)', 'system-ui', 'sans-serif'],
       },
       colors: {
         border: 'hsl(var(--border))',
@@ -52,23 +52,6 @@ const config: Config = {
         card: {
           DEFAULT: 'hsl(var(--card))',
           foreground: 'hsl(var(--card-foreground))',
-        },
-        // Domain-specific colors
-        legal: {
-          DEFAULT: '#1e3a5f',
-          foreground: '#ffffff',
-        },
-        astrology: {
-          DEFAULT: '#6b21a8',
-          foreground: '#ffffff',
-        },
-        medical: {
-          DEFAULT: '#059669',
-          foreground: '#ffffff',
-        },
-        education: {
-          DEFAULT: '#d97706',
-          foreground: '#ffffff',
         },
       },
       borderRadius: {

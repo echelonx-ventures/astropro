@@ -6,6 +6,7 @@ import { appointmentsApi, consultantsApi } from '@/lib/api';
 import type { Appointment, AvailabilitySlot, PaymentGateway } from '@/lib/api/types';
 import { paymentsApi } from '@/lib/api';
 import { openRazorpay } from '@/lib/razorpay';
+import { FieldBadge } from '@/components/field-badge';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { useAuth } from '@/components/providers/auth-provider';
 import {
@@ -355,13 +356,6 @@ export default function AppointmentDetail() {
     );
   }
 
-  const domainColors: Record<string, string> = {
-    LEGAL: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-100',
-    ASTROLOGY: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-100',
-    MEDICAL: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-100',
-    EDUCATION: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-100',
-  };
-
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
@@ -419,7 +413,7 @@ export default function AppointmentDetail() {
                       {appointment.notes && (
                         <div className="space-y-1 pt-4 border-t">
                           <p className="text-sm text-muted-foreground">Notes</p>
-                          <p>{appointment.notes}</p>
+                          <p className="whitespace-pre-wrap">{appointment.notes}</p>
                         </div>
                       )}
                     </CardContent>
@@ -440,9 +434,7 @@ export default function AppointmentDetail() {
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2 mb-2">
                             <h3 className="text-lg font-semibold">{appointment.consultant.displayName}</h3>
-                            <Badge variant="outline" className={domainColors[appointment.consultant.domain]}>
-                              {appointment.consultant.domain}
-                            </Badge>
+                            <FieldBadge id={appointment.consultant.domain} />
                             {appointment.consultant.verificationStatus === 'VERIFIED' && (
                               <Badge variant="success" className="flex items-center gap-1">
                                 <Shield className="h-3 w-3" />

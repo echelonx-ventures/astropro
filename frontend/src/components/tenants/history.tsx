@@ -17,6 +17,8 @@ const NAMES: Record<string, string> = {
   maxLevels: 'Levels at most',
   maxDomains: 'Domains at most',
   maxCommission: 'Commission at most',
+  maxFields: 'Fields at most',
+  preset: 'Started from',
   law: 'Law',
 };
 

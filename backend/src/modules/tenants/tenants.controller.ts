@@ -9,6 +9,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import {
   AddDomainDto, ChangeServicesDto, CreateTenantDto, DecideDto, InviteDto, MoveTenantDto, SetMainAddressDto, SetMemberPermissionDto, SetPermissionDto, SetSlugDto, SetStatusDto, UpdateTenantDto, VisitDto,
 } from './dto';
+import { PRESETS } from '../platform-settings/starter-data';
 import { MAX_AVATAR_BYTES } from '../users/users.controller';
 import type { Actor } from './tenant-access.service';
 import { TenantServicesService } from './tenant-services.service';
@@ -78,6 +79,12 @@ export class TenantsController {
   @ApiOperation({ summary: 'Create a tenant, at the top or below another one' })
   create(@CurrentUser() user: Actor, @Body() dto: CreateTenantDto) {
     return this.tenants.create(user, dto);
+  }
+
+  @Get('presets')
+  @ApiOperation({ summary: 'What a new tenant can start with' })
+  presets() {
+    return PRESETS.map(({ name }) => name);
   }
 
   @Get(':id')
@@ -191,14 +198,14 @@ export class TenantsController {
     return this.tenants.listSettings(user, id);
   }
 
-  @Put(':id/logo')
+  @Post(':id/pictures')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_AVATAR_BYTES, files: 1 } }))
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Upload its logo (JPEG or PNG, up to 2 MB)' })
-  logo(@CurrentUser() user: Actor, @Id() id: string, @UploadedFile() file?: { buffer: Buffer }) {
+  @ApiOperation({ summary: 'Upload a picture for its pages (JPEG or PNG, up to 2 MB)' })
+  addPicture(@CurrentUser() user: Actor, @Id() id: string, @UploadedFile() file?: { buffer: Buffer }) {
     if (!file) throw new BadRequestException('Choose a picture');
-    return this.tenants.setLogo(user, id, file.buffer);
+    return this.tenants.addPicture(user, id, file.buffer);
   }
 
   @Get(':id/services')

@@ -5,7 +5,7 @@ export type Level = 'HIDDEN' | 'VIEW' | 'PROPOSE' | 'CHANGE';
 export type TenantStatus = 'PREPARING' | 'LIVE' | 'PAUSED' | 'CLOSED';
 export type TenantRole = 'OWNER' | 'ADMIN';
 /** Parts of the configuration that are drawn from a list of the server. */
-export type ConfigurationArea = 'brand' | 'legal' | 'rules';
+export type ConfigurationArea = 'brand' | 'pages' | 'fields' | 'legal' | 'rules';
 export type AreaId = ConfigurationArea | 'company' | 'countries' | 'staff' | 'addresses' | 'tenants' | 'history' | 'services' | PlatformServiceArea | DataAreaId;
 /** Whether the tenant may use the platform's own account at a service. */
 type PlatformServiceArea = `platform-${'email' | 'sms' | 'video' | 'ai'}`;
@@ -152,7 +152,7 @@ export const tenantsApi = {
   history: (id: string, page: number) => api.get<{ items: HistoryEntry[]; total: number; pages: number }>(at(id, `/history?page=${page}`)),
   totals: (id: string) => api.get<{ items: TenantTotals[] }>(at(id, '/totals')),
   visit: (id: string, reason: string) => api.post(at(id, '/visits'), { reason }),
-  create: (input: { parentId?: string; name: string; slug: string }) => api.post<{ id: string }>('/tenants', input),
+  create: (input: { parentId?: string; name: string; slug: string; preset?: string }) => api.post<{ id: string }>('/tenants', input),
   update: (id: string, changes: TenantChanges) => api.patch<{ proposed: boolean }>(at(id), changes),
   decide: (id: string, proposalId: string, approve: boolean) => api.post(at(id, `/proposals/${proposalId}`), { approve }),
   setStatus: (id: string, status: TenantStatus) => api.put(at(id, '/status'), { status }),
@@ -175,10 +175,11 @@ export const tenantsApi = {
   setMainAddress: (id: string, domainId: string | null) => api.put(at(id, '/main-address'), { domainId }),
 
   settings: (id: string) => api.get<SettingGroup[]>(at(id, '/settings')),
-  uploadLogo: (id: string, file: File) => {
+  presets: () => api.get<string[]>('/tenants/presets'),
+  addPicture: (id: string, file: File) => {
     const form = new FormData();
     form.append('file', file);
-    return api.upload<{ proposed: boolean }>(at(id, '/logo'), form, 'PUT');
+    return api.upload<{ path: string }>(at(id, '/pictures'), form);
   },
 
   services: (id: string) => api.get<TenantService[]>(at(id, '/services')),

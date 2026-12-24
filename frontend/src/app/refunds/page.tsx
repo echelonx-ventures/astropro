@@ -80,8 +80,7 @@ export default function RefundsPage() {
       <h2>If you are unhappy with a consultation</h2>
       <p>
         Write to us within 7 days with your booking reference and what went wrong. We listen to both sides, and may
-        refund part or all of the price. We do not refund only because advice was not what you hoped for, or because an
-        astrology reading did not come true.
+        refund part or all of the price. We do not refund only because advice was not what you hoped for.
       </p>
 
       <h2>Your legal rights</h2>

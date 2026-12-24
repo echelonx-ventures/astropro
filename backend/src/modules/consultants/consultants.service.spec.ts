@@ -24,7 +24,7 @@ describe('ConsultantsService.createReview', () => {
   };
 
   const mockPlatformSettings = {
-    getBoolean: jest.fn().mockResolvedValue(true),
+    getBoolean: jest.fn().mockResolvedValue(true), fieldIds: () => ['LEGAL', 'TAX'], fieldName: (id: string) => id, requireField: (id: string) => ({ id, name: id, needsLicence: id === 'LEGAL' }),
     getNumber: jest.fn().mockResolvedValue(50),
     getString: jest.fn().mockImplementation((_k: string, d: string) => Promise.resolve(d)),
   };
@@ -233,7 +233,7 @@ describe('ConsultantsService review listing honours feature flag', () => {
       platformSetting: { findUnique: jest.fn(), upsert: jest.fn() },
     };
     const mockPlatformSettings = {
-      getBoolean: jest.fn().mockResolvedValue(false),
+      getBoolean: jest.fn().mockResolvedValue(false), fieldIds: () => ['LEGAL', 'TAX'], fieldName: (id: string) => id, requireField: (id: string) => ({ id, name: id, needsLicence: id === 'LEGAL' }),
       getNumber: jest.fn().mockResolvedValue(50),
       getString: jest.fn().mockImplementation((_k: string, d: string) => Promise.resolve(d)),
     };
@@ -277,7 +277,7 @@ describe('ConsultantsService.findAll', () => {
         ConsultantsService,
         { provide: EarningsService, useValue: {} },
         { provide: PrismaService, useValue: mockPrisma },
-        { provide: PlatformSettingsService, useValue: { getBoolean: jest.fn().mockResolvedValue(true) } },
+        { provide: PlatformSettingsService, useValue: { getBoolean: jest.fn().mockResolvedValue(true), fieldIds: () => ['LEGAL', 'TAX'], fieldName: (id: string) => id, requireField: (id: string) => ({ id, name: id, needsLicence: id === 'LEGAL' }) } },
         { provide: NotificationsService, useValue: { queueNotification: jest.fn() } },
       ],
     }).compile();

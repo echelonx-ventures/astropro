@@ -1,13 +1,21 @@
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 
-/** Names of a site come from its tenant. A name in the code would show at every tenant. */
-it('has no name of a site in the code', () => {
+const filesWith = (pattern: RegExp) => {
   const roots = [__dirname, join(__dirname, '../../frontend/src')];
-  const found = roots.flatMap((root) =>
+  return roots.flatMap((root) =>
     (readdirSync(root, { recursive: true }) as string[])
       .filter((file) => /\.(ts|tsx|hbs)$/.test(file) && !/\.(spec|test)\.tsx?$/.test(file))
-      .filter((file) => /Consultancy Platform(?! (API|Worker))/.test(readFileSync(join(root, file), 'utf8'))),
+      .filter((file) => pattern.test(readFileSync(join(root, file), 'utf8'))),
   );
-  expect(found).toEqual([]);
+};
+
+/** Names of a site come from its tenant. A name in the code would show at every tenant. */
+it('has no name of a site in the code', () => {
+  expect(filesWith(/Consultancy Platform(?! (API|Worker))/)).toEqual([]);
+});
+
+/** Each tenant has its own fields. */
+it('names fields only in the starter data', () => {
+  expect(filesWith(/['"`](LEGAL|ASTROLOGY|MEDICAL|EDUCATION)['"`]/)).toEqual(['modules/platform-settings/starter-data.ts']);
 });

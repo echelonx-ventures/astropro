@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 };
 
 export default async function PrivacyPage() {
-  const { site, legalName } = await getCompany();
+  const { site, legalName, hasAstrology } = await getCompany();
   return (
     <LegalPage page="privacy" title="Privacy Policy">
       <p>
@@ -81,18 +81,22 @@ export default async function PrivacyPage() {
 
       <h2 id="sensitive">Health and other sensitive information</h2>
       <p>
-        What you tell a medical or legal consultant can be very private. You decide what to share. By adding it to a
+        What you tell a consultant can be very private. You decide what to share. By adding it to a
         booking, message, document or chat, you agree that we store it and pass it to the person you chose, for your
         consultation and nothing else. Share only what the consultation needs, and please don’t put health details in the
         AI chat.
       </p>
 
-      <h2 id="astrology">Astrology tools and your camera</h2>
-      <p>
-        Birth details you enter into the astrology tools are used to work out the result, and are not saved to your
-        account. If you use a reading from a photo or your camera, the picture is sent to the AI company described below
-        and we don’t keep it. The camera is used only after you allow it in your browser.
-      </p>
+      {hasAstrology && (
+        <>
+          <h2 id="astrology">Astrology tools and your camera</h2>
+          <p>
+            Birth details you enter into the astrology tools are used to work out the result, and are not saved to your
+            account. If you use a reading from a photo or your camera, the picture is sent to the AI company described below
+            and we don’t keep it. The camera is used only after you allow it in your browser.
+          </p>
+        </>
+      )}
 
       <h2>Who else sees it</h2>
       <ul>

@@ -9,6 +9,7 @@ import { SiteName } from './site-name';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { NotificationBell } from '@/components/ui/notification-bell';
+import type { Site } from '@/lib/api/site';
 import { homePathForRole } from '@/lib/constants/roles';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { cn } from '@/lib/utils/cn';
@@ -18,15 +19,9 @@ interface MenuLink {
   href: string;
 }
 
-const VISITOR: MenuLink[] = [
-  { name: 'Consultants', href: '/consultants' },
-  { name: 'Astrology', href: '/astrology' },
-  { name: 'Pricing', href: '/pricing' },
-  { name: 'About', href: '/about' },
-];
-
 /** What each kind of member uses most. Consultants and admins have more in their own area. */
-function memberLinks(role: string, { aiChat, messaging }: { aiChat?: boolean; messaging?: boolean }, managesTenants: boolean): MenuLink[] {
+function memberLinks(role: string, { aiChat, messaging, fields }: Partial<Site>, managesTenants: boolean): MenuLink[] {
+  const withTools = fields?.find(({ tools }) => tools === 'astrology');
   const dashboard = { name: 'Dashboard', href: homePathForRole(role) };
   const shared = [
     ...(messaging ? [{ name: 'Messages', href: '/messages' }] : []),
@@ -41,7 +36,7 @@ function memberLinks(role: string, { aiChat, messaging }: { aiChat?: boolean; me
     { name: 'Appointments', href: '/appointments' },
     ...shared,
     ...(aiChat ? [{ name: 'AI chat', href: '/ai-chat' }] : []),
-    { name: 'Astrology', href: '/astrology' },
+    ...(withTools ? [{ name: withTools.name, href: '/astrology' }] : []),
   ];
 }
 
@@ -55,12 +50,12 @@ export function SiteHeader() {
   useEffect(() => setIsOpen(false), [pathname]);
 
   // Until it is known who this is, show neither menu: it would jump.
-  const links = isLoading ? [] : user ? memberLinks(user.role, settings ?? {}, user.managesTenants) : VISITOR;
+  const links = isLoading ? [] : user ? memberLinks(user.role, settings ?? {}, user.managesTenants) : (settings?.menu ?? []).map(({ name, link }) => ({ name, href: link }));
   const item = ({ name, href }: MenuLink, className: string) => {
     const isCurrent = pathname === href || pathname.startsWith(`${href}/`);
     return (
       <Link
-        key={href}
+        key={`${name} ${href}`}
         href={href}
         aria-current={isCurrent ? 'page' : undefined}
         className={cn('rounded-md hover:underline', isCurrent ? 'font-semibold' : 'text-muted-foreground', className)}

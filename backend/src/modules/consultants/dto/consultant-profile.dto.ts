@@ -1,4 +1,4 @@
-import { ConsultantDomain, KycDocumentType } from '@prisma/client';
+import { KycDocumentType } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -139,8 +139,10 @@ export class UpdateConsultantDto {
 }
 
 export class CreateConsultantDto extends UpdateConsultantDto {
-  @IsEnum(ConsultantDomain)
-  domain: ConsultantDomain;
+  /** A field of this site; the service checks it. */
+  @IsString()
+  @MaxLength(40)
+  domain: string;
 
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)

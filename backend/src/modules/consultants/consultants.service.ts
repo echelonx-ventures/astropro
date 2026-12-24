@@ -65,7 +65,8 @@ export class ConsultantsService {
       user: { status: 'ACTIVE' },
     };
 
-    if (domain) where.domain = domain;
+    // One that is switched off finds nobody.
+    where.domain = { in: this.platformSettings.fieldIds().filter((id) => !domain || id === domain) };
     if (minRating) where.ratingAvg = { gte: minRating };
     if (maxPrice) where.consultationFee = { lte: maxPrice };
     if (available !== undefined) where.isAvailable = available;
@@ -166,7 +167,7 @@ export class ConsultantsService {
   /** Public profile: verified consultants only, without contact or licence details. */
   async findPublicById(id: string) {
     const consultant = await this.prisma.consultant.findFirst({
-      where: { id, verificationStatus: 'VERIFIED', user: { status: 'ACTIVE' } },
+      where: { id, verificationStatus: 'VERIFIED', user: { status: 'ACTIVE' }, domain: { in: this.platformSettings.fieldIds() } },
       select: {
         id: true,
         userId: true,
@@ -197,6 +198,8 @@ export class ConsultantsService {
   /** A new application, or another try after a rejection. */
   async create(userId: string, data: CreateConsultantDto) {
     const { specialties = [], availability = [], timezone, ...profile } = data;
+    const field = this.platformSettings.requireField(profile.domain);
+    if (field.needsLicence && !profile.licenseNumber?.trim()) throw new BadRequestException('Please add your licence number');
     const duration = profile.appointmentDurationMinutes ?? 30;
     const values = {
       ...profile,
@@ -833,7 +836,7 @@ export class ConsultantsService {
 
       const description = [
         `Client: ${appt.user.firstName} ${appt.user.lastName} (${appt.user.email})`,
-        `Domain: ${appt.domain}`,
+        `Field: ${this.platformSettings.fieldName(appt.domain)}`,
         `Duration: ${appt.durationMinutes} minutes`,
         `Status: ${appt.status}`,
         `Payment: ${paymentStatus} - ${amount}`,
@@ -849,11 +852,11 @@ export class ConsultantsService {
         `DTSTAMP:${formatDate(new Date())}`,
         `DTSTART:${formatDate(start)}`,
         `DTEND:${formatDate(end)}`,
-        `SUMMARY:${escapeIcs(`${appt.domain} Consultation with ${appt.user.firstName} ${appt.user.lastName}`)}`,
+        `SUMMARY:${escapeIcs(`${this.platformSettings.fieldName(appt.domain)} Consultation with ${appt.user.firstName} ${appt.user.lastName}`)}`,
         `DESCRIPTION:${description}`,
         `LOCATION:${location}`,
         `STATUS:${appt.status === 'CANCELLED' ? 'CANCELLED' : 'CONFIRMED'}`,
-        `CATEGORIES:${appt.domain},CONSULTING`,
+        `CATEGORIES:${escapeIcs(this.platformSettings.fieldName(appt.domain))},CONSULTING`,
         `END:VEVENT`,
       );
     }

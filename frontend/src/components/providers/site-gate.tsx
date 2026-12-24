@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Site } from '@/lib/api/site';
-import { brandCss } from '@/lib/brand-color';
+import { siteCss } from '@/lib/site-css';
 import { siteSettingsQuery } from '@/lib/hooks/use-site-settings';
 
 /**
@@ -21,7 +21,7 @@ export function SiteGate({ initial, children }: { initial: Site | null; children
       </main>
     );
   }
-  const css = brandCss(data?.color);
+  const css = siteCss(data);
   return (
     <>
       {css && <style dangerouslySetInnerHTML={{ __html: css }} />}

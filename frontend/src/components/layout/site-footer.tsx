@@ -6,12 +6,11 @@ import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 export function FooterLinks() {
   return (
     <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-4 gap-y-1">
-      <Link href="/about" className="hover:underline">
-        About
-      </Link>
-      <Link href="/pricing" className="hover:underline">
-        Pricing
-      </Link>
+      {useSiteSettings()?.footer.map(({ name, link }) => (
+        <Link key={`${name} ${link}`} href={link} className="hover:underline">
+          {name}
+        </Link>
+      ))}
       <Link href="/contact" className="hover:underline">
         Contact
       </Link>

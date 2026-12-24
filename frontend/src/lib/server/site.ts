@@ -58,3 +58,6 @@ export const getSite = cache(async () => (await askOnce('/settings')) as Site | 
 export const getLegalText = cache(
   async (page: 'terms' | 'privacy' | 'refunds') => (await askOnce(`/settings/legal/${page}`)) as { text: string | null; version: string } | null,
 );
+
+/** null: the site has not written this page. */
+export const getOwnPage = cache(async (slug: string) => (await askOnce(`/settings/pages/${encodeURIComponent(slug)}`)) as { title: string; text: string } | null);

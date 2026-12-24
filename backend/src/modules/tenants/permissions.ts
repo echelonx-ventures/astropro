@@ -50,10 +50,24 @@ export const AREAS = [
   },
   {
     id: 'brand',
-    label: 'Brand and home page',
-    description: 'Logo, colour and texts of the home page',
+    label: 'Brand and design',
+    description: 'Logo, colour, fonts, and the top of the home page',
     levels: LEVELS,
     limits: [],
+  },
+  {
+    id: 'pages',
+    label: 'Pages and menus',
+    description: 'Sections of the home page, menus and own pages',
+    levels: LEVELS,
+    limits: [],
+  },
+  {
+    id: 'fields',
+    label: 'Fields',
+    description: 'What people can get help with, and what each field needs',
+    levels: LEVELS,
+    limits: [{ key: 'maxFields', label: 'Fields switched on, at most', kind: 'max' }],
   },
   {
     id: 'legal',

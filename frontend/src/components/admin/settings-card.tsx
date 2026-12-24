@@ -6,17 +6,19 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { API_URL } from '@/lib/api-url';
 import type { Setting, SettingGroup, SettingValue } from '@/lib/api/types';
+import { cleanList } from '@/lib/list-setting';
 import { useAction } from '@/lib/hooks/use-action';
 import { humanize } from '@/lib/utils/format';
+import { ListEditor } from './list-editor';
+import { PictureInput, type Upload } from './picture-input';
 
 interface Props {
   group: SettingGroup;
   onSave: (changes: Record<string, SettingValue>) => Promise<unknown>;
   onTest?: () => Promise<{ ok: boolean; message: string }>;
   /** For a setting that is a picture. */
-  onUpload?: (file: File) => Promise<unknown>;
+  onUpload?: Upload;
   saveLabel?: string;
   savedText?: string;
   note?: string;
@@ -28,7 +30,6 @@ export function SettingsCard({ group, onSave, onTest, onUpload, note, readOnly =
   const [draft, setDraft] = useState<Record<string, SettingValue>>({});
   const save = useAction(onSave, { success: savedText, onSuccess: () => setDraft({}) });
   const test = useAction(async () => onTest?.());
-  const upload = useAction(async (file: File) => onUpload?.(file), { success: savedText });
   const isChanged = Object.keys(draft).length > 0;
   const secrets = group.settings.filter(({ type }) => type === 'secret');
 
@@ -43,6 +44,7 @@ export function SettingsCard({ group, onSave, onTest, onUpload, note, readOnly =
       Object.fromEntries(
         Object.entries(draft).map(([key, value]) => {
           if (value === '') return [key, null];
+          if (Array.isArray(value)) return [key, cleanList(value)];
           return [key, value !== null && isNumber(key) ? Number(value) : value];
         }),
       ),
@@ -75,10 +77,26 @@ export function SettingsCard({ group, onSave, onTest, onUpload, note, readOnly =
               ))}
             </div>
           )}
+          {group.presets && !readOnly && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Start from:</span>
+              {group.presets.map(({ name, values }) => (
+                <Button
+                  key={name}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setDraft((current) => ({ ...current, ...Object.fromEntries(group.settings.filter(({ key }) => key in values).map(({ key }) => [key, values[key]])) }))}
+                >
+                  {name}
+                </Button>
+              ))}
+            </div>
+          )}
           <fieldset disabled={readOnly} className="grid min-w-0 gap-4 sm:grid-cols-2">
             <legend className="sr-only">{group.title}</legend>
             {group.settings.map((setting) => (
-              <Field key={setting.key} setting={setting} draft={draft[setting.key]} onChange={(value) => change(setting.key, value)} onUpload={upload.mutate} />
+              <Field key={setting.key} setting={setting} draft={draft[setting.key]} onChange={(value) => change(setting.key, value)} onUpload={onUpload} />
             ))}
           </fieldset>
           <div hidden={readOnly} className={readOnly ? undefined : 'flex flex-wrap items-center gap-3'}>
@@ -116,7 +134,7 @@ function Field({
   draft: SettingValue | undefined;
   /** undefined takes the change back */
   onChange: (value?: SettingValue) => void;
-  onUpload: (file: File) => void;
+  onUpload?: Upload;
 }) {
   const { key, label, type } = setting;
   const isRemoved = draft === null;
@@ -133,7 +151,7 @@ function Field({
   const text = type === 'secret' ? (typeof draft === 'string' ? draft : '') : String(current ?? '');
 
   return (
-    <div className={type === 'boolean' ? 'flex flex-col justify-end' : type === 'long' ? 'space-y-2 sm:col-span-2' : 'space-y-2'}>
+    <div className={type === 'boolean' ? 'flex flex-col justify-end' : type === 'long' || type === 'list' ? 'space-y-2 sm:col-span-2' : 'space-y-2'}>
       {type === 'boolean' ? (
         <label className="flex items-center gap-2 py-2 text-sm font-medium">
           <input
@@ -146,7 +164,9 @@ function Field({
           {label}
         </label>
       ) : (
-        <Label htmlFor={key}>{label}</Label>
+        <Label id={`${key}-label`} htmlFor={type === 'list' ? undefined : key}>
+          {label}
+        </Label>
       )}
       {type === 'choice' && (
         <select
@@ -171,21 +191,9 @@ function Field({
           className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
         />
       )}
-      {type === 'image' && (
-        <div className="flex flex-wrap items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {setting.value && !isRemoved && <img src={`${API_URL}${setting.value}`} alt="" className="h-10 w-auto max-w-40 rounded border object-contain p-1" />}
-          <input
-            {...common}
-            type="file"
-            accept="image/png,image/jpeg"
-            className="min-w-0 max-w-full text-sm"
-            onChange={({ target }) => {
-              if (target.files?.[0]) onUpload(target.files[0]);
-              target.value = ''; // The same file can be chosen again.
-            }}
-          />
-        </div>
+      {type === 'image' && <PictureInput {...common} value={isRemoved ? undefined : text} onChange={onChange} onUpload={onUpload} />}
+      {type === 'list' && (
+        <ListEditor setting={setting} items={Array.isArray(current) ? current : []} disabled={isRemoved} onChange={onChange} onUpload={onUpload} />
       )}
       {type === 'color' && (
         <div className="flex items-center gap-3">
@@ -199,7 +207,7 @@ function Field({
           <span className="text-sm text-muted-foreground">{text || 'Standard colour'}</span>
         </div>
       )}
-      {!['boolean', 'choice', 'long', 'image', 'color'].includes(type) && (
+      {!['boolean', 'choice', 'long', 'image', 'color', 'list'].includes(type) && (
         <Input
           {...common}
           type={type === 'secret' ? 'password' : type}

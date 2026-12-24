@@ -34,6 +34,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
+import { FieldBadge } from '@/components/field-badge';
+import { useFields } from '@/lib/hooks/use-fields';
 import { Rating } from '@/components/rating';
 import { formatMoney } from '@/lib/utils/format';
 
@@ -56,6 +58,8 @@ export default function ConsultantProfile() {
   const [selectedSlot, setSelectedSlot] = useState<AvailabilitySlot | null>(null);
   const [showBookingDialog, setShowBookingDialog] = useState(false);
   const [notes, setNotes] = useState('');
+  const [answers, setAnswers] = useState<string[]>([]);
+  const { find } = useFields();
   const [isBooking, setIsBooking] = useState(false);
   const [currentWeek, setCurrentWeek] = useState<Date>(new Date());
 
@@ -124,6 +128,7 @@ export default function ConsultantProfile() {
         scheduledAt: selectedSlot.start,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         notes: notes || undefined,
+        answers: answers.length ? Array.from(answers, (answer) => answer ?? '') : undefined,
       });
 
       toast({
@@ -133,6 +138,7 @@ export default function ConsultantProfile() {
       setShowBookingDialog(false);
       setSelectedSlot(null);
       setNotes('');
+      setAnswers([]);
       router.push(`/appointments/${appointment.id}`);
     } catch (error: unknown) {
       const err = error as { data?: { message?: string } };
@@ -148,13 +154,6 @@ export default function ConsultantProfile() {
     } finally {
       setIsBooking(false);
     }
-  };
-
-  const domainColors: Record<string, string> = {
-    LEGAL: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-100',
-    ASTROLOGY: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-100',
-    MEDICAL: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-100',
-    EDUCATION: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-100',
   };
 
   if (isLoading) {
@@ -176,6 +175,9 @@ export default function ConsultantProfile() {
     );
   }
 
+  const field = find(consultant.domain);
+  const questions = field?.questions ?? [];
+  const hasAnswered = questions.every((_, index) => answers[index]?.trim());
   const price = formatMoney(consultant.consultationFee, consultant.currency);
   const selectedDateTime = selectedSlot
     ? format(new Date(selectedSlot.start), "EEEE, MMMM d, yyyy 'at' h:mm a")
@@ -201,9 +203,7 @@ export default function ConsultantProfile() {
               <div className="flex-1">
                 <div className="flex flex-wrap items-center gap-2 mb-3">
                   <h1 className="text-3xl font-bold">{consultant.displayName}</h1>
-                  <Badge variant="outline" className={cn(domainColors[consultant.domain], 'whitespace-nowrap')}>
-                    {consultant.domain}
-                  </Badge>
+                  <FieldBadge id={consultant.domain} />
                   {consultant.verificationStatus === 'VERIFIED' && (
                     <Badge variant="success" className="flex items-center gap-1">
                       <Shield className="h-3 w-3" />
@@ -225,6 +225,7 @@ export default function ConsultantProfile() {
                   </div>
                 </div>
                 <p className="text-muted-foreground">{consultant.bio || 'No description available'}</p>
+                {field?.disclaimer && <p className="mt-4 whitespace-pre-wrap rounded-md border p-3 text-sm">{field.disclaimer}</p>}
               </div>
             </div>
           </div>
@@ -365,9 +366,9 @@ export default function ConsultantProfile() {
                     <Button
                       className="w-full"
                       onClick={() => setShowBookingDialog(true)}
-                      disabled={!selectedSlot || !user}
+                      disabled={!selectedSlot || !user || field?.booking === false}
                     >
-                      {user ? 'Proceed to Booking' : 'Sign in to Book'}
+                      {field?.booking === false ? 'Not bookable at the moment' : user ? 'Proceed to Booking' : 'Sign in to Book'}
                     </Button>
                     {!user && (
                       <p className="text-center text-sm text-muted-foreground">
@@ -434,6 +435,19 @@ export default function ConsultantProfile() {
                 <Label>Price</Label>
                 <p className="text-2xl font-bold text-primary">{price}</p>
               </div>
+              {field?.disclaimer && <p className="whitespace-pre-wrap rounded-md border p-3 text-sm">{field.disclaimer}</p>}
+              {questions.map((question, index) => (
+                <div key={question} className="space-y-2">
+                  <Label htmlFor={`question-${index}`}>{question}</Label>
+                  <Textarea
+                    id={`question-${index}`}
+                    rows={2}
+                    maxLength={2000}
+                    value={answers[index] ?? ''}
+                    onChange={(e) => setAnswers(Object.assign([...answers], { [index]: e.target.value }))}
+                  />
+                </div>
+              ))}
               <div className="space-y-2">
                 <Label htmlFor="notes">Notes (optional)</Label>
                 <Textarea
@@ -456,7 +470,7 @@ export default function ConsultantProfile() {
               <Button variant="outline" onClick={() => setShowBookingDialog(false)}>
                 Cancel
               </Button>
-              <Button onClick={handleBooking} disabled={isBooking}>
+              <Button onClick={handleBooking} disabled={isBooking || !hasAnswered}>
                 {isBooking ? 'Booking...' : 'Confirm Booking'}
               </Button>
             </DialogFooter>
