@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
 import { TimezoneSelect, WeeklyHours } from '@/components/consultant/weekly-hours';
+import { PriceForm } from '@/components/consultant/price-form';
 import { DataView, PageHeader } from '@/components/data-view';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -60,7 +61,7 @@ function Editor({ saved }: { saved: Schedule }) {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Schedule" description="Changes here do not move appointments that are already booked.">
+      <PageHeader title="Schedule and price" description="Changes here do not move appointments that are already booked.">
         {isChanged && <span className="text-sm text-muted-foreground">Not saved yet</span>}
         <Button disabled={!isChanged || problem !== null || save.isPending} onClick={() => save.mutate(undefined)}>
           {save.isPending ? 'Saving…' : 'Save schedule'}
@@ -142,6 +143,8 @@ function Editor({ saved }: { saved: Schedule }) {
           )}
         </CardContent>
       </Card>
+
+      <PriceForm />
     </div>
   );
 }

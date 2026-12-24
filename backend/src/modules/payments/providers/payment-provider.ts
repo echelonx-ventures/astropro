@@ -47,6 +47,8 @@ export interface PaymentProvider {
   readonly gateway: PaymentGateway;
   readonly method: PaymentMethod;
   isConfigured(): boolean;
+  /** Left out where the gateway takes nearly all currencies; it refuses the others itself. */
+  supports?(currency: string): boolean;
   createCheckout(request: CheckoutRequest): Promise<CreatedCheckout>;
   getState(payment: Payment): Promise<GatewayState>;
   /** Refunds the whole charge. Resolves when it was already refunded, throws on failure. */

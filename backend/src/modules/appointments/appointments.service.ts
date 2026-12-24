@@ -62,6 +62,7 @@ export class AppointmentsService {
     }
     if (consultant.userId === userId) throw new BadRequestException('You cannot book yourself');
     if (!consultant.isAvailable) throw new BadRequestException('Consultant is not available');
+    this.platformSettings.requireCurrency(consultant.currency);
     const { questions = [] } = this.platformSettings.requireField(consultant.domain, 'booking');
     const answers = questions.map((question, index) => ({ question, answer: data.answers?.[index]?.trim() }));
     const open = answers.find(({ answer }) => !answer);
@@ -69,9 +70,10 @@ export class AppointmentsService {
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { timezone: true, emailVerifiedAt: true },
+      select: { timezone: true, emailVerifiedAt: true, country: true },
     });
     if (!user) throw new NotFoundException('User not found');
+    this.platformSettings.requireCountry(user.country);
     if (!user.emailVerifiedAt && (await this.platformSettings.getBoolean('feature.require_verified_email', true))) {
       throw new ForbiddenException('Please confirm your email address before booking. The link is in the email we sent you.');
     }

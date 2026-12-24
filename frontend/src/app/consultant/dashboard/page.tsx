@@ -9,11 +9,15 @@ import { StatusBadge } from '@/components/status-badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { consultantsApi } from '@/lib/api';
+import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { useAction } from '@/lib/hooks/use-action';
 import { formatDate, formatDateTime, formatMoney, saveFile } from '@/lib/utils/format';
 
 export default function ConsultantDashboardPage() {
   const { user } = useAuth();
+  const site = useSiteSettings();
+  const currency = user?.consultant?.currency;
+  const isCurrencyOff = site && currency && !site.currencies.some(({ code }) => code === currency);
   const dashboard = useQuery({ queryKey: ['consultant', 'dashboard'], queryFn: consultantsApi.getDashboard });
   const upcoming = useQuery({
     queryKey: ['consultant', 'appointments', 'next'],
@@ -51,6 +55,15 @@ export default function ConsultantDashboardPage() {
 
           {consultant.verificationStatus === 'VERIFIED' && !consultant.isAvailable && (
             <p className="rounded-lg border p-3 text-sm">New bookings are paused. Appointments you already have stay as they are.</p>
+          )}
+
+          {isCurrencyOff && (
+            <p role="alert" className="rounded-lg border border-destructive p-3 text-sm">
+              Prices in {currency} are not offered here now, so customers cannot find or book you.{' '}
+              <Link href="/consultant/schedule#price" className="underline">
+                Choose another currency
+              </Link>
+            </p>
           )}
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

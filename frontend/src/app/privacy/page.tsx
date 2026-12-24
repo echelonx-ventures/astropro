@@ -36,7 +36,7 @@ export default async function PrivacyPage() {
         </thead>
         <tbody>
           <tr>
-            <td>Name, email, phone (if given), language, time zone, password (scrambled, so we can’t read it)</td>
+            <td>Name, email, phone (if given), language, country, time zone, password (scrambled, so we can’t read it)</td>
             <td>To give you an account and contact you about it</td>
           </tr>
           <tr>

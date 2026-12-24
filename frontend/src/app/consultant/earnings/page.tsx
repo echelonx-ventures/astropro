@@ -13,6 +13,8 @@ import { Label } from '@/components/ui/label';
 import { consultantsApi } from '@/lib/api';
 import type { Balance, BankDetails } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
+import { priceStep } from '@/lib/currencies';
+import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { formatDate, formatMoney } from '@/lib/utils/format';
 
 export default function EarningsPage() {
@@ -86,7 +88,9 @@ const BANK_FIELDS: Array<{ name: keyof BankDetails; label: string; pattern?: str
 ];
 
 function PayoutForm({ balance, onDone }: { balance: Balance; onDone: () => void }) {
-  const [amount, setAmount] = useState(balance.available.toFixed(2));
+  const step = priceStep(balance.currency);
+  const minimum = useSiteSettings()?.currencies.find(({ code }) => code === balance.currency)?.payoutMinimum ?? step;
+  const [amount, setAmount] = useState(String(balance.available));
   const [bank, setBank] = useState<BankDetails>({ accountName: '', accountNumber: '', bankName: '', bankCode: '' });
   const request = useAction(consultantsApi.requestPayout, { success: 'Payout requested', onSuccess: onDone });
 
@@ -100,7 +104,7 @@ function PayoutForm({ balance, onDone }: { balance: Balance; onDone: () => void 
       <DialogHeader>
         <DialogTitle>Request a payout</DialogTitle>
         <DialogDescription>
-          {formatMoney(balance.available, balance.currency)} is available. We transfer it to your bank account after a check.
+          {formatMoney(balance.available, balance.currency)} is available{minimum > step && `, and the smallest payout is ${formatMoney(minimum, balance.currency)}`}. We transfer it to your bank account after a check.
         </DialogDescription>
       </DialogHeader>
       <form onSubmit={submit} className="space-y-4">
@@ -109,9 +113,9 @@ function PayoutForm({ balance, onDone }: { balance: Balance; onDone: () => void 
           <Input
             id="payout-amount"
             type="number"
-            min={0.01}
+            min={minimum}
             max={balance.available}
-            step={0.01}
+            step={step}
             required
             value={amount}
             onChange={(event) => setAmount(event.target.value)}

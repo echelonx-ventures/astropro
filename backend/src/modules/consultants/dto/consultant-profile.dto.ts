@@ -21,9 +21,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-
-/** Currencies that the payment gateways are set up to take. */
-const SUPPORTED_CURRENCIES = ['USD', 'EUR', 'GBP', 'INR'];
+import { CURRENCIES } from '../../payments/money';
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -111,8 +109,9 @@ export class UpdateConsultantDto {
   @Max(1000000)
   hourlyRate?: number;
 
+  /** One of this site; the service checks it. */
   @IsOptional()
-  @IsIn(SUPPORTED_CURRENCIES)
+  @IsIn(CURRENCIES)
   currency?: string;
 
   @IsOptional()
@@ -233,7 +232,7 @@ export class RequestPayoutDto {
 
   /** Only needed after changing currency: earnings stay in the one they were paid in. */
   @IsOptional()
-  @IsIn(SUPPORTED_CURRENCIES)
+  @IsIn(CURRENCIES)
   currency?: string;
 
   @ValidateNested()

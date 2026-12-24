@@ -97,6 +97,8 @@ export class AuthService {
       throw new BadRequestException('You must accept the Terms of Service and Privacy Policy');
     }
 
+    if (dto.currency) this.platformSettings.requireCurrency(dto.currency);
+
     // Hash password
     const passwordHash = await this.passwordService.hash(dto.password);
 
@@ -112,7 +114,8 @@ export class AuthService {
           phone: dto.phone || null,
           timezone: dto.timezone || 'UTC',
           locale: dto.locale || 'en',
-          currency: dto.currency || 'USD',
+          currency: dto.currency ?? null,
+          country: dto.country ?? this.onlyCountry(),
         },
       });
 
@@ -613,6 +616,12 @@ export class AuthService {
     return this.startSession(user, 'google', ipAddress, userAgent);
   }
 
+  /** Nobody has to be asked for it where a site works in one country. */
+  private onlyCountry(): string | null {
+    const countries = this.platformSettings.countries();
+    return countries.length === 1 ? countries[0] : null;
+  }
+
   private createOAuthUser(
     data: OAuthUserData,
     grant: { accessToken: string; refreshToken?: string; tokenExpiresAt: Date },
@@ -627,7 +636,7 @@ export class AuthService {
           passwordHash: null,
           timezone: 'UTC',
           locale: 'en',
-          currency: 'USD',
+          country: this.onlyCountry(),
           emailVerifiedAt: new Date(),
         },
       });

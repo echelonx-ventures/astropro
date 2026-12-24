@@ -19,7 +19,7 @@ export const authApi = {
   },
 
   async updateProfile(
-    data: Partial<Pick<User, 'firstName' | 'lastName' | 'timezone' | 'locale' | 'currency'>>,
+    data: Partial<Pick<User, 'firstName' | 'lastName' | 'timezone' | 'locale' | 'currency' | 'country'>>,
   ): Promise<User> {
     return api.patch('/users/me', data);
   },

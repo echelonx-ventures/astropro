@@ -7,7 +7,7 @@ import { PlatformSettingsService } from '../platform-settings/platform-settings.
 /**
  * Referral-program tunables must come from platform settings, not hard-coded
  * constants: referral.code_prefix, referral.max_uses, referral.code_valid_days
- * and referral.reward_usd.
+ * and the reward of the default currency.
  */
 describe('UsersService referral configurability', () => {
   let service: UsersService;
@@ -27,6 +27,12 @@ describe('UsersService referral configurability', () => {
       typeof settingsValues[key] === 'string' ? (settingsValues[key] as string) : fallback,
     ),
     getBoolean: jest.fn(async (_key: string, fallback: boolean) => fallback),
+    currencyCodes: () => ['INR', 'JPY'],
+    defaultCurrency: (country?: string) => (country === 'JP' ? 'JPY' : 'INR'),
+    currency: (code: string) => ({ code, referralReward: settingsValues.reward }),
+    requireCurrency: (code: string) => {
+      if (!['INR', 'JPY'].includes(code)) throw new Error('not offered');
+    },
   };
 
   beforeEach(async () => {
@@ -103,7 +109,7 @@ describe('UsersService referral configurability', () => {
   });
 
   it('computes referral earnings with the configured reward', async () => {
-    settingsValues['referral.reward_usd'] = 15;
+    settingsValues.reward = 15;
     mockPrisma.referralCode.findUnique.mockResolvedValue({
       id: 'rc-5',
       userId: 'user-5',
@@ -118,18 +124,29 @@ describe('UsersService referral configurability', () => {
 
     const stats = await service.getReferralStats('user-5');
 
-    expect(stats.totalEarned).toBe(30);
+    expect(stats).toMatchObject({ totalEarned: 30, currency: 'INR' });
     expect(stats.maxUses).toBe(100);
     expect(stats.remainingUses).toBe(98);
   });
 
   it('saves every profile field the settings page offers', async () => {
-    mockPrisma.user.findUnique.mockResolvedValue({ id: 'u1' });
-    await service.update('u1', { firstName: ' Ann ', lastName: 'Lee', timezone: 'Asia/Kolkata', locale: 'hi', currency: 'INR' });
+    mockPrisma.user.findUnique.mockResolvedValue({ id: 'u1', currency: null, country: 'JP' });
+    await service.update('u1', { firstName: ' Ann ', lastName: 'Lee', timezone: 'Asia/Kolkata', locale: 'hi', currency: 'INR', country: 'IN' });
     expect(mockPrisma.user.update).toHaveBeenCalledWith({
       where: { id: 'u1' },
-      data: { firstName: 'Ann', lastName: 'Lee', phone: undefined, timezone: 'Asia/Kolkata', locale: 'hi', currency: 'INR' },
+      data: { firstName: 'Ann', lastName: 'Lee', phone: undefined, timezone: 'Asia/Kolkata', locale: 'hi', currency: 'INR', country: 'IN' },
     });
+  });
+
+  it('shows the currency of the country, and saves another only as a choice of their own', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ id: 'u1', currency: null, country: 'JP' });
+    expect(await service.findById('u1')).toMatchObject({ currency: 'JPY', country: 'JP' });
+    await service.update('u1', { currency: 'JPY' });
+    expect(mockPrisma.user.update.mock.calls[0][0].data.currency).toBeUndefined();
+    await expect(service.update('u1', { currency: 'EUR' })).rejects.toThrow('not offered');
+    // One that was switched off later.
+    mockPrisma.user.findUnique.mockResolvedValue({ id: 'u1', currency: 'EUR', country: null });
+    expect(await service.findById('u1')).toMatchObject({ currency: 'INR' });
   });
 });
 describe('UsersService.setAvatar', () => {

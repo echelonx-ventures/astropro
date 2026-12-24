@@ -1,4 +1,6 @@
 import type { PermissionLevel } from '@prisma/client';
+import { isCountry } from '../../common/countries';
+import { CURRENCIES } from '../payments/money';
 
 /**
  * What can be allowed to a tenant. A new part of the configuration gets one
@@ -21,6 +23,10 @@ export interface LimitDefinition {
   label: string;
   /** list: only these. max: at most this number. */
   kind: 'list' | 'max';
+  /** What a list has in it. */
+  of?: 'countries' | 'currencies';
+  /** All there are, where the website does not know them. */
+  options?: string[];
 }
 
 const LEVELS: PermissionLevel[] = ['HIDDEN', 'VIEW', 'PROPOSE', 'CHANGE'];
@@ -86,9 +92,16 @@ export const AREAS = [
   {
     id: 'countries',
     label: 'Countries',
-    description: 'Where the platform operates',
+    description: 'Where customers can book from',
     levels: LEVELS,
-    limits: [{ key: 'allowed', label: 'Only these countries', kind: 'list' }],
+    limits: [{ key: 'allowed', label: 'Only these countries', kind: 'list', of: 'countries' }],
+  },
+  {
+    id: 'currencies',
+    label: 'Currencies',
+    description: 'What prices can be in, with the smallest payout and the default for each country',
+    levels: LEVELS,
+    limits: [{ key: 'allowed', label: 'Only these currencies', kind: 'list', of: 'currencies', options: CURRENCIES }],
   },
   {
     id: 'staff',
@@ -245,14 +258,12 @@ export function readLimits(area: Area, input: Record<string, unknown>): { limits
       }
       limits[key] = value;
     } else {
-      if (!Array.isArray(value) || value.length > 300 || !value.every((item) => typeof item === 'string' && isCountry(item))) {
-        return { error: `"${definition.label}" has to be a list of two-letter country codes` };
+      const isKnown = (item: unknown) => typeof item === 'string' && (definition.of === 'currencies' ? CURRENCIES.includes(item) : isCountry(item));
+      if (!Array.isArray(value) || value.length > 300 || !value.every(isKnown)) {
+        return { error: `"${definition.label}" has to be a list of official codes` };
       }
       limits[key] = [...new Set(value as string[])].sort();
     }
   }
   return { limits };
 }
-
-const COUNTRY_NAMES = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
-export const isCountry = (code: string) => /^[A-Z]{2}$/.test(code) && COUNTRY_NAMES.of(code) !== undefined;

@@ -155,6 +155,12 @@ describe('tenants', () => {
     await expect(allow(child, 'staff', { isLocked: true }, owner)).rejects.toThrow('Only the Super Admin can lock');
   });
 
+  it('keeps countries inside the limit for the Super Admin too', async () => {
+    const id = await create(boss);
+    await allow(id, 'countries', { limits: { allowed: ['IN'] } });
+    await expect(service.update(boss, id, { countries: ['US'] })).rejects.toThrow('Not allowed for this tenant: US');
+  });
+
   it('keeps countries inside the jurisdiction, at every level', async () => {
     const { ids, owners } = await fourLevels();
     await allow(ids[0], 'countries', { limits: { allowed: ['IN', 'NP'] } });

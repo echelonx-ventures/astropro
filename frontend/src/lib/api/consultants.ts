@@ -106,6 +106,10 @@ export const consultantsApi = {
     await api.patch('/consultants/me', { isAvailable });
   },
 
+  async setPrice(price: { consultationFee: number; currency: string }): Promise<void> {
+    await api.patch('/consultants/me', price);
+  },
+
   async getDashboard(): Promise<ConsultantDashboard> {
     return api.get('/consultants/me/dashboard');
   },

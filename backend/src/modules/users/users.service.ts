@@ -42,7 +42,8 @@ export class UsersService {
   }
 
   async update(id: string, dto: UpdateUserDto) {
-    await this.findById(id);
+    const { currency } = await this.findById(id);
+    if (dto.currency && dto.currency !== currency) this.platformSettings.requireCurrency(dto.currency);
 
     if (dto.firstName !== undefined && dto.firstName.trim().length < 2) {
       throw new BadRequestException('First name must be at least 2 characters');
@@ -60,7 +61,9 @@ export class UsersService {
         phone: dto.phone,
         timezone: dto.timezone,
         locale: dto.locale,
-        currency: dto.currency,
+        // Sent along by the form: only a choice of their own is kept.
+        currency: dto.currency === currency ? undefined : dto.currency,
+        country: dto.country,
       },
     });
 
@@ -100,7 +103,8 @@ export class UsersService {
       status: user.status,
       timezone: user.timezone,
       locale: user.locale,
-      currency: user.currency,
+      currency: this.platformSettings.currencyCodes().includes(user.currency) ? user.currency : this.platformSettings.defaultCurrency(user.country),
+      country: user.country,
       twoFactorEnabled: user.twoFactorEnabled,
       hasPassword: Boolean(user.passwordHash),
       preferences: user.preferences || null,
@@ -249,6 +253,7 @@ export class UsersService {
    * Get referral stats for the current user
    */
   async getReferralStats(userId: string) {
+    const currency = this.platformSettings.defaultCurrency();
     const referralCode = await this.prisma.referralCode.findUnique({
       where: { userId },
     });
@@ -262,6 +267,7 @@ export class UsersService {
         remainingUses: maxUses,
         referredUsers: [],
         totalEarned: 0,
+        currency,
       };
     }
 
@@ -279,7 +285,7 @@ export class UsersService {
       orderBy: { createdAt: 'desc' },
     });
 
-    const rewardUsd = await this.platformSettings.getNumber('referral.reward_usd', 10);
+    const { referralReward = 0 } = this.platformSettings.currency(currency);
     const maxUsesFallback = await this.platformSettings.getNumber('referral.max_uses', 100);
 
     return {
@@ -288,7 +294,8 @@ export class UsersService {
       maxUses: referralCode.maxUses ?? maxUsesFallback,
       remainingUses: (referralCode.maxUses ?? maxUsesFallback) - referralCode.usageCount,
       referredUsers,
-      totalEarned: referredUsers.length * rewardUsd,
+      totalEarned: referredUsers.length * referralReward,
+      currency,
     };
   }
 }

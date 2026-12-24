@@ -198,7 +198,7 @@ describe('PlatformSettingsService', () => {
   describe('brand, legal texts and rules', () => {
     const at = <T>(tenantId: string, read: () => T) => runInTenant({ tenantId }, read);
     const MAIN = '00000000-0000-4000-8000-000000000001';
-    const tenant = (id: string, name: string, company = {}) => ({ id, path: `/${id}/`, name, company, permissions: [] });
+    const tenant = (id: string, name: string, company = {}) => ({ id, path: `/${id}/`, name, company, countries: [] as string[], permissions: [] as any[] });
     const open = async () => {
       tenants = [tenant(MAIN, 'Platform', { legalName: 'Saved Ltd', address: '' }), tenant('a', 'Site A', { legalName: 'A Ltd' }), tenant('b', 'Site B')];
       const config = new ConfigService({ CRYPTO_MASTER_KEY: 'master-key', app: {}, legal: { legalName: 'Env Ltd', address: 'Env street' } });
@@ -265,6 +265,44 @@ describe('PlatformSettingsService', () => {
         expect(() => at(id, () => service.requireField(field, use))).toThrow('not offered');
       }
       expect(at('b', () => service.fieldName('PETS'))).toBe('Pets');
+    });
+
+    it('has currencies that follow the platform until a tenant has its own', async () => {
+      const { service, save } = await open();
+      const codes = (id: string) => at(id, () => service.currencyCodes());
+      expect(codes('a')).toEqual(['USD', 'EUR', 'GBP', 'INR']);
+      await save(MAIN, { 'currencies.list': [{ code: 'JPY', payoutMinimum: 5000 }, { code: 'INR', countries: ['IN', 'NP'] }, { code: 'EUR', isOn: false, payoutMinimum: 20 }] });
+      await save('a', { 'currencies.list': [{ code: 'INR' }] });
+      expect([codes('a'), codes('b')]).toEqual([['INR'], ['JPY', 'INR']]);
+
+      const first = (id: string, country?: string) => at(id, () => service.defaultCurrency(country));
+      expect([first('b'), first('b', 'NP'), first('b', 'FR'), first('a', 'JP')]).toEqual(['JPY', 'INR', 'JPY', 'INR']);
+      expect(() => at('a', () => service.requireCurrency('JPY'))).toThrow('not offered');
+      expect(() => at('b', () => service.requireCurrency('EUR'))).toThrow('not offered');
+      // Earnings in it are still paid out.
+      expect(at('b', () => service.currency('EUR')).payoutMinimum).toBe(20);
+      expect(() => service.check({ 'currencies.list': [{ code: 'INR', isOn: false }] }, AREA_GROUPS)).toThrow('at least one');
+    });
+
+    it('keeps to the currencies and countries that a tenant is limited to, also when the limit is newer', async () => {
+      const { service, save } = await open();
+      await save('a', { 'currencies.list': [{ code: 'INR' }, { code: 'USD' }] });
+      const limit = async (currencies: string[], countries: string[], own: string[] = []) => {
+        const may = (area: string, allowed: string[]) => ({ area, level: 'VIEW', limits: { allowed }, canDelegate: false });
+        Object.assign(tenants[1], { countries: own, permissions: [may('currencies', currencies), may('countries', countries)] });
+        await service.changed();
+        return at('a', () => [service.currencyCodes(), service.countries()]);
+      };
+      expect(await limit(['USD', 'JPY'], ['IN', 'NP'], ['IN', 'US'])).toEqual([['USD'], ['IN']]);
+      expect(await limit(['JPY'], ['NP'], ['IN'])).toEqual([['JPY'], ['NP']]);
+      const from = (country: string | null) => () => at('a', () => service.requireCountry(country));
+      expect(from('NP')).not.toThrow();
+      expect(from('IN')).toThrow('not offered in India');
+      expect(from(null)).toThrow('choose your country');
+      await limit([], []);
+      expect(from('NP')).toThrow('not offered');
+      expect(at('a', () => service.defaultCurrency())).toBe('INR');
+      expect(() => at('b', () => service.requireCountry(null))).not.toThrow();
     });
 
     it('leaves out of the menus what is not there', async () => {

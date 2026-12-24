@@ -8,8 +8,9 @@ import { RedisService } from '../../redis/redis.service';
 import { permissionOf } from '../tenants/tenant-access.service';
 import { idsInPath } from '../../database/tenant-sites.service';
 import { platformServiceArea } from '../tenants/permissions';
-import { Item, listSummary } from './lists';
-import type { Field } from './starter-data';
+import { isOn, Item, listSummary } from './lists';
+import type { Currency, Field } from './starter-data';
+import { countryName } from '../../common/countries';
 import { LEGAL_VERSION } from '../auth/legal-version';
 import { ADMIN_GROUPS, groupOf, LegalPage, SettingDefinition, SettingGroup, settingProblem, SETTINGS, TENANT_GROUPS } from './settings-catalog';
 
@@ -18,7 +19,7 @@ const CHANGED_CHANNEL = 'settings:changed';
 const RELOAD_MS = 60_000;
 
 /** Areas in which a tenant that decided nothing gets what the platform has. */
-const INHERITED = new Set<SettingGroup['area']>(['rules', 'fields']);
+const INHERITED = new Set<SettingGroup['area']>(['rules', 'fields', 'currencies']);
 
 interface Saved {
   values: Map<string, unknown>;
@@ -29,6 +30,9 @@ interface Saved {
 interface TenantSaved extends Saved {
   /** Groups for which it may use the platform's keys. */
   mayShare: Set<string>;
+  /** What it is limited to from above; undefined: not limited. */
+  allowedCurrencies?: string[];
+  allowedCountries?: string[];
 }
 
 /** Kept with a tenant itself; see CompanyDto. */
@@ -45,6 +49,7 @@ export interface Company {
 interface Identity {
   name: string;
   company: Company;
+  countries: string[];
 }
 
 export interface SettingChange {
@@ -143,10 +148,10 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
   }
 
   private identityOf(tenantId: string): Identity {
-    const { name, company } = this.identities.get(tenantId) ?? { name: '', company: {} };
-    if (tenantId !== MAIN_TENANT_ID) return { name, company };
+    const { name, company, countries } = this.identities.get(tenantId) ?? { name: '', company: {}, countries: [] };
+    if (tenantId !== MAIN_TENANT_ID) return { name, company, countries };
     const saved = Object.fromEntries(Object.entries(company).filter(([, value]) => value));
-    return { name, company: { ...this.config.get<Company>('legal'), ...saved } };
+    return { name, company: { ...this.config.get<Company>('legal'), ...saved }, countries };
   }
 
   /** What visitors of the tenant of the moment see on every page. */
@@ -171,7 +176,9 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
         picture: value('design.picture') as string | null,
       },
       fields: this.fields(),
-      sections: (value('pages.sections') as Item[]).filter(({ isOn }) => isOn !== false),
+      currencies: this.currencies(),
+      countries: this.countries(),
+      sections: (value('pages.sections') as Item[]).filter(isOn),
       menu: (value('pages.menu') as Item[]).filter(isShown),
       footer: (value('pages.footer') as Item[]).filter(isShown),
       company: { legalName, address, phone, contactEmail, law, complaintsOfficer },
@@ -184,7 +191,7 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
 
   /** The fields that the tenant of the moment offers, in its order. */
   fields(): Field[] {
-    return (this.valueOrDefault('fields.list') as Field[]).filter(({ isOn }) => isOn !== false);
+    return (this.valueOrDefault('fields.list') as Field[]).filter(isOn);
   }
 
   fieldIds(): string[] {
@@ -203,13 +210,68 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
     return (this.valueOrDefault('fields.list') as Field[]).find((item) => item.id === id)?.name ?? id;
   }
 
+  private allCurrencies(): Currency[] {
+    return this.valueOrDefault('currencies.list') as Currency[];
+  }
+
+  /** The currencies that prices can be in now. */
+  currencies(): Currency[] {
+    const list = this.allCurrencies().filter(isOn);
+    const { allowedCurrencies } = this.savedOf(this.tenantOfTheMoment());
+    if (!allowedCurrencies) return list;
+    // The list may be that of the platform, or older than the limit.
+    const usable = list.filter(({ code }) => allowedCurrencies.includes(code));
+    return usable.length ? usable : allowedCurrencies.map((code) => this.currency(code));
+  }
+
+  currencyCodes(): string[] {
+    return this.currencies().map(({ code }) => code);
+  }
+
+  /** The one for people from this country, or else the first. */
+  defaultCurrency(country?: string | null): string {
+    const currencies = this.currencies();
+    const own = country ? currencies.find(({ countries }) => countries?.includes(country)) : undefined;
+    // A list always has one; but the tenant may be allowed none at all.
+    return (own ?? currencies[0] ?? this.allCurrencies()[0]).code;
+  }
+
+  requireCurrency(code: string): void {
+    if (!this.currencyCodes().includes(code)) throw new BadRequestException(`Prices in ${code} are not offered here at the moment`);
+  }
+
+  /** What was decided about a currency, also when it is off: money that was earned in it is still paid out. */
+  currency(code: string): Currency {
+    return this.allCurrencies().find((item) => item.code === code) ?? { code };
+  }
+
+  /** Where the tenant of the moment works. None: everywhere. */
+  countries(): string[] {
+    const tenantId = this.tenantOfTheMoment();
+    const { countries } = this.identityOf(tenantId);
+    const { allowedCountries } = this.savedOf(tenantId);
+    if (!allowedCountries) return countries;
+    const usable = countries.filter((country) => allowedCountries.includes(country));
+    return usable.length ? usable : allowedCountries;
+  }
+
+  /** Refuses a customer from where the tenant of the moment does not work. */
+  requireCountry(country: string | null): void {
+    const countries = this.countries();
+    const isEverywhere = !countries.length && !this.savedOf(this.tenantOfTheMoment()).allowedCountries;
+    if (isEverywhere || (country && countries.includes(country))) return;
+    throw new BadRequestException(
+      country ? `This is not offered in ${countryName(country)} at the moment` : 'Please choose your country in your settings first',
+    );
+  }
+
   hasTools(name: string): boolean {
     return this.fields().some(({ tools }) => tools === name);
   }
 
   /** An own page of the tenant of the moment, if it is shown. */
   page(slug: string): { title: string; text: string } | null {
-    const page = (this.valueOrDefault('pages.own') as Item[]).find((item) => item.slug === slug && item.isOn !== false);
+    const page = (this.valueOrDefault('pages.own') as Item[]).find((item) => item.slug === slug && isOn(item));
     return page ? { title: page.title as string, text: page.text as string } : null;
   }
 
@@ -341,10 +403,10 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
   }
 
   /** What a log may say about a value. */
-  toLog({ type }: SettingDefinition, value: unknown): unknown {
+  toLog({ type, columns }: SettingDefinition, value: unknown): unknown {
     if (value === null) return value;
     if (type === 'secret') return '(secret)';
-    if (type === 'list') return listSummary(value);
+    if (type === 'list') return listSummary(value, columns);
     return type === 'long' ? `(${(value as string).length} characters)` : value;
   }
 
@@ -371,7 +433,7 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
       ]);
       this.platform = this.read(rows, this.platform);
 
-      this.identities = new Map(tenants.map(({ id, name, company }) => [id, { name, company: company as Company }]));
+      this.identities = new Map(tenants.map(({ id, name, company, countries }) => [id, { name, company: company as Company, countries }]));
       this.legalChanges = new Map(legalTexts.map(({ tenantId, key, _max }) => [`${tenantId} ${key}`, _max.createdAt!]));
 
       const byId = new Map(tenants.map((item) => [item.id, item]));
@@ -383,7 +445,16 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
           const mayShare = TENANT_GROUPS.filter(
             (group) => group.forTenants === 'shared' && permissionOf(chain, platformServiceArea(group.id)).level === 'CHANGE',
           );
-          return [id, { ...this.read(rowsOf.get(id) ?? [], this.tenants.get(id)), mayShare: new Set(mayShare.map((group) => group.id)) }];
+          const allowed = (area: 'currencies' | 'countries') => permissionOf(chain, area).limits.allowed as string[] | undefined;
+          return [
+            id,
+            {
+              ...this.read(rowsOf.get(id) ?? [], this.tenants.get(id)),
+              mayShare: new Set(mayShare.map((group) => group.id)),
+              allowedCurrencies: allowed('currencies'),
+              allowedCountries: allowed('countries'),
+            },
+          ];
         }),
       );
     } catch (error) {

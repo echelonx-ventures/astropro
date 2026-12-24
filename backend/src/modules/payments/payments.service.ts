@@ -56,8 +56,8 @@ export class PaymentsService {
     private sites: TenantSites,
   ) {}
 
-  getEnabledGateways(): PaymentGateway[] {
-    return this.registry.getEnabledGateways();
+  getEnabledGateways(currency?: string): PaymentGateway[] {
+    return this.registry.getEnabledGateways(currency);
   }
 
   // ---------------------------------------------------------------------
@@ -88,6 +88,10 @@ export class PaymentsService {
 
     const amount = roundPrice(appointment.amountCharged, appointment.currency);
     if (!amount.isPositive() || amount.isZero()) throw new BadRequestException('This appointment is free of charge');
+
+    if (provider.supports?.(appointment.currency) === false) {
+      throw new BadRequestException(`${gateway} does not take ${appointment.currency}. Please choose another way to pay.`);
+    }
 
     const reusable = await this.findOpenCheckout(appointmentId, gateway, amount);
     if (reusable) return reusable;

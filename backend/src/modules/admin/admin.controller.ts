@@ -21,6 +21,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { AuthenticatedUser } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { TemplateService } from '../notifications/templates/template.service';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { AdminService } from './admin.service';
 import {
   ApproveKycDto,
@@ -51,6 +52,7 @@ export class AdminController {
   constructor(
     private readonly adminService: AdminService,
     private readonly templateService: TemplateService,
+    private readonly settings: PlatformSettingsService,
   ) {}
 
   // ============================================
@@ -470,8 +472,8 @@ export class AdminController {
       appointmentId: 'apt_abc123',
       timeUntilAppointment: '24 hours',
       paymentRequired: true,
-      amount: '$150.00',
-      currency: 'USD',
+      amount: '150.00',
+      currency: this.settings.defaultCurrency(),
       transactionId: 'txn_xyz789',
       paymentDate: 'December 10, 2024',
       status: 'Completed',

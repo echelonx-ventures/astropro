@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
+import { CURRENCIES } from '../../payments/money';
 
 /**
  * Query parameters for GET /consultants. Validation lives here (not in the
@@ -33,6 +34,11 @@ export class QueryConsultantsDto {
   @IsOptional()
   @Type(() => Number)
   minRating?: number;
+
+  @ApiPropertyOptional({ description: 'Only prices in this currency. With maxPrice, the default one of the site is meant if it is left out' })
+  @IsOptional()
+  @IsIn(CURRENCIES)
+  currency?: string;
 
   @ApiPropertyOptional({ minimum: 0 })
   @IsOptional()

@@ -170,6 +170,7 @@ export class ConsultantsController {
       domain: query.domain,
       minRating: query.minRating,
       maxPrice: query.maxPrice,
+      currency: query.currency,
       specialty: query.specialty,
       available: query.available,
       search: query.search,

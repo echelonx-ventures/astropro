@@ -19,3 +19,8 @@ it('has no name of a site in the code', () => {
 it('names fields only in the starter data', () => {
   expect(filesWith(/['"`](LEGAL|ASTROLOGY|MEDICAL|EDUCATION)['"`]/)).toEqual(['modules/platform-settings/starter-data.ts']);
 });
+
+/** And its own currencies. The list of all that exist, and what a gateway takes, are not choices. */
+it('prefers a currency only in the starter data', () => {
+  expect(filesWith(/['"`](USD|EUR|GBP|INR)['"`]|_usd\b/i)).toEqual(['modules/platform-settings/starter-data.ts']);
+});

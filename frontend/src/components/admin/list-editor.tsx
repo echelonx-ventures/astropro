@@ -7,13 +7,15 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { Column, Item, Setting } from '@/lib/api/types';
+import { CountryPicker } from '@/components/tenants/country-picker';
+import { currencyName } from '@/lib/currencies';
 import { newItem, toCode } from '@/lib/list-setting';
 import { toSlug } from '@/lib/tenants';
 import { humanize } from '@/lib/utils/format';
 import { PictureInput, type Upload } from './picture-input';
 
 const BOX = 'w-full rounded-md border border-input bg-background px-3 text-sm';
-const nameOf = (item: Item) => String(item.name || item.title || (item.kind ? humanize(String(item.kind)) : '') || 'New');
+const nameOf = (item: Item) => String(item.name || item.title || (item.kind ? humanize(String(item.kind)) : '') || (item.code ? currencyName(String(item.code)) : '') || 'New');
 
 /** Edits a list of things that all have the same columns, in their order. */
 export function ListEditor({ setting, items, disabled, onChange, onUpload }: { setting: Setting; items: Item[]; disabled?: boolean; onChange: (items: Item[]) => void; onUpload?: Upload }) {
@@ -139,6 +141,14 @@ function Cell({ id, column, value, onChange, onUpload }: { id: string; column: C
       </div>
     );
   }
+  if (type === 'countries') {
+    return (
+      <div className="space-y-2 sm:col-span-2">
+        <CountryPicker id={id} label={label} value={Array.isArray(value) ? value : []} onChange={onChange} />
+        {note}
+      </div>
+    );
+  }
   const isWide = type === 'long' || type === 'lines';
   return (
     <div className={isWide ? 'space-y-2 sm:col-span-2' : 'space-y-2'}>
@@ -155,6 +165,19 @@ function Cell({ id, column, value, onChange, onUpload }: { id: string; column: C
             </option>
           ))}
         </select>
+      )}
+      {type === 'currency' && (
+        <select {...common} required={isRequired} value={text} onChange={(e) => onChange(e.target.value)} className={`${BOX} h-10`}>
+          <option value="">Choose a currency</option>
+          {options?.map((option) => (
+            <option key={option} value={option}>
+              {currencyName(option)}
+            </option>
+          ))}
+        </select>
+      )}
+      {type === 'number' && (
+        <Input {...common} type="number" min={0} max={column.max} step="any" value={typeof value === 'number' ? value : ''} onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))} />
       )}
       {type === 'color' && (
         <div className="flex items-center gap-3">

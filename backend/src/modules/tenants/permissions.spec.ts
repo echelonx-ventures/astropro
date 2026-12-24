@@ -1,4 +1,5 @@
-import { AREAS, EVERYTHING, findArea, isCountry, least, NOTHING, Permission, readLimits, reasonAgainst } from './permissions';
+import { AREAS, EVERYTHING, findArea, least, NOTHING, Permission, readLimits, reasonAgainst } from './permissions';
+import { isCountry } from '../../common/countries';
 
 const permission = (values: Partial<Permission>): Permission => ({ ...EVERYTHING, ...values });
 const countries = findArea('countries')!;

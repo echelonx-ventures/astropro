@@ -1,9 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/components/providers/auth-provider';
+import { CountrySelect, countryProblem } from '@/components/country-select';
+import { guessCountry } from '@/lib/guess-country';
+import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { homePathForRole, safeCallbackUrl } from '@/lib/constants/roles';
 
 const inputClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-base sm:text-sm';
@@ -15,6 +18,13 @@ export function RegisterForm() {
   const router = useRouter();
   const callbackUrl = safeCallbackUrl(useSearchParams().get('callbackUrl'));
   const { register } = useAuth();
+  const served = useSiteSettings()?.countries ?? [];
+  const [country, setCountry] = useState('');
+  const problem = country ? countryProblem(country, served) : null;
+
+  // Only the browser knows it.
+  useEffect(() => setCountry(guessCountry()), []);
+
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -36,6 +46,7 @@ export function RegisterForm() {
         lastName: text('lastName').trim(),
         email: text('email').trim(),
         password: text('password'),
+        country: text('country') || undefined,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         consentTerms: form.has('consentTerms'),
         consentPrivacy: form.has('consentPrivacy'),
@@ -95,6 +106,25 @@ export function RegisterForm() {
           />
           <p id="password-help" className="text-xs text-muted-foreground">
             At least 8 characters, with upper and lower case letters, a number and one of @$!%*?&amp;
+          </p>
+        </div>
+        <div className="space-y-2">
+          <label htmlFor="country" className="text-sm font-medium">
+            Country
+          </label>
+          <CountrySelect
+            id="country"
+            name="country"
+            autoComplete="country"
+            required
+            className={inputClass}
+            served={served}
+            value={country}
+            onChange={(e) => setCountry(e.target.value)}
+            aria-describedby="country-help"
+          />
+          <p id="country-help" role="status" className="text-sm">
+            {problem && `${problem} You can still create an account.`}
           </p>
         </div>
         <label className="flex items-start gap-2 text-sm">

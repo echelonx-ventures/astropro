@@ -109,12 +109,15 @@ function CountriesForm({ tenant, countries }: { tenant: Tenant; countries: strin
       <CardContent className="space-y-4">
         <CountryPicker
           id="countries"
-          label="Where it operates"
+          label="Where customers can book from"
           value={value}
           allowed={Array.isArray(limits.allowed) ? limits.allowed : undefined}
           disabled={isReadOnly}
           onChange={setValue}
         />
+        <p className="text-sm text-muted-foreground">
+          {value.length ? 'Nobody from another country can book or use the AI chat. Appointments that exist stay.' : 'Without a country, people can book from everywhere.'}
+        </p>
         {!isReadOnly && (
           <Button disabled={save.isPending || value.join() === countries.join()} onClick={() => save.mutate({ countries: value })}>
             {level === 'PROPOSE' ? 'Send for approval' : 'Save countries'}

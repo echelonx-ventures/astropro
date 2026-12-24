@@ -5,7 +5,7 @@ export type Level = 'HIDDEN' | 'VIEW' | 'PROPOSE' | 'CHANGE';
 export type TenantStatus = 'PREPARING' | 'LIVE' | 'PAUSED' | 'CLOSED';
 export type TenantRole = 'OWNER' | 'ADMIN';
 /** Parts of the configuration that are drawn from a list of the server. */
-export type ConfigurationArea = 'brand' | 'pages' | 'fields' | 'legal' | 'rules';
+export type ConfigurationArea = 'brand' | 'pages' | 'fields' | 'currencies' | 'legal' | 'rules';
 export type AreaId = ConfigurationArea | 'company' | 'countries' | 'staff' | 'addresses' | 'tenants' | 'history' | 'services' | PlatformServiceArea | DataAreaId;
 /** Whether the tenant may use the platform's own account at a service. */
 type PlatformServiceArea = `platform-${'email' | 'sms' | 'video' | 'ai'}`;
@@ -24,7 +24,7 @@ export interface Area {
   label: string;
   description: string;
   levels: Level[];
-  limits: Array<{ key: string; label: string; kind: 'list' | 'max' }>;
+  limits: Array<{ key: string; label: string; kind: 'list' | 'max'; of?: 'countries' | 'currencies'; options?: string[] }>;
   /** About the tenant as a whole, not about what one of its people may do. */
   isForWholeTenant?: boolean;
 }

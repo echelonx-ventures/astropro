@@ -195,9 +195,9 @@ export default function AppointmentDetail() {
 
   const openPaymentDialog = async () => {
     setShowPaymentDialog(true);
-    if (gateways) return;
+    if (gateways || !appointment) return;
     try {
-      const available = await paymentsApi.gateways();
+      const available = await paymentsApi.gateways(appointment.currency);
       setGateways(available);
       setSelectedGateway(available[0] ?? null);
     } catch {

@@ -302,7 +302,10 @@ model User {
   status               UserStatus @default(ACTIVE)
   timezone             String     @default("UTC")
   locale               String     @default("en")
-  currency             String     @default("USD")
+  /// Null: that of the country, or the first one of the site.
+  currency             String?
+  /// Two letters, such as IN. Null: not known yet.
+  country              String?
   twoFactorEnabled     Boolean    @default(false) @map("two_factor_enabled")
   twoFactorSecret      String?    @map("two_factor_secret")
   twoFactorBackupCodes String?    @map("two_factor_backup_codes")
@@ -431,7 +434,7 @@ model Consultant {
   yearsOfExperience          Int                @default(0) @map("years_of_experience")
   hourlyRate                 Decimal            @map("hourly_rate")
   consultationFee            Decimal            @map("consultation_fee")
-  currency                   String             @default("USD")
+  currency                   String
   ratingAvg                  Decimal            @default(0.00) @map("rating_avg")
   ratingCount                Int                @default(0) @map("rating_count")
   totalConsultations         Int                @default(0) @map("total_consultations")

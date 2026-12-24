@@ -35,6 +35,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { FieldBadge } from '@/components/field-badge';
+import { countryProblem } from '@/components/country-select';
+import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { useFields } from '@/lib/hooks/use-fields';
 import { Rating } from '@/components/rating';
 import { formatMoney } from '@/lib/utils/format';
@@ -60,6 +62,7 @@ export default function ConsultantProfile() {
   const [notes, setNotes] = useState('');
   const [answers, setAnswers] = useState<string[]>([]);
   const { find } = useFields();
+  const served = useSiteSettings()?.countries ?? [];
   const [isBooking, setIsBooking] = useState(false);
   const [currentWeek, setCurrentWeek] = useState<Date>(new Date());
 
@@ -176,6 +179,7 @@ export default function ConsultantProfile() {
   }
 
   const field = find(consultant.domain);
+  const fromHere = user ? countryProblem(user.country, served) : null;
   const questions = field?.questions ?? [];
   const hasAnswered = questions.every((_, index) => answers[index]?.trim());
   const price = formatMoney(consultant.consultationFee, consultant.currency);
@@ -366,10 +370,18 @@ export default function ConsultantProfile() {
                     <Button
                       className="w-full"
                       onClick={() => setShowBookingDialog(true)}
-                      disabled={!selectedSlot || !user || field?.booking === false}
+                      disabled={!selectedSlot || !user || field?.booking === false || fromHere !== null}
                     >
                       {field?.booking === false ? 'Not bookable at the moment' : user ? 'Proceed to Booking' : 'Sign in to Book'}
                     </Button>
+                    {fromHere && (
+                      <p className="text-center text-sm text-muted-foreground">
+                        {fromHere}{' '}
+                        <Link href="/settings" className="underline">
+                          Settings
+                        </Link>
+                      </p>
+                    )}
                     {!user && (
                       <p className="text-center text-sm text-muted-foreground">
                         <Link href={`/login?callbackUrl=/consultants/${consultantId}`} className="underline">

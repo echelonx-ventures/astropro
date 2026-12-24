@@ -32,6 +32,21 @@ describe('settings that are lists', () => {
     ['too many', Array.from({ length: 51 }, (_, i) => ({ id: `F${i}`, name: 'x' }))],
   ])('refuses %s', (_, value) => expect(problem('fields.list', value)).toEqual(expect.any(String)));
 
+  it.each([
+    ['an unknown currency', [{ code: 'XQQ' }]],
+    ['a currency twice', [{ code: 'INR' }, { code: 'INR' }]],
+    ['a country of two currencies', [{ code: 'INR', countries: ['IN'] }, { code: 'USD', countries: ['US', 'IN'] }]],
+    ['an unknown country', [{ code: 'INR', countries: ['XX'] }]],
+    ['an amount below nothing', [{ code: 'INR', payoutMinimum: -1 }]],
+    ['an amount as a text', [{ code: 'INR', payoutMinimum: '5' }]],
+    ['parts of a cent', [{ code: 'INR', payoutMinimum: 1.005 }]],
+    ['only currencies that are off', [{ code: 'INR', isOn: false }]],
+  ])('refuses %s', (_, value) => expect(problem('currencies.list', value)).toEqual(expect.any(String)));
+
+  it('takes currencies', () => {
+    expect(problem('currencies.list', [{ code: 'JPY', countries: ['JP'], payoutMinimum: 0.29, referralReward: 0 }, { code: 'INR', isOn: false }])).toBeNull();
+  });
+
   it('takes only pictures that were uploaded', () => {
     expect(problem('pages.sections', [{ kind: 'text', picture }])).toBeNull();
     expect(problem('pages.sections', [{ kind: 'text', picture: 'https://a.test/x.png' }])).toContain('uploaded');
@@ -45,5 +60,7 @@ describe('settings that are lists', () => {
 
   it('sums up a list for the history', () => {
     expect(listSummary([{ ...STARTER_FIELDS[0], isOn: false }, field])).toBe('Legal (off), Tax');
+    const currencies = [{ code: 'INR', payoutMinimum: 501, countries: ['IN', 'NP'] }, { code: 'JPY', isOn: false, countries: [] }];
+    expect(listSummary(currencies, SETTINGS.get('currencies.list')!.columns)).toBe('INR (smallest payout 501, default for these countries IN NP), JPY (off)');
   });
 });

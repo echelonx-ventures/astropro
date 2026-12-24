@@ -21,7 +21,7 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { UserRole } from '@prisma/client';
 import { PaymentsService } from './payments.service';
-import { CreateCheckoutDto, RefundPaymentDto, ListPaymentsQueryDto } from './dto/payment.dto';
+import { CreateCheckoutDto, GatewaysQueryDto, RefundPaymentDto, ListPaymentsQueryDto } from './dto/payment.dto';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 
 @ApiTags('payments')
@@ -32,9 +32,9 @@ export class PaymentsController {
 
   @Get('gateways')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Payment gateways that can be used on this server' })
-  gateways() {
-    return this.paymentsService.getEnabledGateways();
+  @ApiOperation({ summary: 'Payment gateways that can be used here, for a currency' })
+  gateways(@Query() { currency }: GatewaysQueryDto) {
+    return this.paymentsService.getEnabledGateways(currency);
   }
 
   @Post('checkout')

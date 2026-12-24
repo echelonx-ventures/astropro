@@ -1,8 +1,9 @@
+import { CURRENCIES } from '../payments/money';
 import type { Column, Item } from './lists';
 
 /**
- * What a new site starts with. This is the only file that names fields: all
- * others ask PlatformSettingsService. Everything here can be changed per tenant.
+ * What a new site starts with. This is the only file that names fields
+ * or prefers a currency: all others ask PlatformSettingsService. Everything here can be changed per tenant.
  */
 export interface Field {
   /** Consultants, bookings and chats refer to it. */
@@ -181,4 +182,29 @@ export const PAGE_COLUMNS: Column[] = [
   { key: 'slug', label: 'Address', type: 'slug', isRequired: true, hint: 'our-story is shown at /pages/our-story. about and pricing replace those pages' },
   { key: 'isOn', label: 'Shown', type: 'boolean', default: true },
   { key: 'text', label: 'Text', type: 'long', isRequired: true, hint: 'Markdown: ## for a heading, - for a list, **bold**, [text](/pricing) for a link' },
+];
+
+/** A currency that prices can be in. The first one that is on is the default. */
+export interface Currency {
+  code: string;
+  isOn?: boolean;
+  /** People from here get it, unless they choose another. */
+  countries?: string[];
+  payoutMinimum?: number;
+  referralReward?: number;
+}
+
+export const CURRENCY_COLUMNS: Column[] = [
+  { key: 'code', label: 'Currency', type: 'currency', isRequired: true, options: CURRENCIES },
+  { key: 'isOn', label: 'Switched on', type: 'boolean', default: true },
+  { key: 'payoutMinimum', label: 'Smallest payout', type: 'number', max: 1_000_000_000, hint: 'In this currency. Empty: any amount' },
+  { key: 'referralReward', label: 'Reward for a referral', type: 'number', max: 1_000_000_000, hint: 'In this currency. Counts for the default currency' },
+  { key: 'countries', label: 'Default for these countries', type: 'countries', hint: 'People from other countries start with the first currency of the list' },
+];
+
+export const STARTER_CURRENCIES: Currency[] = [
+  { code: 'USD', isOn: true, countries: ['US'], payoutMinimum: 50, referralReward: 10 },
+  { code: 'EUR', isOn: true, countries: ['AT', 'BE', 'DE', 'ES', 'FI', 'FR', 'GR', 'IE', 'IT', 'NL', 'PT'] },
+  { code: 'GBP', isOn: true, countries: ['GB'] },
+  { code: 'INR', isOn: true, countries: ['IN'] },
 ];

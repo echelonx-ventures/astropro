@@ -121,7 +121,7 @@ describe('AuthService', () => {
         { provide: ConfigService, useValue: mockConfig },
         { provide: NotificationsService, useValue: mockNotifications },
         { provide: CryptoService, useValue: mockCrypto },
-        { provide: PlatformSettingsService, useValue: { legalText: () => ({ text: null, version: 'v1' }) } },
+        { provide: PlatformSettingsService, useValue: { legalText: () => ({ text: null, version: 'v1' }), countries: () => [], requireCurrency: () => undefined } },
       ],
     }).compile();
 

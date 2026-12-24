@@ -809,7 +809,7 @@ describe('fields, pages and menus', () => {
   const change = (user: string, id: string, settings: object) => call('patch', `/tenants/${id}`, { user }, { settings });
   const consultant = async (tenantId: string, domain: string) => {
     const userId = await person(tenantId, 'CONSULTANT');
-    return (await db.consultant.create({ data: { tenantId, userId, domain, hourlyRate: 10, consultationFee: 0, verificationStatus: 'VERIFIED' } })).id;
+    return (await db.consultant.create({ data: { tenantId, userId, domain, hourlyRate: 10, consultationFee: 0, currency: 'USD', verificationStatus: 'VERIFIED' } })).id;
   };
   const tax = { id: 'TAX', name: 'Tax', questions: ['Which year?'], needsLicence: true };
 
@@ -904,5 +904,111 @@ describe('fields, pages and menus', () => {
     const [saved] = await db.tenantSetting.findMany({ where: { tenantId: id, key: 'fields.list' } });
     expect(saved.value).toHaveLength(1);
     expect((await create('Nothing')).status).toBe(400);
+  });
+});
+
+describe('currencies and countries', () => {
+  const change = (user: string, id: string, settings: object) => call('patch', `/tenants/${id}`, { user }, { settings });
+  const currencies = (...codes: string[]) => ({ 'currencies.list': codes.map((code) => ({ code })) });
+  const consultant = async (tenantId: string, currency: string, consultationFee: number) => {
+    const userId = await person(tenantId, 'CONSULTANT');
+    const { id } = await db.consultant.create({ data: { tenantId, userId, domain: 'LEGAL', hourlyRate: 10, consultationFee, currency, verificationStatus: 'VERIFIED' } });
+    await db.consultantAvailability.createMany({
+      data: Array.from({ length: 7 }, (_, dayOfWeek) => ({ tenantId, consultantId: id, dayOfWeek, startTime: new Date('1970-01-01T00:00:00Z'), endTime: new Date('1970-01-01T23:30:00Z') })),
+    });
+    return { id, userId };
+  };
+  const inThreeDays = (hour: number) => {
+    const at = new Date(Date.now() + 72 * HOUR);
+    at.setUTCHours(hour, 0, 0, 0);
+    return at;
+  };
+
+  it('offers only prices in currencies that are switched on, and keeps what was booked', async () => {
+    const made = await tenant();
+    const owner = await member(made.id);
+    const [yen, rupee] = [await consultant(made.id, 'JPY', 5000), await consultant(made.id, 'INR', 900)];
+    const customer = await person(made.id);
+    const list = async (query = '') => (await call('get', `/consultants${query}`, { host: made.host })).text;
+    const book = (consultantId: string, hour: number) => call('post', '/appointments', { host: made.host, user: customer }, { consultantId, scheduledAt: inThreeDays(hour) });
+
+    // The standard list has no yen.
+    expect(await list()).not.toContain(yen.id);
+    expect((await call('get', `/consultants/${yen.id}`, { host: made.host })).status).toBe(404);
+    expect((await book(yen.id, 9)).text).toContain('JPY are not offered');
+    expect((await change(owner.userId, made.id, currencies('JPY', 'INR'))).status).toBe(200);
+    expect(await list()).toContain(yen.id);
+    expect(await list('?maxPrice=6000')).not.toContain(rupee.id);
+    expect(await list('?maxPrice=6000')).toContain(yen.id);
+    expect(await list('?maxPrice=1000&currency=INR')).toContain(rupee.id);
+    expect([(await book(yen.id, 9)).status, (await book(rupee.id, 10)).status]).toEqual([201, 201]);
+
+    await change(owner.userId, made.id, currencies('INR'));
+    expect(await list()).not.toContain(yen.id);
+    expect((await book(yen.id, 11)).text).toContain('JPY are not offered');
+    expect((await call('get', '/appointments', { host: made.host, user: customer })).text).toContain('JPY');
+
+    // The consultant chooses another price; the booking keeps the old one.
+    const price = (body: object) => call('patch', '/consultants/me', { host: made.host, user: yen.userId }, body);
+    expect((await price({ consultationFee: 700 })).text).toContain('JPY are not offered');
+    expect((await price({ consultationFee: 700.555, currency: 'INR' })).status).toBe(400);
+    expect((await price({ consultationFee: 700, currency: 'INR' })).status).toBe(200);
+    expect(await list()).toContain(yen.id);
+    const booked = await db.appointment.findFirstOrThrow({ where: { consultantId: yen.id } });
+    expect([booked.currency, Number(booked.amountCharged)]).toEqual(['JPY', 5000]);
+    expect(await db.consultant.findUniqueOrThrow({ where: { id: yen.id } })).toMatchObject({ currency: 'INR' });
+  });
+
+  it('gives an applicant and a customer the currency of the site', async () => {
+    const made = await tenant();
+    const owner = await member(made.id);
+    await change(owner.userId, made.id, { 'currencies.list': [{ code: 'JPY' }, { code: 'INR', countries: ['IN'] }] });
+    const customer = await person(made.id);
+    const me = async () => (await call('get', '/users/me', { host: made.host, user: customer })).body.data;
+    const save = (body: object) => call('patch', '/users/me', { host: made.host, user: customer }, body);
+    expect(await me()).toMatchObject({ currency: 'JPY', country: null });
+    expect((await save({ country: 'IN' })).status).toBe(200);
+    expect(await me()).toMatchObject({ currency: 'INR', country: 'IN' });
+    expect((await save({ country: 'XX' })).status).toBe(400);
+    expect((await save({ currency: 'EUR' })).status).toBe(400);
+
+    const application = { domain: 'TAX', bio: 'x'.repeat(60), yearsOfExperience: 3 };
+    await change(owner.userId, made.id, { 'fields.list': [{ id: 'TAX', name: 'Tax' }] });
+    const apply = (body: object) => call('post', '/consultants', { host: made.host, user: customer }, { ...application, ...body });
+    expect((await apply({ consultationFee: 10, currency: 'EUR' })).text).toContain('EUR are not offered');
+    expect((await apply({ consultationFee: 10.5 })).text).toContain('no decimals');
+    expect((await apply({ consultationFee: 5000 })).status).toBe(201);
+    expect(await db.consultant.findFirst({ where: { userId: customer } })).toMatchObject({ currency: 'JPY' });
+  });
+
+  it('takes bookings only from the countries of the site', async () => {
+    const made = await tenant();
+    const owner = await member(made.id);
+    const free = await consultant(made.id, 'USD', 0);
+    const customer = await person(made.id);
+    const book = (hour: number) => call('post', '/appointments', { host: made.host, user: customer }, { consultantId: free.id, scheduledAt: inThreeDays(hour) });
+    const move = (country: string) => call('patch', '/users/me', { host: made.host, user: customer }, { country });
+    expect((await book(9)).status).toBe(201);
+    expect((await call('patch', `/tenants/${made.id}`, { user: owner.userId }, { countries: ['IN', 'NP'] })).status).toBe(200);
+    expect((await call('get', '/settings', { host: made.host })).body.countries).toEqual(['IN', 'NP']);
+    expect((await book(10)).text).toContain('choose your country');
+    await move('US');
+    expect((await book(10)).text).toContain('not offered in United States');
+    await move('NP');
+    expect((await book(10)).status).toBe(201);
+  });
+
+  it('keeps currencies behind their permission and limit', async () => {
+    const top = await tenant();
+    const made = await tenant(top.path, top.id);
+    const { userId } = await member(made.id);
+    const boss = await person(MAIN_TENANT_ID, 'SUPER_ADMIN');
+    const permit = (tenantId: string, data: object) => db.tenantPermission.updateMany({ where: { tenantId, area: 'currencies' }, data });
+    await permit(top.id, { limits: { allowed: ['INR', 'JPY'] } });
+    for (const user of [userId, boss]) expect((await change(user, made.id, currencies('INR', 'USD'))).text).toContain('Not allowed for this tenant: USD');
+    expect((await change(userId, made.id, currencies('INR'))).status).toBe(200);
+    expect((await call('get', '/settings', { host: made.host })).body.currencies).toEqual([{ code: 'INR' }]);
+    await permit(made.id, { level: 'VIEW' });
+    expect((await change(userId, made.id, currencies('JPY'))).status).toBe(403);
   });
 });

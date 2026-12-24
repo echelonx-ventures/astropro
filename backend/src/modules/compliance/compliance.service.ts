@@ -20,6 +20,7 @@ const EXPORT = {
   phone: true,
   role: true,
   timezone: true,
+  country: true,
   locale: true,
   currency: true,
   twoFactorEnabled: true,

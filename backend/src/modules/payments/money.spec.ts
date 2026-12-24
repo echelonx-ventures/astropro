@@ -1,4 +1,4 @@
-import { fromMinorUnits, roundPrice, toMinorUnits } from './money';
+import { amountProblem, moneyText, fromMinorUnits, roundPrice, toMinorUnits } from './money';
 
 describe('money', () => {
   it.each([
@@ -16,4 +16,11 @@ describe('money', () => {
     expect(roundPrice('99.50', 'JPY').toString()).toBe('100');
     expect(roundPrice('99.505', 'USD').toString()).toBe('99.51');
   });
+});
+
+it('says when an amount is too exact for its currency', () => {
+  expect([amountProblem(10.5, 'INR'), amountProblem(10, 'JPY')]).toEqual([null, null]);
+  expect(amountProblem(10.555, 'INR')).toContain('up to 2');
+  expect(amountProblem(10.5, 'JPY')).toContain('no decimals');
+  expect([moneyText(10, 'JPY'), moneyText(10, 'EUR')]).toEqual(['10 JPY', '10.00 EUR']);
 });

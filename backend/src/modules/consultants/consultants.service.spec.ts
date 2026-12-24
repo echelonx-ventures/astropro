@@ -13,6 +13,10 @@ import { NotificationsService } from '../notifications/notifications.service';
  * feature.enable_reviews is true. After creation the consultant's
  * ratingAvg/ratingCount must be recomputed from all published reviews.
  */
+const requireCurrency = (code: string) => {
+  if (!['USD', 'JPY'].includes(code)) throw new Error('not offered');
+};
+
 describe('ConsultantsService.createReview', () => {
   let service: ConsultantsService;
 
@@ -24,7 +28,7 @@ describe('ConsultantsService.createReview', () => {
   };
 
   const mockPlatformSettings = {
-    getBoolean: jest.fn().mockResolvedValue(true), fieldIds: () => ['LEGAL', 'TAX'], fieldName: (id: string) => id, requireField: (id: string) => ({ id, name: id, needsLicence: id === 'LEGAL' }),
+    getBoolean: jest.fn().mockResolvedValue(true), fieldIds: () => ['LEGAL', 'TAX'], currencyCodes: () => ['USD', 'JPY'], defaultCurrency: () => 'USD', requireCurrency, fieldName: (id: string) => id, requireField: (id: string) => ({ id, name: id, needsLicence: id === 'LEGAL' }),
     getNumber: jest.fn().mockResolvedValue(50),
     getString: jest.fn().mockImplementation((_k: string, d: string) => Promise.resolve(d)),
   };
@@ -233,7 +237,7 @@ describe('ConsultantsService review listing honours feature flag', () => {
       platformSetting: { findUnique: jest.fn(), upsert: jest.fn() },
     };
     const mockPlatformSettings = {
-      getBoolean: jest.fn().mockResolvedValue(false), fieldIds: () => ['LEGAL', 'TAX'], fieldName: (id: string) => id, requireField: (id: string) => ({ id, name: id, needsLicence: id === 'LEGAL' }),
+      getBoolean: jest.fn().mockResolvedValue(false), fieldIds: () => ['LEGAL', 'TAX'], currencyCodes: () => ['USD', 'JPY'], defaultCurrency: () => 'USD', requireCurrency, fieldName: (id: string) => id, requireField: (id: string) => ({ id, name: id, needsLicence: id === 'LEGAL' }),
       getNumber: jest.fn().mockResolvedValue(50),
       getString: jest.fn().mockImplementation((_k: string, d: string) => Promise.resolve(d)),
     };
@@ -277,7 +281,7 @@ describe('ConsultantsService.findAll', () => {
         ConsultantsService,
         { provide: EarningsService, useValue: {} },
         { provide: PrismaService, useValue: mockPrisma },
-        { provide: PlatformSettingsService, useValue: { getBoolean: jest.fn().mockResolvedValue(true), fieldIds: () => ['LEGAL', 'TAX'], fieldName: (id: string) => id, requireField: (id: string) => ({ id, name: id, needsLicence: id === 'LEGAL' }) } },
+        { provide: PlatformSettingsService, useValue: { getBoolean: jest.fn().mockResolvedValue(true), fieldIds: () => ['LEGAL', 'TAX'], currencyCodes: () => ['USD', 'JPY'], defaultCurrency: () => 'USD', requireCurrency, fieldName: (id: string) => id, requireField: (id: string) => ({ id, name: id, needsLicence: id === 'LEGAL' }) } },
         { provide: NotificationsService, useValue: { queueNotification: jest.fn() } },
       ],
     }).compile();
@@ -299,7 +303,18 @@ describe('ConsultantsService.findAll', () => {
     await service.findAll({ ...baseParams, sortBy: 'price', sortOrder: 'asc' });
     const args = mockPrisma.consultant.findMany.mock.calls[0][0];
     expect(Array.isArray(args.orderBy)).toBe(true);
-    expect(args.orderBy).toEqual([{ consultationFee: 'asc' }]);
+    expect(args.orderBy).toEqual([{ currency: 'asc' }, { consultationFee: 'asc' }]);
+  });
+
+  it('lists only prices in currencies of the site, and compares amounts only within one', async () => {
+    const wanted = async (query: object) => {
+      await service.findAll(query as any);
+      return mockPrisma.consultant.findMany.mock.calls.at(-1)[0].where.currency;
+    };
+    expect(await wanted({})).toEqual({ in: ['USD', 'JPY'] });
+    expect(await wanted({ currency: 'JPY' })).toEqual({ in: ['JPY'] });
+    expect(await wanted({ maxPrice: 100 })).toEqual({ in: ['USD'] });
+    expect(await wanted({ currency: 'EUR' })).toEqual({ in: [] });
   });
 
   it('passes orderBy as an array when sorting by experience', async () => {

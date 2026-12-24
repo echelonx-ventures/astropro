@@ -42,6 +42,11 @@ export class AiService {
     }
   }
 
+  private async requireCountry(userId: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { country: true } });
+    this.platformSettings.requireCountry(user?.country ?? null);
+  }
+
   private get provider(): 'openrouter' | 'openai' | null {
     if (this.config.get<string>('ai.openrouterApiKey')) return 'openrouter';
     if (this.config.get<string>('ai.openaiApiKey')) return 'openai';
@@ -58,6 +63,7 @@ export class AiService {
   async createSession(userId: string, dto: CreateSessionDto) {
     await this.assertEnabled();
     this.platformSettings.requireField(dto.domain, 'aiChat');
+    await this.requireCountry(userId);
     return this.prisma.aiChatSession.create({
       data: {
         userId,
@@ -108,6 +114,7 @@ export class AiService {
       throw new BadRequestException('Chat session is archived');
     }
     this.platformSettings.requireField(session.domain, 'aiChat');
+    await this.requireCountry(userId);
 
     // The newest ones, or a long chat would never get to the new question.
     const latest = await this.prisma.aiChatMessage.findMany({

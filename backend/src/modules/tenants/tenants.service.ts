@@ -7,9 +7,11 @@ import { PrismaService } from '../../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { EmailProvider } from '../notifications/providers/channel.providers';
 import { CreateTenantDto, InviteDto, SetPermissionDto, UpdateTenantDto } from './dto';
-import { Area, AreaId, AREAS, findArea, isAtLeast, isCountry, Limits, NOTHING, readLimits, reasonAgainst } from './permissions';
+import { Area, AreaId, AREAS, findArea, isAtLeast, Limits, NOTHING, readLimits, reasonAgainst } from './permissions';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
-import { type Field, PRESETS } from '../platform-settings/starter-data';
+import { type Currency, Field, PRESETS } from '../platform-settings/starter-data';
+import { isOn } from '../platform-settings/lists';
+import { isCountry } from '../../common/countries';
 import { AREA_GROUPS, groupOf, SETTINGS } from '../platform-settings/settings-catalog';
 import { DocumentsService } from '../documents/documents.service';
 import { idsInPath, RESERVED_SLUGS, statusOf, TenantSites } from '../../database/tenant-sites.service';
@@ -416,8 +418,8 @@ export class TenantsService {
     if (countries) {
       const wrong = countries.filter((code) => !isCountry(code));
       if (wrong.length) throw new BadRequestException(`Not a country code: ${wrong.join(', ')}`);
-      // Binding for everybody but the Super Admin, whose access has no limits.
-      const { allowed } = access.isSuperAdmin ? {} as Limits : permissionOf(access.chain, 'countries').limits;
+      // Binding for everybody: a site never works outside its limit, so a Super Admin changes the limit first.
+      const { allowed } = permissionOf(access.chain, 'countries').limits;
       const outside = Array.isArray(allowed) ? countries.filter((code) => !allowed.includes(code)) : [];
       if (outside.length) throw new ForbiddenException(`Not allowed for this tenant: ${outside.join(', ')}`);
     }
@@ -429,8 +431,14 @@ export class TenantsService {
     }
     const { maxFields } = access.isSuperAdmin ? ({} as Limits) : permissionOf(access.chain, 'fields').limits;
     const fields = checked.find(({ setting }) => setting.key === 'fields.list')?.value as Field[] | null | undefined;
-    if (typeof maxFields === 'number' && fields && fields.filter(({ isOn }) => isOn !== false).length > maxFields) {
+    if (typeof maxFields === 'number' && fields && fields.filter(isOn).length > maxFields) {
       throw new ForbiddenException(`At most ${maxFields} fields can be switched on here`);
+    }
+    const { allowed: allowedCurrencies } = permissionOf(access.chain, 'currencies').limits;
+    const currencies = checked.find(({ setting }) => setting.key === 'currencies.list')?.value as Currency[] | null | undefined;
+    if (Array.isArray(allowedCurrencies) && currencies) {
+      const outside = currencies.filter((currency) => isOn(currency) && !allowedCurrencies.includes(currency.code)).map(({ code }) => code);
+      if (outside.length) throw new ForbiddenException(`Not allowed for this tenant: ${outside.join(', ')}`);
     }
     const given = company && Object.fromEntries(Object.entries(company).filter(([, value]) => value !== undefined));
     return {

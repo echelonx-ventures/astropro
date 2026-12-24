@@ -3,6 +3,7 @@ import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
 import { Prisma } from '@prisma/client';
+import { CURRENCIES } from '../payments/money';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { SearchConsultantsDto } from './dto/search.dto';
 
@@ -54,6 +55,7 @@ export class ElasticsearchService {
           bio: { type: 'text' },
           skills: { type: 'text' },
           price: { type: 'float' },
+          currency: { type: 'keyword' },
           rating: { type: 'float' },
           status: { type: 'keyword' },
         },
@@ -99,6 +101,7 @@ export class ElasticsearchService {
       bio: c.bio ?? '',
       skills: c.specialties.map((s) => s.name).join(' '),
       price: Number(c.hourlyRate),
+      currency: c.currency,
       rating: Number(c.ratingAvg),
       status: c.verificationStatus,
     }));
@@ -115,6 +118,7 @@ export class ElasticsearchService {
   async searchConsultants(dto: SearchConsultantsDto) {
     const page = dto.page ?? 1;
     const limit = dto.limit ?? 20;
+    const currencies = this.settings.currencyCodes();
     const domain = this.settings.fieldIds().filter((id) => !dto.domain || id === dto.domain);
 
     if (this.enabled) {
@@ -125,6 +129,7 @@ export class ElasticsearchService {
           query: {
             bool: {
               must: dto.q ? [{ match: { name: dto.q } }, { match: { bio: dto.q } }, { match: { skills: dto.q } }] : [{ match_all: {} }],
+              must_not: [{ terms: { currency: CURRENCIES.filter((code) => !currencies.includes(code)) } }],
               filter: [
                 { terms: { domain } },
                 ...(dto.minPrice != null ? [{ range: { price: { gte: dto.minPrice } } }] : []),
@@ -144,6 +149,7 @@ export class ElasticsearchService {
     const where: Prisma.ConsultantWhereInput = {
       isAvailable: true,
       domain: { in: domain },
+      currency: { in: currencies },
       ...(dto.minPrice != null ? { hourlyRate: { gte: dto.minPrice } } : {}),
       ...(dto.minRating != null ? { ratingAvg: { gte: dto.minRating } } : {}),
     };
@@ -170,6 +176,7 @@ export class ElasticsearchService {
         domain: c.domain,
         name: `${c.user.firstName} ${c.user.lastName}`,
         price: Number(c.hourlyRate),
+        currency: c.currency,
         rating: Number(c.ratingAvg),
         status: c.verificationStatus,
       })),
