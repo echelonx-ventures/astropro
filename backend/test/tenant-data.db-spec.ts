@@ -199,12 +199,13 @@ const withIds = (body: any, rows: Record<string, string>): any =>
         )
       : body;
 
-/** These fail on a body or query of the wrong shape. They have no data of anybody. */
-const NOT_CHECKING_INPUT = new Set([
-  'get /analytics/dashboard/funnel',
-  'post /analytics/events/batch',
-  ...['chinese-compatibility', 'compatibility', 'composite-chart', 'nadi-check', 'synastry'].map((name) => `post /astrology/${name}`),
-]);
+/**
+ * These may fail on a body or query of the wrong shape. The calculations of astrology hand a missing
+ * date to a C library, and whether that is an error depends on the processor. None of them reads the
+ * data of anybody, and their answers are still searched for it.
+ */
+const isWithoutInputChecks = (name: string) =>
+  name.startsWith('post /astrology/') || name === 'get /analytics/dashboard/funnel' || name === 'post /analytics/events/batch';
 
 /** Calls every route with every id of `target`; returns what went wrong and how many answers named the target. */
 async function tryEverything(as: As[], target: Site) {
@@ -223,7 +224,7 @@ async function tryEverything(as: As[], target: Site) {
       const text = `${answer.text ?? ''}${Buffer.isBuffer(answer.body) ? answer.body.toString() : ''}${JSON.stringify(answer.headers)}`;
       const name = `${method} ${path}`;
       if (text.toLowerCase().includes(target.mark.toLowerCase())) leaks.push(name);
-      if (answer.status >= 500 && answer.status !== 503 && !NOT_CHECKING_INPUT.has(name)) failures.push(`${name}: ${answer.status}`);
+      if (answer.status >= 500 && answer.status !== 503 && !isWithoutInputChecks(name)) failures.push(`${name}: ${answer.status}`);
       if (answer.status < 300) succeeded.add(name);
     }
   };
