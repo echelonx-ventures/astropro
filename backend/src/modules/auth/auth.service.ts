@@ -337,15 +337,7 @@ export class AuthService {
     const frontendUrl = siteUrl(this.configService);
     const resetUrl = `${frontendUrl}/reset-password?token=${resetToken}`;
 
-    await this.notificationsService.sendTemplatedEmail(
-      user.id,
-      'password-reset',
-      {
-        firstName: user.firstName,
-        resetUrl,
-        expiryHours: 1,
-      },
-    ).catch((err) => {
+    await this.notificationsService.queueMessage(user.id, 'password_reset', { link: resetUrl, hours: 1 }).catch((err) => {
       // Logged in every environment (a silent failure here locks users out);
       // only the user id is logged, never the email address or the token.
       console.error(`Password reset email could not be queued for user ${user.id}: ${(err as Error).message}`);
@@ -407,9 +399,6 @@ export class AuthService {
     await this.audit(userId, 'PASSWORD_CHANGED');
   }
 
-  /**
-   * Send welcome email to newly registered user
-   */
   private async sendVerificationEmail(user: Pick<User, 'id' | 'email' | 'firstName'>): Promise<void> {
     const token = randomBytes(32).toString('hex');
     await this.redis.setex(
@@ -421,11 +410,7 @@ export class AuthService {
     const verifyUrl = `${frontendUrl}/verify-email?token=${token}`;
     // Usually no email is set up during development.
     if (process.env.NODE_ENV === 'development') console.log(`Email confirmation link: ${verifyUrl}`);
-    await this.notificationsService.sendTemplatedEmail(user.id, 'verify-email', {
-      firstName: user.firstName,
-      verifyUrl,
-      expiryHours: EMAIL_LINK_HOURS,
-    });
+    await this.notificationsService.queueMessage(user.id, 'verify_email', { link: verifyUrl, hours: EMAIL_LINK_HOURS });
   }
 
   async resendVerificationEmail(userId: string): Promise<void> {
@@ -447,17 +432,8 @@ export class AuthService {
     if (count === 0) return;
 
     await this.audit(userId, 'EMAIL_VERIFIED');
-    const { firstName } = await this.requireUser(userId);
-    await this.sendWelcomeEmail(userId, firstName, email).catch((err: Error) =>
+    await this.notificationsService.queueMessage(userId, 'welcome').catch((err: Error) =>
       console.error(`Welcome email could not be sent to user ${userId}: ${err.message}`),
-    );
-  }
-
-  private async sendWelcomeEmail(userId: string, firstName: string, email: string): Promise<void> {
-    await this.notificationsService.sendTemplatedEmail(
-      userId,
-      'welcome',
-      { firstName, email },
     );
   }
 

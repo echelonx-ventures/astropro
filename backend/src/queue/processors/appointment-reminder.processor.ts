@@ -31,7 +31,12 @@ export class AppointmentReminderProcessor extends TenantWorker<AppointmentRemind
     // user id. Also skip reminders for appointments cancelled since queueing.
     const appointment = await this.prisma.appointment.findUnique({
       where: { id: appointmentId },
-      select: { status: true, consultant: { select: { userId: true } } },
+      select: {
+        status: true,
+        bookingReference: true,
+        scheduledAt: true,
+        consultant: { select: { userId: true, user: { select: { firstName: true, lastName: true } } } },
+      },
     });
     if (!appointment) {
       this.logger.warn(`Appointment ${appointmentId} no longer exists; reminder skipped`);
@@ -42,29 +47,19 @@ export class AppointmentReminderProcessor extends TenantWorker<AppointmentRemind
       return;
     }
 
-    const title = type === '24h' ? 'Appointment Tomorrow' : 'Appointment in 1 Hour';
+    const values = { reference: appointment.bookingReference, time: { time: appointment.scheduledAt.toISOString() } };
     const data = { appointmentId, scheduledAt, meetingUrl, reminderType: type };
+    const { user } = appointment.consultant;
 
     await this.notificationsService.dispatch({
       userId,
-      type: `appointment_reminder_${type}`,
-      title,
-      body: type === '24h'
-        ? `Your appointment is scheduled for tomorrow. ${meetingUrl ? 'Join via the meeting link.' : ''}`.trim()
-        : `Your appointment starts in 1 hour. ${meetingUrl ? 'Click to join now.' : ''}`.trim(),
+      message: { id: `appointment_reminder_${type}`, values: { ...values, consultant: `${user.firstName} ${user.lastName}` } },
       data,
-      channels: ['in_app', 'email'],
     });
-
     await this.notificationsService.dispatch({
       userId: appointment.consultant.userId,
-      type: `appointment_reminder_${type}_consultant`,
-      title,
-      body: type === '24h'
-        ? 'You have an appointment scheduled for tomorrow.'
-        : 'Your appointment starts in 1 hour.',
+      message: { id: `appointment_reminder_${type}_consultant`, values },
       data,
-      channels: ['in_app', 'email'],
     });
 
     this.logger.log(`Sent ${type} reminders for appointment ${appointmentId}`);

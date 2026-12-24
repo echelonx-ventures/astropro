@@ -12,7 +12,7 @@ describe('AiService and fields', () => {
     const requireField = jest.fn((id: string, use: string) => {
       if (id !== 'PETS' || use !== 'aiChat') throw new NotFoundException('This is not offered here');
     });
-    return { db, service: new AiService(db, {} as any, { getBoolean: async () => true, requireField, requireCountry, languageFor: (code: string) => code, fieldName: (id: string) => id } as any), requireCountry };
+    return { db, service: new AiService(db, { get: () => 'Site' } as any, { getBoolean: async () => true, requireField, requireCountry, languageFor: (code: string) => code, fieldName: (id: string) => id, instructionsFor: () => ({ general: 'Be brief.', field: 'You know pets.', rules: 'Never bite.' }) } as any), requireCountry };
   }
 
   it('starts a chat only for a field that has it', async () => {
@@ -26,10 +26,15 @@ describe('AiService and fields', () => {
     const { db, service } = setup();
     db.aiChatSession.findFirst = async () => ({ id: 's', status: 'ACTIVE', domain: 'PETS' });
     db.aiChatMessage.findMany = async () => [];
-    db.promptTemplate = { findFirst: async () => null };
     const complete = jest.spyOn(service as any, 'complete').mockRejectedValue(new Error('enough'));
     await expect(service.sendMessage('u', 's', { content: 'Hi' })).rejects.toThrow('enough');
-    expect(complete.mock.calls[0][0]).toContain('Answer in Hindi');
+    const prompt = complete.mock.calls[0][0] as string;
+    expect(prompt).toContain('Answer in Hindi');
+    // The platform has the last word.
+    const places = ['PETS', 'Be brief.', 'You know pets.', 'Never bite.'].map((text) => prompt.indexOf(text));
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(places).not.toContain(-1);
+    expect(prompt.endsWith('Never bite.')).toBe(true);
   });
 
   it('is only for customers from where the site works', async () => {

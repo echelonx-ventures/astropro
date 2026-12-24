@@ -1,3 +1,5 @@
+import type { MessageId } from '../messages/catalog';
+import type { Values } from '../messages/render';
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
@@ -355,12 +357,7 @@ export class ConsultantsService {
       verifiedBy: adminId,
       rejectionReason: null,
     });
-    this.notify(
-      consultant.userId,
-      'CONSULTANT_VERIFIED',
-      'Your consultant application was approved',
-      'Your profile is now in the directory and customers can book you.',
-    );
+    this.notify(consultant.userId, 'consultant_verified');
     return consultant;
   }
 
@@ -369,12 +366,7 @@ export class ConsultantsService {
       verificationStatus: VerificationStatus.REJECTED,
       rejectionReason: reason,
     });
-    this.notify(
-      consultant.userId,
-      'CONSULTANT_REJECTED',
-      'Your consultant application was not approved',
-      `Reason: ${reason}. You can correct your application and send it again.`,
-    );
+    this.notify(consultant.userId, 'consultant_rejected', { reason });
     return consultant;
   }
 
@@ -407,8 +399,8 @@ export class ConsultantsService {
   }
 
   /** A message that cannot be queued must not undo what happened. */
-  private notify(userId: string, type: string, title: string, body: string) {
-    this.notifications.queueNotification(userId, type, title, body, {}, ['in_app', 'email']).catch(() => undefined);
+  private notify(userId: string, id: MessageId, values: Values = {}) {
+    this.notifications.queueMessage(userId, id, values).catch(() => undefined);
   }
 
   /**
@@ -722,14 +714,7 @@ export class ConsultantsService {
 
     // Notify the consultant in-app; a queue failure must not fail the review.
     this.notifications
-      .queueNotification(
-        consultant.userId,
-        'REVIEW_CREATED',
-        'New review received',
-        `You received a ${dto.rating}-star review.`,
-        { consultantId, reviewId: review.id, rating: dto.rating },
-        ['in_app'],
-      )
+      .queueMessage(consultant.userId, 'review_created', { stars: dto.rating }, { consultantId, reviewId: review.id, rating: dto.rating })
       .catch(() => undefined);
 
     return review;

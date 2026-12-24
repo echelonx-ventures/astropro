@@ -15,7 +15,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { AppointmentStatus, Payment, PaymentGateway, PaymentStatus, PaymentType, Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
-import { NotificationJob, PaymentRetryJob, QueueService } from '../../queue/queue.service';
+import { NotificationJob, TextJob, PaymentRetryJob, QueueService } from '../../queue/queue.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { CreateCheckoutDto, ListPaymentsQueryDto } from './dto/payment.dto';
 import { roundPrice } from './money';
@@ -290,20 +290,13 @@ export class PaymentsService {
       await this.refundOrRetry(await this.reload(payment.id));
       return;
     }
-    const amount = `${payment.amount} ${payment.currency}`;
+    const { bookingReference: reference, scheduledAt } = result.appointment;
     const data = { appointmentId: result.appointment.id, paymentId: payment.id };
-    await this.notify({
-      userId: payment.userId,
-      type: 'payment_received',
-      title: 'Payment received',
-      body: `We received your payment of ${amount}. Your appointment ${result.appointment.bookingReference} is confirmed.`,
-      data,
-    });
+    const amount = { amount: String(payment.amount), currency: payment.currency };
+    await this.notify({ userId: payment.userId, message: { id: 'payment_received', values: { amount, reference } }, data });
     await this.notify({
       userId: result.appointment.consultant.userId,
-      type: 'appointment_confirmed',
-      title: 'New confirmed appointment',
-      body: `Appointment ${result.appointment.bookingReference} has been paid for and is confirmed.`,
+      message: { id: 'appointment_confirmed', values: { reference, time: { time: scheduledAt.toISOString() } } },
       data,
     });
   }
@@ -313,7 +306,7 @@ export class PaymentsService {
     await tx.$queryRaw`SELECT id FROM appointments WHERE id = ${id} FOR UPDATE`;
     return tx.appointment.findUnique({
       where: { id },
-      select: { id: true, status: true, bookingReference: true, consultant: { select: { userId: true } } },
+      select: { id: true, status: true, bookingReference: true, scheduledAt: true, consultant: { select: { userId: true } } },
     });
   }
 
@@ -499,9 +492,7 @@ export class PaymentsService {
     }
     await this.notify({
       userId: payment.userId,
-      type: 'payment_refunded',
-      title: 'Refund sent',
-      body: `We refunded ${payment.amount} ${payment.currency}. It can take a few days to appear in your account.`,
+      message: { id: 'payment_refunded', values: { amount: { amount: String(payment.amount), currency: payment.currency } } },
       data: { appointmentId: payment.appointmentId, paymentId: payment.id },
     });
   }
@@ -583,6 +574,7 @@ export class PaymentsService {
             title: 'A payment needs your attention',
             body: `Payment ${paymentReference}: ${problem}`,
             data: { paymentId: id },
+            channels: ['in_app', 'email'],
             priority: 'high',
           });
         }
@@ -593,11 +585,11 @@ export class PaymentsService {
   }
 
   /** A message that cannot be queued must not undo a payment. */
-  private async notify(job: Omit<NotificationJob, 'channels'>): Promise<void> {
+  private async notify(job: NotificationJob): Promise<void> {
     try {
-      await this.queueService.addNotification({ ...job, channels: ['in_app', 'email'] });
+      await this.queueService.addNotification(job);
     } catch (error) {
-      this.logger.error(`Notification ${job.type} could not be queued: ${(error as Error).message}`);
+      this.logger.error(`Notification ${job.message?.id ?? (job as TextJob).type} could not be queued: ${(error as Error).message}`);
     }
   }
 }

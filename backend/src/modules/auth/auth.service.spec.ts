@@ -56,7 +56,7 @@ const mockSession = {
   }),
 };
 const mockConfig = { get: jest.fn() };
-const mockNotifications = { sendTemplatedEmail: jest.fn().mockResolvedValue(undefined) };
+const mockNotifications = { queueMessage: jest.fn().mockResolvedValue(undefined) };
 const mockCrypto = {
   encrypt: jest.fn((plain: string) => ({ iv: 'test-iv', tag: 'test-tag', data: Buffer.from(plain).toString('base64') })),
   decrypt: jest.fn((encrypted: any) => Buffer.from(encrypted.data, 'base64').toString('utf8')),
@@ -199,9 +199,9 @@ describe('AuthService', () => {
       mockPrisma.user.findUnique.mockResolvedValue(user);
       await service.resendVerificationEmail(user.id);
 
-      const [, template, data] = mockNotifications.sendTemplatedEmail.mock.calls.at(-1);
-      expect(template).toBe('verify-email');
-      const token = new URL(data.verifyUrl).searchParams.get('token')!;
+      const [, template, data] = mockNotifications.queueMessage.mock.calls.at(-1);
+      expect(template).toBe('verify_email');
+      const token = new URL(data.link).searchParams.get('token')!;
       const [key, , stored] = mockRedis.setex.mock.calls.at(-1);
       expect(key).toBe(`verify_email:${createHash('sha256').update(token).digest('hex')}`);
 
@@ -213,7 +213,7 @@ describe('AuthService', () => {
         where: { id: user.id, email: user.email, emailVerifiedAt: null },
         data: { emailVerifiedAt: expect.any(Date) },
       });
-      expect(mockNotifications.sendTemplatedEmail.mock.calls.at(-1)[1]).toBe('welcome');
+      expect(mockNotifications.queueMessage.mock.calls.at(-1)[1]).toBe('welcome');
     });
 
     it('refuses an unknown or expired link', async () => {
@@ -222,10 +222,10 @@ describe('AuthService', () => {
     });
 
     it('sends nothing when the address is confirmed already', async () => {
-      mockNotifications.sendTemplatedEmail.mockClear();
+      mockNotifications.queueMessage.mockClear();
       mockPrisma.user.findUnique.mockResolvedValueOnce(makeUser({ emailVerifiedAt: new Date() }));
       await service.resendVerificationEmail(user.id);
-      expect(mockNotifications.sendTemplatedEmail).not.toHaveBeenCalled();
+      expect(mockNotifications.queueMessage).not.toHaveBeenCalled();
     });
   });
 

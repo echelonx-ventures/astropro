@@ -1,3 +1,4 @@
+import { describeMessageKey, isMessageKey, messageProblem } from '../messages/catalog';
 import { LANGUAGES, languageName } from '../../common/languages';
 
 /** By language and key: a text, or null for the one that comes with the website. */
@@ -25,6 +26,11 @@ export function textsProblem(texts: unknown): string | null {
       if (!key.trim() || key.length > LONGEST_KEY) return `${at}: this original cannot be translated`;
       if (text === null) continue;
       if (typeof text !== 'string' || !text.trim() || text.length > LONGEST_TEXT) return `${at} must be text of up to ${LONGEST_TEXT} characters`;
+      if (isMessageKey(key)) {
+        const problem = messageProblem(key, text);
+        if (problem) return `${languageName(language)}, ${problem}`;
+        continue;
+      }
       if (!isFingerprint(key) && parts(key) !== parts(text)) return `${at} has to keep ${parts(key) || 'the text without {…} and <…>'}`;
     }
   }
@@ -37,7 +43,7 @@ export function textsForLog(texts: Texts): Record<string, unknown> {
     Object.entries(texts).map(([language, changes]) => {
       const entries = Object.entries(changes);
       const isShort = entries.length <= 5 && entries.every(([key, text]) => !isFingerprint(key) && (text ?? '').length <= 200);
-      const line = entries.map(([key, text]) => `"${key}": ${text === null ? 'removed' : `"${text}"`}`).join(', ');
+      const line = entries.map(([key, text]) => `${isMessageKey(key) ? describeMessageKey(key) : `"${key}"`}: ${text === null ? 'removed' : `"${text}"`}`).join(', ');
       return [`Texts in ${languageName(language)}`, isShort ? line : `${entries.length} changed`];
     }),
   );

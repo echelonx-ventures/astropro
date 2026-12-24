@@ -7,7 +7,7 @@ import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagg
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import {
-  AddDomainDto, ChangeServicesDto, CreateTenantDto, DecideDto, InviteDto, MoveTenantDto, SetMainAddressDto, SetMemberPermissionDto, SetPermissionDto, SetSlugDto, SetStatusDto, UpdateTenantDto, VisitDto,
+  AddDomainDto, ChangeServicesDto, CreateTenantDto, DecideDto, InviteDto, MoveTenantDto, PreviewMessageDto, SetMainAddressDto, SetMemberPermissionDto, SetPermissionDto, SetSlugDto, SetStatusDto, UpdateTenantDto, VisitDto,
 } from './dto';
 import { PRESETS } from '../platform-settings/starter-data';
 import { MAX_AVATAR_BYTES } from '../users/users.controller';
@@ -202,6 +202,27 @@ export class TenantsController {
   @ApiOperation({ summary: 'Its own texts in one language; PATCH the tenant with "texts" to change them' })
   texts(@CurrentUser() user: Actor, @Id() id: string, @Param('language') language: string) {
     return this.tenants.listTexts(user, id, language);
+  }
+
+  @Get(':id/messages/:language')
+  @ApiOperation({ summary: 'Its messages in one language; PATCH the tenant with "texts" and "settings" to change them' })
+  messages(@CurrentUser() user: Actor, @Id() id: string, @Param('language') language: string) {
+    return this.tenants.listMessages(user, id, language);
+  }
+
+  @Post(':id/messages/:message/preview')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'How a message looks, also with texts that are not saved yet' })
+  previewMessage(@CurrentUser() user: Actor, @Id() id: string, @Param('message') message: string, @Body() dto: PreviewMessageDto) {
+    return this.tenants.previewMessage(user, id, message, dto);
+  }
+
+  @Post(':id/messages/:message/test')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 3_600_000 } })
+  @ApiOperation({ summary: 'Send an example to my own email address' })
+  testMessage(@CurrentUser() user: Actor, @Id() id: string, @Param('message') message: string, @Body() dto: PreviewMessageDto) {
+    return this.tenants.testMessage(user, id, message, dto);
   }
 
   @Post(':id/pictures')

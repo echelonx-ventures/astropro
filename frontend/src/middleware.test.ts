@@ -25,7 +25,7 @@ describe('middleware route guards', () => {
   });
 
   it('redirects unauthenticated users away from every nested /admin route', () => {
-    for (const path of ['/admin', '/admin/kyc', '/admin/emails/preview']) {
+    for (const path of ['/admin', '/admin/kyc', '/admin/settings']) {
       const res = middleware(makeRequest(path));
       expect(res.status).toBe(307);
       expect(res.headers.get('location')).toContain('/login');

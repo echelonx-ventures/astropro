@@ -150,14 +150,7 @@ export class MessagingService {
     if (recipientUserId) {
       const preview = body.length > 60 ? `${body.slice(0, 57)}...` : body;
       this.notifications
-        .queueNotification(
-          recipientUserId,
-          'NEW_MESSAGE',
-          'New message',
-          preview,
-          { conversationId, messageId: message.id },
-          ['in_app'],
-        )
+        .queueMessage(recipientUserId, 'new_message', { message: preview }, { conversationId, messageId: message.id })
         .catch(() => undefined);
     }
 
@@ -176,7 +169,7 @@ export class MessagingService {
     await this.prisma.notification.updateMany({
       where: {
         userId: callerUserId,
-        type: 'NEW_MESSAGE',
+        type: { in: ['new_message', 'NEW_MESSAGE'] },
         readAt: null,
         metadata: { path: ['conversationId'], equals: conversationId },
       },

@@ -6,12 +6,14 @@ import { Prisma, Tenant, TenantRole, TenantStatus } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { EmailProvider } from '../notifications/providers/channel.providers';
-import { CreateTenantDto, InviteDto, SetPermissionDto, UpdateTenantDto } from './dto';
+import { CreateTenantDto, InviteDto, PreviewMessageDto, SetPermissionDto, UpdateTenantDto } from './dto';
 import { Area, AreaId, AREAS, findArea, isAtLeast, Limits, NOTHING, readLimits, reasonAgainst } from './permissions';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { LANGUAGES } from '../../common/languages';
 import { type Currency, Field, type Language, PRESETS } from '../platform-settings/starter-data';
 import { isOn } from '../platform-settings/lists';
+import { COMMON_VALUES, describeMessageKey, isMessage, isMessageKey, messageOf } from '../messages/catalog';
+import { MessageWriter } from '../messages/message-writer.service';
 import { isCountry } from '../../common/countries';
 import { AREA_GROUPS, groupOf, SETTINGS } from '../platform-settings/settings-catalog';
 import { DocumentsService } from '../documents/documents.service';
@@ -46,6 +48,7 @@ export class TenantsService {
     private readonly settings: PlatformSettingsService,
     private readonly sites: TenantSites,
     private readonly documents: DocumentsService,
+    private readonly messages: MessageWriter,
   ) {
     this.mailer = new EmailProvider(config);
   }
@@ -147,7 +150,7 @@ export class TenantsService {
         .map(({ id, changes, createdAt }) => {
           const { settings = {}, texts = {}, ...others } = changes as Changes;
           const readable = Object.entries(settings).map(([key, value]) => ({ label: SETTINGS.get(key)?.label ?? key, type: SETTINGS.get(key)?.type ?? 'text', value }));
-          return { id, changes: others, settings: readable, texts, createdAt };
+          return { id, changes: others, settings: readable, texts: this.readableTexts(texts), createdAt };
         }),
       missing: this.missingToGoLive(full),
     };
@@ -377,8 +380,53 @@ export class TenantsService {
   async listTexts(actor: Actor, tenantId: string, language: string) {
     const access = await this.access.open(actor, tenantId);
     access.require('languages', 'VIEW');
-    if (!LANGUAGES.includes(language)) throw new NotFoundException('There is no such language');
+    this.requireLanguage(language);
     return this.settings.textsOf(tenantId, language);
+  }
+
+  /** Every message, with its words in one language: its own, the platform's and those of the code. */
+  async listMessages(actor: Actor, tenantId: string, language: string) {
+    const access = await this.access.open(actor, tenantId);
+    access.require('messages', 'VIEW');
+    this.requireLanguage(language);
+    return { ...this.messages.describe(language), ...(await this.settings.textsOf(tenantId, language, true)) };
+  }
+
+  /** How a message looks with texts that may not be saved yet. */
+  async previewMessage(actor: Actor, tenantId: string, id: string, { language, texts = {} }: PreviewMessageDto) {
+    const access = await this.access.open(actor, tenantId);
+    access.require('messages', 'VIEW');
+    return this.exampleOf(tenantId, id, language, texts);
+  }
+
+  /** Only to the own address, so that nobody else can be written to like this. */
+  async testMessage(actor: Actor, tenantId: string, id: string, { language, texts = {} }: PreviewMessageDto) {
+    const access = await this.access.open(actor, tenantId);
+    access.require('messages', 'PROPOSE');
+    const message = await this.exampleOf(tenantId, id, language, texts);
+    const { email } = await this.prisma.platform.user.findUniqueOrThrow({ where: { id: actor.id }, select: { email: true } });
+    const result = await this.sites.run(tenantId, async () => {
+      if (!this.mailer.isConfigured()) throw new BadRequestException('No email service is set up for this tenant yet');
+      return this.mailer.send(email, message.subject, message.plain, {}, { html: message.html });
+    });
+    if (!result.ok) throw new BadRequestException('The email service did not take the message. Check its key and the sender address');
+    return { sentTo: email };
+  }
+
+  private async exampleOf(tenantId: string, id: string, language: string, texts: Record<string, string>) {
+    if (!isMessage(id)) throw new NotFoundException('There is no such message');
+    this.requireLanguage(language);
+    if (!Object.keys(texts).every(isMessageKey)) throw new BadRequestException('Only the words of messages can be tried out');
+    this.settings.checkTexts({ [language]: texts });
+    const reader = { firstName: COMMON_VALUES.firstName, language, timeZone: 'UTC' };
+    const values = { ...messageOf(id).values, appointmentId: 'example' };
+    const link = messageOf(id).button?.opens === '{link}';
+    const message = await this.sites.run(tenantId, () => this.messages.write(id, { ...values, ...(link && { link: '/' }) }, reader, texts));
+    return { ...message, plain: MessageWriter.plain(message) };
+  }
+
+  private requireLanguage(language: string) {
+    if (!LANGUAGES.includes(language)) throw new NotFoundException('There is no such language');
   }
 
   /** Checked for viruses and stored like a profile picture. It is shown once a setting with it is saved. */
@@ -411,10 +459,24 @@ export class TenantsService {
     return this.settings.check(settings ?? {}, AREA_GROUPS);
   }
 
+  /** The words of a message are not those of the website. */
+  private areasOfTexts(texts: Changes['texts']): AreaId[] {
+    if (!texts) return [];
+    const keys = Object.values(this.settings.checkTexts(texts)).flatMap((changes) => Object.keys(changes));
+    const areas: AreaId[] = [...(keys.some(isMessageKey) ? (['messages'] as const) : []), ...(keys.some((key) => !isMessageKey(key)) ? (['languages'] as const) : [])];
+    return areas.length ? areas : ['languages'];
+  }
+
+  /** For whoever approves them. */
+  private readableTexts(texts: NonNullable<Changes['texts']>) {
+    const name = (key: string) => (isMessageKey(key) ? describeMessageKey(key) : key);
+    return Object.fromEntries(Object.entries(texts).map(([language, lines]) => [language, Object.fromEntries(Object.entries(lines).map(([key, text]) => [name(key), text]))]));
+  }
+
   private areasOf(changes: Changes): AreaId[] {
     const { name, company, countries, texts } = changes;
     const areas = this.settingChanges(changes).map(({ setting }) => groupOf(setting).area!);
-    return [...new Set([...(name !== undefined || company ? (['company'] as const) : []), ...(countries ? (['countries'] as const) : []), ...(texts ? (['languages'] as const) : []), ...areas])];
+    return [...new Set([...(name !== undefined || company ? (['company'] as const) : []), ...(countries ? (['countries'] as const) : []), ...this.areasOfTexts(texts), ...areas])];
   }
 
   /** As the history shows it: with labels, and without long texts. */

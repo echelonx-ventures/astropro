@@ -1,3 +1,5 @@
+import type { MessageId } from '../messages/catalog';
+import type { Values } from '../messages/render';
 import { randomUUID } from 'crypto';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -89,8 +91,8 @@ export class AdminService {
   }
 
   /** A message that cannot be queued must not undo what happened. */
-  private notify(userId: string, type: string, title: string, body: string, data: Record<string, unknown> = {}) {
-    this.notifications.queueNotification(userId, type, title, body, data, ['in_app', 'email']).catch(() => undefined);
+  private notify(userId: string, id: MessageId, values: Values, data: Record<string, unknown> = {}) {
+    this.notifications.queueMessage(userId, id, values, data).catch(() => undefined);
   }
 
   /** High-level platform counters. */
@@ -951,9 +953,8 @@ export class AdminService {
     );
     this.notify(
       payout.consultant.userId,
-      'PAYOUT_COMPLETED',
-      'Payout completed',
-      `Your payout ${payout.payoutReference} for ${payout.amount} ${payout.currency} has been transferred.`,
+      'payout_completed',
+      { reference: payout.payoutReference, amount: { amount: String(payout.amount), currency: payout.currency } },
       { payoutId, amount: payout.amount.toString(), currency: payout.currency },
     );
     return this.earnings.toListItem(payout);
@@ -971,10 +972,8 @@ export class AdminService {
     );
     this.notify(
       payout.consultant.userId,
-      'PAYOUT_CANCELLED',
-      'Payout cancelled',
-      `Your payout ${payout.payoutReference} for ${payout.amount} ${payout.currency} was cancelled: ${reason}. ` +
-        'You can request it again.',
+      'payout_cancelled',
+      { reference: payout.payoutReference, amount: { amount: String(payout.amount), currency: payout.currency }, reason },
       { payoutId },
     );
     return this.earnings.toListItem(payout);
@@ -1098,9 +1097,8 @@ export class AdminService {
     const kyc = await this.decideKyc(kycId, adminId, KycStatus.REJECTED, reviewNotes);
     this.notify(
       kyc.userId,
-      'KYC_REJECTED',
-      'A document needs to be sent again',
-      `We could not accept a document you sent. Reason: ${reviewNotes}`,
+      'kyc_rejected',
+      { reason: reviewNotes },
       { kycId },
     );
     return kyc;

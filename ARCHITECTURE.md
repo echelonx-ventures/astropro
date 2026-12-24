@@ -329,12 +329,6 @@ consultancy-platform/
 │   │   │   │   ├── sms.service.ts
 │   │   │   │   ├── push.service.ts
 │   │   │   │   ├── notification-queue.entity.ts
-│   │   │   │   ├── templates/
-│   │   │   │   │   ├── appointment-confirmation.hbs
-│   │   │   │   │   ├── appointment-reminder.hbs
-│   │   │   │   │   ├── payment-receipt.hbs
-│   │   │   │   │   ├── password-reset.hbs
-│   │   │   │   │   └── welcome.hbs
 │   │   │   │   └── dto/
 │   │   │   │       ├── send-notification.dto.ts
 │   │   │   │       └── notification-preferences.dto.ts
@@ -1153,21 +1147,6 @@ consultancy-platform/
 | created_at | TIMESTAMP WITH TIME ZONE | NOT NULL, DEFAULT NOW() | Message timestamp |
 
 **Index:** `idx_ai_messages_session` ON `ai_chat_messages(session_id, created_at)`
-
----
-
-### Table: `prompt_templates`
-| Column | Type | Constraints | Description |
-|--------|------|-------------|-------------|
-| id | UUID | PK, NOT NULL | Unique identifier |
-| name | VARCHAR(100) | UNIQUE, NOT NULL | Template identifier |
-| domain | VARCHAR(20) | NOT NULL | Enum: legal, astrology, medical, education, general |
-| system_prompt | TEXT | NOT NULL | System prompt template |
-| variables | JSONB | NOT NULL, DEFAULT '[]' | Available template variables |
-| version | INTEGER | NOT NULL, DEFAULT 1 | Template version |
-| is_active | BOOLEAN | NOT NULL, DEFAULT true | Active flag |
-| created_at | TIMESTAMP WITH TIME ZONE | NOT NULL, DEFAULT NOW() | Record creation timestamp |
-| updated_at | TIMESTAMP WITH TIME ZONE | NOT NULL, DEFAULT NOW() | Record update timestamp |
 
 ---
 
@@ -2591,7 +2570,6 @@ super_admin (Level 3)
 | use_ai_chat | ✅ | ✅ | ✅ |
 | view_own_chat_history | ✅ | ✅ | ✅ |
 | delete_own_chat_history | ✅ | ✅ | ✅ |
-| manage_prompt_templates | ✅ | ❌ | ❌ |
 | **Reviews** |
 | submit_review | ❌ | ❌ | ✅ |
 | view_reviews | ✅ | ✅ | ✅ |
@@ -2684,7 +2662,6 @@ export const PERMISSIONS = {
 
   // AI
   'ai:use': 'Use AI chat',
-  'ai:manage_templates': 'Manage prompt templates',
 
   // Reviews
   'reviews:submit': 'Submit reviews',
@@ -2928,7 +2905,6 @@ export const PERMISSIONS = {
 
 ### Settings (`/admin/settings`)
 - Platform configuration
-- Email template editor
 - Notification template editor
 - Payment gateway configuration
 - AI model configuration
@@ -2992,50 +2968,16 @@ export const PERMISSIONS = {
 
 ## 8.2 Prompt Engineering Layer
 
-### Prompt Template Structure
-```json
-{
-  "name": "legal_contract_review_v2",
-  "domain": "legal",
-  "system_prompt": "You are an expert legal consultant specializing in {specialty}. Your role is to provide accurate, helpful information about {topic}. Always include a disclaimer that your responses do not constitute formal legal advice. Be concise but thorough. Use clear language accessible to non-lawyers. Reference relevant legal principles when applicable.",
-  "variables": ["specialty", "topic"],
-  "temperature": 0.3,
-  "max_tokens": 1024,
-  "model": "gpt-4-turbo",
-  "safety_rules": ["no_specific_legal_advice", "always_disclaimer", "jurisdiction_aware"]
-}
-```
+The instructions are settings, not code. For every answer they are put together in this order:
 
-### Domain-Specific System Prompts
+1. what the assistant is and which field the chat is about,
+2. `ai.instructions` of the tenant, for every field,
+3. the entry of `ai.fields` for this field,
+4. the language of the customer,
+5. `ai.rules` of the platform, which no tenant can see or change.
 
-**Legal:**
-```
-You are a legal consultant AI specializing in {specialty}. Provide general legal information and guidance. 
-IMPORTANT: Always state that your responses are for informational purposes only and do not constitute legal advice. 
-Recommend consulting a licensed attorney for specific legal matters. Be aware of jurisdiction differences.
-```
-
-**Astrology:**
-```
-You are an astrology consultant AI. Provide astrology readings and insights based on {aspect}. 
-Be respectful of different belief systems. Use established astrological frameworks. 
-Acknowledge that astrology is a belief system and not scientifically proven.
-```
-
-**Medical:**
-```
-You are a medical information AI assistant. Provide general health information based on {condition}. 
-CRITICAL: Always include a medical disclaimer. State that you are not a substitute for professional medical advice, 
-diagnosis, or treatment. Never diagnose conditions. Recommend seeing a healthcare provider for medical concerns.
-Do not provide emergency guidance - direct users to emergency services for urgent situations.
-```
-
-**Education:**
-```
-You are an educational tutor AI specializing in {subject}. Provide clear explanations, examples, and practice suggestions. 
-Adapt your explanations to the user's level ({level}). Encourage learning and critical thinking. 
-Provide step-by-step solutions when appropriate.
-```
+A tenant without instructions of its own has those of the platform. The texts that a new
+installation starts with are in `backend/src/modules/platform-settings/starter-data.ts`.
 
 ## 8.3 Context Memory Implementation
 

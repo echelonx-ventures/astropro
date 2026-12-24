@@ -659,10 +659,12 @@ export interface Column {
   key: string;
   label: string;
   hint?: string;
-  type: 'text' | 'long' | 'lines' | 'choice' | 'boolean' | 'color' | 'image' | 'link' | 'code' | 'slug' | 'number' | 'currency' | 'language' | 'countries';
+  type: 'text' | 'long' | 'lines' | 'choice' | 'boolean' | 'color' | 'image' | 'link' | 'code' | 'slug' | 'number' | 'currency' | 'language' | 'countries' | 'field';
   max?: number;
   isRequired?: boolean;
   options?: string[];
+  /** How to call the options, where they are only codes. */
+  optionNames?: string[];
   default?: string | boolean;
 }
 
@@ -692,7 +694,7 @@ export interface SettingGroup {
   /** Has to be entered at the service. */
   address?: { label: string; urls: string[] };
   canTest?: boolean;
-  area?: 'brand' | 'pages' | 'fields' | 'currencies' | 'languages' | 'legal' | 'rules';
+  area?: 'brand' | 'pages' | 'fields' | 'currencies' | 'languages' | 'messages' | 'ai' | 'legal' | 'rules';
   presets?: Array<{ name: string; values: Record<string, SettingValue> }>;
   settings: Setting[];
 }

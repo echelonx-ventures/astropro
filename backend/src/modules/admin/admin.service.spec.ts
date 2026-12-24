@@ -29,7 +29,7 @@ describe('AdminService', () => {
     appointment: { count: jest.fn() },
     auditLog: { create: jest.fn() },
   };
-  const notifications = { queueNotification: jest.fn() };
+  const notifications = { queueMessage: jest.fn() };
   const earnings: any = {
     getBalances: jest.fn(async () => [{ currency: 'USD', available, inPayout: 0 }]),
     createPayout: jest.fn(),
@@ -49,7 +49,7 @@ describe('AdminService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    notifications.queueNotification.mockResolvedValue(undefined);
+    notifications.queueMessage.mockResolvedValue(undefined);
     db.appointment.count.mockResolvedValue(0);
     available = 0;
     payout = {
@@ -71,7 +71,7 @@ describe('AdminService', () => {
       expect(lastAudit()).toMatchObject({ action: 'PAYOUT_PROCESS', userId: 'admin' });
       await service.completePayout('p1', 'admin');
       expect(payout.status).toBe('COMPLETED');
-      expect(notifications.queueNotification.mock.calls[0].slice(0, 2)).toEqual(['u-c1', 'PAYOUT_COMPLETED']);
+      expect(notifications.queueMessage.mock.calls[0].slice(0, 2)).toEqual(['u-c1', 'payout_completed']);
     });
 
     it('lets only one of two admins complete it', async () => {
@@ -96,12 +96,12 @@ describe('AdminService', () => {
     it('is cancelled with a reason the consultant gets to see', async () => {
       await service.cancelPayout('p1', 'Wrong account', 'admin');
       expect(payout).toMatchObject({ status: 'CANCELLED', failureReason: 'Wrong account' });
-      expect(notifications.queueNotification.mock.calls[0][3]).toContain('Wrong account');
+      expect(notifications.queueMessage.mock.calls[0][2]).toMatchObject({ reason: 'Wrong account' });
     });
 
     it('is completed even when the message cannot be queued', async () => {
       payout.status = 'PROCESSING';
-      notifications.queueNotification.mockRejectedValue(new Error('redis down'));
+      notifications.queueMessage.mockRejectedValue(new Error('redis down'));
       await expect(service.completePayout('p1', 'admin')).resolves.toMatchObject({ status: 'COMPLETED' });
     });
 

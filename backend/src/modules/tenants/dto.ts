@@ -105,3 +105,9 @@ export class ChangeServicesDto {
   /** Key and new value; null removes what was saved. */
   @IsObject() changes: Record<string, unknown>;
 }
+
+export class PreviewMessageDto {
+  @IsString() @MaxLength(10) language: string;
+  /** Key and text, as they would be saved. */
+  @IsOptional() @IsObject() texts?: Record<string, string>;
+}

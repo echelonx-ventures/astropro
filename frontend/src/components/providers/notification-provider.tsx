@@ -43,7 +43,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     socket.on('notification', ({ type, title, body }: Notification) => {
       // What it is about may be on screen, such as a list of appointments.
       void queryClient.invalidateQueries();
-      const isOnScreen = type === 'NEW_MESSAGE' && window.location.pathname === '/messages';
+      const isOnScreen = type === 'new_message' && window.location.pathname === '/messages';
       if (!isOnScreen) toast({ title, description: body });
     });
 

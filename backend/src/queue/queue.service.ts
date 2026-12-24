@@ -1,3 +1,5 @@
+import type { MessageId } from '../modules/messages/catalog';
+import type { Values } from '../modules/messages/render';
 import { currentScope } from '../database/tenant-scope';
 import { Injectable, Logger } from '@nestjs/common';
 import { Queue, Worker, Job } from 'bullmq';
@@ -22,15 +24,28 @@ export interface PaymentRetryJob {
   attempt: number;
 }
 
-export interface NotificationJob {
+interface AnyNotification {
   userId: string;
+  /** Kept with it, so that a click leads to the right page. */
+  data?: Record<string, any>;
+  priority?: 'low' | 'normal' | 'high';
+}
+
+/** One of messages/catalog.ts: written when it goes out, in the words of the site and the language of the reader. */
+export interface MessageJob extends AnyNotification {
+  message: { id: MessageId; values?: Values };
+}
+
+/** For people who run the platform: always in English, as given. */
+export interface TextJob extends AnyNotification {
+  message?: undefined;
   type: string;
   title: string;
   body: string;
-  data?: Record<string, any>;
   channels: ('email' | 'push' | 'sms' | 'in_app')[];
-  priority?: 'low' | 'normal' | 'high';
 }
+
+export type NotificationJob = MessageJob | TextJob;
 
 export interface DocumentProcessingJob {
   documentId: string;
@@ -82,9 +97,10 @@ export class QueueService {
   async addNotification(job: NotificationJob, delay = 0): Promise<void> {
     await this.notificationsQueue.add('send-notification', this.forTenant(job), {
       delay,
-      priority: job.priority === 'high' ? 10 : job.priority === 'low' ? 1 : 5,
+      // BullMQ takes the smallest number first.
+      priority: job.priority === 'high' ? 1 : job.priority === 'low' ? 10 : 5,
     });
-    this.logger.log(`Queued notification for user ${job.userId} (${job.type})`);
+    this.logger.log(`Queued notification for user ${job.userId} (${job.message?.id ?? (job as TextJob).type})`);
   }
 
   async addDocumentProcessing(job: DocumentProcessingJob, delay = 0): Promise<void> {

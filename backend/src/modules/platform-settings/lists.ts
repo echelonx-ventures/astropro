@@ -8,11 +8,13 @@ export interface Column {
   /**
    * lines: a text for each line. link: a page of this site or an address elsewhere.
    * code: made from the name once and then never changed, because data refers to it.
-   * slug: part of a web address. currency, language, countries: official codes; none can be in two entries.
+   * field: the code of a field of the tenant. slug: part of a web address. currency, language, countries: official codes; none can be in two entries.
    */
-  type: 'text' | 'long' | 'lines' | 'choice' | 'boolean' | 'color' | 'image' | 'link' | 'code' | 'slug' | 'number' | 'currency' | 'language' | 'countries';
+  type: 'text' | 'long' | 'lines' | 'choice' | 'boolean' | 'color' | 'image' | 'link' | 'code' | 'slug' | 'number' | 'currency' | 'language' | 'countries' | 'field';
   isRequired?: boolean;
   options?: string[];
+  /** How to call the options, where they are codes that the website does not know. */
+  optionNames?: string[];
   /** For numbers. */
   max?: number;
   /** For a new entry. */
@@ -33,7 +35,7 @@ const MAX_ITEMS = 50;
 const MAX_LINES = 50;
 /** The API takes requests of up to 100 KB. */
 const MAX_BYTES = 90_000;
-const UNIQUE = new Set<Column['type']>(['code', 'slug', 'currency', 'language', 'countries']);
+const UNIQUE = new Set<Column['type']>(['code', 'slug', 'currency', 'language', 'countries', 'field']);
 const LONGEST: Partial<Record<Column['type'], number>> = { long: 20_000, link: 500 };
 
 function columnProblem(column: Column, value: unknown): string | null {
@@ -62,7 +64,7 @@ function columnProblem(column: Column, value: unknown): string | null {
   if (type === 'color') return COLOR.test(value) ? null : `${label} must be a colour such as #1d4ed8`;
   if (type === 'image') return IMAGE.test(value) ? null : `${label} has to be uploaded`;
   if (type === 'link') return LINK.test(value) ? null : `${label} must be a page such as /pricing, or an address that starts with https://`;
-  if (type === 'code') return /^[A-Z][A-Z0-9_]{0,39}$/.test(value) ? null : `${label} may have capital letters, digits and _`;
+  if (type === 'code' || type === 'field') return /^[A-Z][A-Z0-9_]{0,39}$/.test(value) ? null : `${label} may have capital letters, digits and _`;
   if (type === 'slug') return /^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/.test(value) ? null : `${label} may have small letters, digits and hyphens`;
   return null;
 }
@@ -98,6 +100,6 @@ export const listSummary = (value: unknown, columns: Column[] = []) =>
         .filter(({ key, type }) => (type === 'number' || type === 'countries') && item[key] !== undefined && String(item[key]) !== '')
         .map(({ key, label }) => `${label.toLowerCase()} ${[item[key]].flat().join(' ')}`);
       if (item.isOn === false) details.unshift('off');
-      return `${item.name || item.title || item.kind || item.code}${details.length ? ` (${details.join(', ')})` : ''}`;
+      return `${item.name || item.title || item.kind || item.code || item.field}${details.length ? ` (${details.join(', ')})` : ''}`;
     })
     .join(', ') || '(empty)';

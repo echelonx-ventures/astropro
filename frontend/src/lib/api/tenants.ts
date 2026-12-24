@@ -5,7 +5,7 @@ export type Level = 'HIDDEN' | 'VIEW' | 'PROPOSE' | 'CHANGE';
 export type TenantStatus = 'PREPARING' | 'LIVE' | 'PAUSED' | 'CLOSED';
 export type TenantRole = 'OWNER' | 'ADMIN';
 /** Parts of the configuration that are drawn from a list of the server. */
-export type ConfigurationArea = 'brand' | 'pages' | 'fields' | 'currencies' | 'languages' | 'legal' | 'rules';
+export type ConfigurationArea = 'brand' | 'pages' | 'fields' | 'currencies' | 'languages' | 'messages' | 'ai' | 'legal' | 'rules';
 export type AreaId = ConfigurationArea | 'company' | 'countries' | 'staff' | 'addresses' | 'tenants' | 'history' | 'services' | PlatformServiceArea | DataAreaId;
 /** Whether the tenant may use the platform's own account at a service. */
 type PlatformServiceArea = `platform-${'email' | 'sms' | 'video' | 'ai'}`;
@@ -81,6 +81,29 @@ export interface TenantChanges {
 
 /** By language and original text; null goes back to the text that comes with the website. */
 export type TextChanges = Record<string, Record<string, string | null>>;
+
+export interface MessagePart {
+  part: string;
+  key: string;
+  /** In the language of the code. */
+  source: string;
+  /** What comes with the platform in the chosen language. */
+  shipped: string | null;
+}
+
+export interface MessageTexts {
+  /** What can be filled in everywhere. */
+  common: string[];
+  layout: MessagePart[];
+  messages: Array<{ id: string; label: string; to: string; isRequired: boolean; values: string[]; channels: string[]; parts: MessagePart[] }>;
+  own: Record<string, string>;
+  platform: Record<string, string>;
+}
+
+interface MessageExample {
+  language: string;
+  texts: Record<string, string>;
+}
 
 export interface TenantDomain {
   id: string;
@@ -190,6 +213,10 @@ export const tenantsApi = {
   services: (id: string) => api.get<TenantService[]>(at(id, '/services')),
   /** Its own words in one language, and those of the platform. */
   texts: (id: string, language: string) => api.get<{ own: Record<string, string>; platform: Record<string, string> }>(at(id, `/texts/${language}`)),
+  messages: (id: string, language: string) => api.get<MessageTexts>(at(id, `/messages/${language}`)),
+  previewMessage: (id: string, message: string, example: MessageExample) =>
+    api.post<{ subject: string; text: string; sms: string; html: string }>(at(id, `/messages/${message}/preview`), example),
+  testMessage: (id: string, message: string, example: MessageExample) => api.post<{ sentTo: string }>(at(id, `/messages/${message}/test`), example),
   updateServices: (id: string, changes: Record<string, SettingValue>) => api.patch<TenantService[]>(at(id, '/services'), { changes }),
   testService: (id: string, service: string) => api.post<{ ok: boolean; message: string }>(at(id, `/services/test/${service}`), {}),
 
