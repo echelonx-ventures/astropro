@@ -5,9 +5,11 @@ import { useQuery } from '@tanstack/react-query';
 import { DataTable, DataView, EmptyState, PageHeader, StatCard } from '@/components/data-view';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { adminApi } from '@/lib/api';
+import { useStaff } from '@/lib/hooks/use-staff';
 import { formatMoney } from '@/lib/utils/format';
 
 export default function AdminOverviewPage() {
+  const { base } = useStaff();
   const query = useQuery({ queryKey: ['admin', 'overview'], queryFn: adminApi.getOverview });
 
   return (
@@ -16,11 +18,11 @@ export default function AdminOverviewPage() {
       <DataView query={query}>
         {({ users, consultants, appointments, payments, payouts, pendingDocuments, revenue }) => {
           const tasks = [
-            { href: '/admin/applications', label: 'consultant applications to review', count: consultants.pending ?? 0 },
-            { href: '/admin/kyc', label: 'documents to check', count: pendingDocuments },
-            { href: '/admin/payouts?status=REQUESTED', label: 'payouts to approve', count: payouts.requested ?? 0 },
-            { href: '/admin/payouts?status=PROCESSING', label: 'approved payouts to transfer', count: payouts.processing ?? 0 },
-            { href: '/admin/payments', label: 'refunds not confirmed by the gateway yet', count: payments.refundsOwed },
+            { href: '/applications', label: 'consultant applications to review', count: consultants.pending ?? 0 },
+            { href: '/kyc', label: 'documents to check', count: pendingDocuments },
+            { href: '/payouts?status=REQUESTED', label: 'payouts to approve', count: payouts.requested ?? 0 },
+            { href: '/payouts?status=PROCESSING', label: 'approved payouts to transfer', count: payouts.processing ?? 0 },
+            { href: '/payments', label: 'refunds not confirmed by the gateway yet', count: payments.refundsOwed },
           ].filter((task) => task.count > 0);
           return (
             <>
@@ -34,7 +36,7 @@ export default function AdminOverviewPage() {
                   <ul className="divide-y border-t">
                     {tasks.map((task) => (
                       <li key={task.label}>
-                        <Link href={task.href} className="flex items-center gap-3 px-6 py-3 text-sm hover:bg-accent/50">
+                        <Link href={`${base}${task.href}`} className="flex items-center gap-3 px-6 py-3 text-sm hover:bg-accent/50">
                           <span className="min-w-8 text-lg font-bold">{task.count}</span> {task.label}
                         </Link>
                       </li>

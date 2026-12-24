@@ -33,6 +33,7 @@ describe('AppointmentsService, after booking', () => {
     { getNumber: async () => 24 } as any,
     payments as any,
     meetings as any,
+    {} as any,
   );
   const startsIn = (hours: number) => {
     row.scheduledAt = new Date(Date.now() + hours * HOUR);
@@ -182,7 +183,9 @@ describe('AppointmentsService, unpaid bookings', () => {
       } as any,
       { paymentDeadline: async (from: Date) => new Date(from.getTime() + HOUR / 2) } as any,
       {} as any,
+      { run: (_: string, work: () => unknown) => work() } as any,
     );
+    db.platform = { appointment: { findMany: jest.fn().mockResolvedValue([{ tenantId: 't1' }]) } };
     return { db, queue, service, book: () => service.create('customer', { consultantId: 'c1', scheduledAt: SLOT }) };
   }
 

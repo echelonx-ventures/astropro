@@ -8,7 +8,9 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { EmailProvider } from '../notifications/providers/channel.providers';
 import { CreateTenantDto, InviteDto, SetPermissionDto, UpdateTenantDto } from './dto';
 import { Area, AreaId, AREAS, findArea, isCountry, Limits, NOTHING, readLimits, reasonAgainst } from './permissions';
-import { Access, Actor, idsInPath, permissionOf, statusOf, TenantAccessService } from './tenant-access.service';
+import { idsInPath, RESERVED_SLUGS, statusOf } from '../../database/tenant-sites.service';
+import { MAIN_TENANT_ID } from '../../database/tenant-scope';
+import { Access, Actor, permissionOf, TenantAccessService, VISIT, VISIT_HOURS } from './tenant-access.service';
 
 type Db = Prisma.TransactionClient;
 type Changes = Pick<UpdateTenantDto, 'name' | 'company' | 'countries'>;
@@ -16,8 +18,6 @@ type Changes = Pick<UpdateTenantDto, 'name' | 'company' | 'countries'>;
 /** Any fixed number: everything that changes the tree or a permission waits for its turn. */
 const TREE_LOCK = 7_310_001;
 const INVITATION_DAYS = 14;
-/** Addresses that the platform needs itself, or that could deceive people. */
-const RESERVED_SLUGS = new Set(['www', 'api', 'app', 'admin', 'mail', 'smtp', 'ftp', 'login', 'support', 'help', 'status', 'static', 'cdn', 'billing', 'root']);
 const DNS_NAME = '_tenant-proof';
 
 /** The history is kept for good, so it does not hold whole addresses. */
@@ -42,7 +42,7 @@ export class TenantsService {
   /** Every tenant they can see, parents before children. */
   async list(actor: Actor) {
     const branches = await this.access.branches(actor);
-    const tenants = await this.prisma.tenant.findMany({
+    const tenants = await this.prisma.platform.tenant.findMany({
       where: branches
         ? { OR: [{ id: { in: branches.ids } }, ...branches.paths.map((path) => ({ path: { startsWith: path } }))] }
         : undefined,
@@ -51,7 +51,7 @@ export class TenantsService {
     // A pause above counts here as well, also when the tenant above is not visible.
     const aboveIds = [...new Set(tenants.flatMap(({ path }) => idsInPath(path)))];
     const statuses = new Map(
-      (await this.prisma.tenant.findMany({ where: { id: { in: aboveIds } }, select: { id: true, status: true } })).map((t) => [t.id, t.status]),
+      (await this.prisma.platform.tenant.findMany({ where: { id: { in: aboveIds } }, select: { id: true, status: true } })).map((t) => [t.id, t.status]),
     );
     const visible = new Set(tenants.map(({ id }) => id));
     const items = tenants.map(({ path, _count, parentId, ...tenant }) => ({
@@ -68,7 +68,7 @@ export class TenantsService {
     const access = await this.access.open(actor, tenantId);
     const { tenant, chain } = access;
     const sees = (area: AreaId) => access.can(area).level !== 'HIDDEN';
-    const full = await this.prisma.tenant.findUniqueOrThrow({
+    const full = await this.prisma.platform.tenant.findUniqueOrThrow({
       where: { id: tenantId },
       include: {
         members: { include: { permissions: true, user: { select: { firstName: true, lastName: true, email: true, status: true, twoFactorEnabled: true } } }, orderBy: { createdAt: 'asc' } },
@@ -86,6 +86,9 @@ export class TenantsService {
       isSuperAdmin: access.isSuperAdmin,
       managesFromAbove: access.managesFromAbove,
       areas: AREAS,
+      seesTotals: access.seesTotals || sees('tenants'),
+      /** The Super Admin has to say why first. */
+      needsReason: access.isSuperAdmin && tenantId !== MAIN_TENANT_ID && !(await this.access.hasOpenVisit(actor.id, tenantId)),
       can: access.describe(),
       company: sees('company') ? tenant.company : null,
       countries: sees('countries') ? tenant.countries : null,
@@ -129,22 +132,54 @@ export class TenantsService {
     };
   }
 
+  /** Numbers of a tenant and the ones below it, without anybody's name. */
+  async totals(actor: Actor, tenantId: string) {
+    const access = await this.access.open(actor, tenantId);
+    const seesBelow = access.can('tenants').level !== 'HIDDEN';
+    if (!access.seesTotals && !seesBelow) access.require('reports', 'VIEW');
+    const tenants = await this.prisma.platform.tenant.findMany({
+      where: { path: { startsWith: access.tenant.path }, ...(!seesBelow && { id: tenantId }), ...(!access.seesTotals && { id: { not: tenantId } }) },
+      select: { id: true, name: true },
+      orderBy: { path: 'asc' },
+    });
+    const where = { tenantId: { in: tenants.map(({ id }) => id) } };
+    const by = ['tenantId'] as ['tenantId'];
+    const db = this.prisma.platform;
+    const [accounts, consultants, bookings, payments] = await Promise.all([
+      db.user.groupBy({ by, where: { ...where, deletedAt: null }, _count: { _all: true } }),
+      db.consultant.groupBy({ by, where: { ...where, verificationStatus: 'VERIFIED' }, _count: { _all: true } }),
+      db.appointment.groupBy({ by, where, _count: { _all: true } }),
+      db.payment.groupBy({ by: ['tenantId', 'currency'], where: { ...where, status: 'SUCCEEDED' }, _sum: { amount: true } }),
+    ]);
+    const count = (rows: Array<{ tenantId: string; _count: { _all: number } }>, id: string) => rows.find((row) => row.tenantId === id)?._count._all ?? 0;
+    return {
+      items: tenants.map(({ id, name }) => ({
+        id,
+        name,
+        accounts: count(accounts, id),
+        consultants: count(consultants, id),
+        bookings: count(bookings, id),
+        received: payments.filter((row) => row.tenantId === id).map(({ currency, _sum }) => ({ currency, amount: Number(_sum.amount) })),
+      })),
+    };
+  }
+
   async history(actor: Actor, tenantId: string, page: number) {
     const access = await this.access.open(actor, tenantId);
     access.require('history', 'VIEW');
     const where = { entityType: 'Tenant', entityId: tenantId };
     const size = 50;
     const [entries, total] = await Promise.all([
-      this.prisma.auditLog.findMany({
+      this.prisma.platform.auditLog.findMany({
         where,
         orderBy: { id: 'desc' },
         skip: (page - 1) * size,
         take: size,
         include: { user: { select: { firstName: true, lastName: true } } },
       }),
-      this.prisma.auditLog.count({ where }),
+      this.prisma.platform.auditLog.count({ where }),
     ]);
-    const members = await this.prisma.tenantMember.findMany({ where: { tenantId }, select: { userId: true } });
+    const members = await this.prisma.platform.tenantMember.findMany({ where: { tenantId }, select: { userId: true } });
     const isKnown = (userId: string | null) => access.managesFromAbove || members.some((member) => member.userId === userId);
     const readable = await this.withNames(entries.flatMap(({ oldValues, newValues }) => [oldValues, newValues]), access, isKnown);
     return {
@@ -167,8 +202,8 @@ export class TenantsService {
     const idsOf = (...keys: string[]) =>
       all.flatMap((values) => keys.map((key) => (values as Prisma.JsonObject | null)?.[key])).filter((id): id is string => typeof id === 'string');
     const [users, tenants] = await Promise.all([
-      this.prisma.user.findMany({ where: { id: { in: idsOf('userId', 'proposedBy') } }, select: { id: true, firstName: true, lastName: true } }),
-      this.prisma.tenant.findMany({ where: { id: { in: idsOf('parentId') } }, select: { id: true, name: true } }),
+      this.prisma.platform.user.findMany({ where: { id: { in: idsOf('userId', 'proposedBy') } }, select: { id: true, firstName: true, lastName: true } }),
+      this.prisma.platform.tenant.findMany({ where: { id: { in: idsOf('parentId') } }, select: { id: true, name: true } }),
     ]);
     const nameOf = (id: string) => {
       const user = isKnown(id) && users.find((item) => item.id === id);
@@ -184,6 +219,13 @@ export class TenantsService {
         ...(access.isSuperAdmin && parentId !== undefined && { below: tenants.find(({ id }) => id === parentId)?.name ?? null }),
       };
     };
+  }
+
+  /** Opens the data of a tenant for the Super Admin, for some hours. */
+  async visit(actor: Actor, tenantId: string, reason: string) {
+    if (actor.role !== 'SUPER_ADMIN') throw new ForbiddenException('Only the Super Admin can do that');
+    await this.access.open(actor, tenantId);
+    await this.log(this.prisma.platform, actor, tenantId, VISIT, null, { reason, hours: VISIT_HOURS });
   }
 
   // ---------------------------------------------------------------- the tree
@@ -230,6 +272,7 @@ export class TenantsService {
   async move(actor: Actor, tenantId: string, parentId: string | null) {
     if (actor.role !== 'SUPER_ADMIN') throw new ForbiddenException('Only the Super Admin can move a tenant');
     await this.change(async (db) => {
+      this.checkNotMain(tenantId);
       const { tenant } = await this.access.open(actor, tenantId, db);
       const parent = parentId ? (await this.access.open(actor, parentId, db)).tenant : null;
       if (parent?.path.startsWith(tenant.path)) throw new BadRequestException('A tenant cannot be moved below itself');
@@ -248,6 +291,7 @@ export class TenantsService {
       access.requireFromAbove();
       const { tenant } = access;
       if (tenant.status === status) return;
+      this.checkNotMain(tenantId);
       if (status === 'PREPARING') throw new BadRequestException('A tenant cannot go back to being prepared; pause it instead');
       if (tenant.status === 'CLOSED' && !access.isSuperAdmin) throw new ForbiddenException('Only the Super Admin can open a closed tenant again');
       if (status === 'LIVE') {
@@ -419,7 +463,7 @@ export class TenantsService {
       return access.tenant;
     });
 
-    const user = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
+    const user = await this.prisma.platform.user.findFirst({ where: { email, tenantId: MAIN_TENANT_ID }, select: { id: true } });
     if (user) {
       const text = `You are invited to manage "${tenant.name}". Open Tenants to answer.`;
       this.notifications
@@ -452,7 +496,7 @@ export class TenantsService {
   }
 
   async myInvitations(actor: Actor) {
-    const invitations = await this.prisma.tenantInvitation.findMany({
+    const invitations = await this.prisma.platform.tenantInvitation.findMany({
       where: { email: actor.email.toLowerCase(), expiresAt: { gt: new Date() } },
       include: { tenant: { select: { name: true } } },
     });
@@ -505,6 +549,7 @@ export class TenantsService {
   // ---------------------------------------------------------------- addresses
 
   async setSlug(actor: Actor, tenantId: string, slug: string) {
+    this.checkNotMain(tenantId);
     this.checkSlug(slug);
     await this.change(async (db) => {
       const access = await this.access.open(actor, tenantId, db);
@@ -532,7 +577,7 @@ export class TenantsService {
   async verifyDomain(actor: Actor, tenantId: string, domainId: string) {
     const access = await this.access.open(actor, tenantId);
     access.require('addresses', 'CHANGE');
-    const domain = await this.prisma.tenantDomain.findFirst({ where: { id: domainId, tenantId } });
+    const domain = await this.prisma.platform.tenantDomain.findFirst({ where: { id: domainId, tenantId } });
     if (!domain) throw new NotFoundException('Domain not found');
     if (domain.verifiedAt) return;
 
@@ -575,9 +620,13 @@ export class TenantsService {
 
   // ---------------------------------------------------------------- shared
 
+  private checkNotMain(tenantId: string) {
+    if (tenantId === MAIN_TENANT_ID) throw new BadRequestException('The main platform always stays open, at the top and at its address');
+  }
+
   /** One change at a time, with its rights read and its history written in the same step. */
   private change<T>(run: (db: Db) => Promise<T>): Promise<T> {
-    return this.prisma.$transaction(async (db) => {
+    return this.prisma.platform.$transaction(async (db) => {
       await db.$executeRaw`SELECT pg_advisory_xact_lock(${TREE_LOCK}::bigint)`;
       return run(db);
     });
@@ -601,7 +650,8 @@ export class TenantsService {
         entityId: tenantId,
         oldValues: (oldValues ?? undefined) as Prisma.InputJsonValue | undefined,
         newValues: (newValues ?? undefined) as Prisma.InputJsonValue | undefined,
-        metadata: { tenantId },
+        // For the platform, not for the tenant's own activity log: it names people above.
+        tenantId: null,
       },
     });
   }

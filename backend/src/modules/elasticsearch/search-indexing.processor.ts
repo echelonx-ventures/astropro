@@ -1,4 +1,5 @@
-import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq';
+import { TenantWorker } from '../../queue/tenant-worker';
+import { Processor, OnWorkerEvent } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { ElasticsearchService } from './elasticsearch.service';
@@ -10,14 +11,14 @@ export interface SearchIndexingJob {
 
 @Processor('search-indexing')
 @Injectable()
-export class SearchIndexingProcessor extends WorkerHost {
+export class SearchIndexingProcessor extends TenantWorker<SearchIndexingJob> {
   private readonly logger = new Logger(SearchIndexingProcessor.name);
 
   constructor(private elasticsearchService: ElasticsearchService) {
     super();
   }
 
-  async process(job: Job<SearchIndexingJob>): Promise<{ indexed: number }> {
+  protected async work(job: Job<SearchIndexingJob>): Promise<{ indexed: number }> {
     const { type, forceReindex } = job.data;
 
     this.logger.log(`Starting search indexing job: ${type} (forceReindex: ${forceReindex})`);

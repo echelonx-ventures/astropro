@@ -1,3 +1,4 @@
+import { TenantArea } from '../tenants/acting-tenant.guard';
 import {
   Controller,
   Get,
@@ -180,6 +181,7 @@ export class ConsultantsController {
 
   // Declared before ':id', which would otherwise capture it.
   @Roles('ADMIN')
+  @TenantArea('consultants', 'VIEW')
   @UseGuards(RolesGuard)
   @Get('pending')
   @ApiOperation({ summary: 'List consultants pending verification' })
@@ -280,6 +282,7 @@ export class ConsultantsController {
 
   // Admin endpoints
   @Roles('ADMIN')
+  @TenantArea('consultants', 'CHANGE')
   @UseGuards(RolesGuard)
   @Post(':id/verify')
   @ApiOperation({ summary: 'Verify a consultant' })
@@ -293,6 +296,7 @@ export class ConsultantsController {
   }
 
   @Roles('ADMIN')
+  @TenantArea('consultants', 'CHANGE')
   @UseGuards(RolesGuard)
   @Post(':id/reject')
   @ApiOperation({ summary: 'Reject a consultant application' })

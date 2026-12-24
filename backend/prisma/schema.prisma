@@ -290,30 +290,35 @@ enum MonitoringProviderSubType {
 // MODELS
 // ===========================
 
+// Every model with a tenantId holds data of one tenant. PostgreSQL fills the
+// column in from the current scope (see src/database/tenant-scope.ts) and hides
+// all other rows. A migration that adds such a table has to end with
+// SELECT protect_tenant_tables();
 model User {
-  id                  String             @id @default(uuid())
-  email               String             @unique
-  emailVerifiedAt     DateTime?          @map("email_verified_at")
-  passwordHash        String?            @map("password_hash")
-  firstName           String             @map("first_name")
-  lastName            String             @map("last_name")
-  phone               String?
-  phoneVerifiedAt     DateTime?          @map("phone_verified_at")
-  avatarUrl           String?            @map("avatar_url")
-  role                UserRole           @default(USER)
-  status              UserStatus         @default(ACTIVE)
-  timezone            String             @default("UTC")
-  locale              String             @default("en")
-  currency            String             @default("USD")
-  twoFactorEnabled    Boolean            @default(false) @map("two_factor_enabled")
-  twoFactorSecret     String?            @map("two_factor_secret")
-  twoFactorBackupCodes String?           @map("two_factor_backup_codes")
-  lastLoginAt         DateTime?          @map("last_login_at")
-  lastLoginIp         String?            @map("last_login_ip")
-  createdAt           DateTime           @default(now()) @map("created_at")
-  updatedAt           DateTime           @updatedAt @map("updated_at")
-  deletedAt           DateTime?          @map("deleted_at")
-  referredBy          String?            @map("referred_by")
+  id                   String     @id @default(uuid())
+  tenantId             String     @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  email                String
+  emailVerifiedAt      DateTime?  @map("email_verified_at")
+  passwordHash         String?    @map("password_hash")
+  firstName            String     @map("first_name")
+  lastName             String     @map("last_name")
+  phone                String?
+  phoneVerifiedAt      DateTime?  @map("phone_verified_at")
+  avatarUrl            String?    @map("avatar_url")
+  role                 UserRole   @default(USER)
+  status               UserStatus @default(ACTIVE)
+  timezone             String     @default("UTC")
+  locale               String     @default("en")
+  currency             String     @default("USD")
+  twoFactorEnabled     Boolean    @default(false) @map("two_factor_enabled")
+  twoFactorSecret      String?    @map("two_factor_secret")
+  twoFactorBackupCodes String?    @map("two_factor_backup_codes")
+  lastLoginAt          DateTime?  @map("last_login_at")
+  lastLoginIp          String?    @map("last_login_ip")
+  createdAt            DateTime   @default(now()) @map("created_at")
+  updatedAt            DateTime   @updatedAt @map("updated_at")
+  deletedAt            DateTime?  @map("deleted_at")
+  referredBy           String?    @map("referred_by")
 
   // Relations
   preferences         UserPreferences?
@@ -321,13 +326,13 @@ model User {
   refreshTokens       RefreshToken[]
   passwordResetTokens PasswordResetToken[]
   consultant          Consultant?
-  appointments        Appointment[]      @relation("UserAppointments")
+  appointments        Appointment[]        @relation("UserAppointments")
   payments            Payment[]
   invoices            Invoice[]
   subscriptions       Subscription[]
   documents           Document[]
-  documentShares      DocumentShare[]    @relation("SharedWith")
-  sharedDocuments     DocumentShare[]    @relation("SharedBy")
+  documentShares      DocumentShare[]      @relation("SharedWith")
+  sharedDocuments     DocumentShare[]      @relation("SharedBy")
   notifications       Notification[]
   chatSessions        AiChatSession[]
   reviews             Review[]
@@ -336,12 +341,13 @@ model User {
   consents            Consent[]
   auditLogs           AuditLog[]
   kycRecords          KycRecord[]
-  cancelledBy         Appointment[]      @relation("CancelledBy")
-  referrer            User?              @relation("Referrals", fields: [referredBy], references: [id])
-  referrals           User[]             @relation("Referrals")
+  cancelledBy         Appointment[]        @relation("CancelledBy")
+  referrer            User?                @relation("Referrals", fields: [referredBy], references: [id])
+  referrals           User[]               @relation("Referrals")
   referralCode        ReferralCode?
   tenantMemberships   TenantMember[]
 
+  @@unique([tenantId, email])
   @@index([email])
   @@index([role])
   @@index([status])
@@ -350,223 +356,241 @@ model User {
 }
 
 model UserPreferences {
-  id                           String   @id @default(uuid())
-  userId                       String   @unique @map("user_id")
-  emailNotifications           Json     @default("{}") @map("email_notifications")
-  smsNotifications             Json     @default("{}") @map("sms_notifications")
-  pushNotifications            Json     @default("{}") @map("push_notifications")
-  appointmentReminderMinutes   Int[]    @default([60, 1440]) @map("appointment_reminder_minutes")
-  theme                        String   @default("light")
-  createdAt                    DateTime @default(now()) @map("created_at")
-  updatedAt                    DateTime @updatedAt @map("updated_at")
+  id                         String   @id @default(uuid())
+  tenantId                   String   @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  userId                     String   @unique @map("user_id")
+  emailNotifications         Json     @default("{}") @map("email_notifications")
+  smsNotifications           Json     @default("{}") @map("sms_notifications")
+  pushNotifications          Json     @default("{}") @map("push_notifications")
+  appointmentReminderMinutes Int[]    @default([60, 1440]) @map("appointment_reminder_minutes")
+  theme                      String   @default("light")
+  createdAt                  DateTime @default(now()) @map("created_at")
+  updatedAt                  DateTime @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([tenantId])
   @@map("user_preferences")
 }
 
 model OauthAccount {
-  id                    String    @id @default(uuid())
-  userId                String    @map("user_id")
-  provider              String
-  providerAccountId     String    @map("provider_account_id")
-  accessToken           String?   @map("access_token")
-  refreshToken          String?   @map("refresh_token")
-  tokenExpiresAt        DateTime? @map("token_expires_at")
-  scope                 String?
-  createdAt             DateTime  @default(now()) @map("created_at")
-  updatedAt             DateTime  @updatedAt @map("updated_at")
+  id                String    @id @default(uuid())
+  tenantId          String    @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  userId            String    @map("user_id")
+  provider          String
+  providerAccountId String    @map("provider_account_id")
+  accessToken       String?   @map("access_token")
+  refreshToken      String?   @map("refresh_token")
+  tokenExpiresAt    DateTime? @map("token_expires_at")
+  scope             String?
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([provider, providerAccountId])
+  @@unique([tenantId, provider, providerAccountId])
   @@index([userId])
   @@map("oauth_accounts")
 }
 
 model RefreshToken {
-  id                     String   @id @default(uuid())
-  userId                 String   @map("user_id")
-  tokenHash              String   @unique @map("token_hash")
-  expiresAt              DateTime @map("expires_at")
-  revokedAt              DateTime? @map("revoked_at")
-  replacedByTokenHash    String?  @map("replaced_by_token_hash")
-  ipAddress              String?  @map("ip_address")
-  userAgent              String?  @map("user_agent")
-  createdAt              DateTime @default(now()) @map("created_at")
+  id                  String    @id @default(uuid())
+  tenantId            String    @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  userId              String    @map("user_id")
+  tokenHash           String    @unique @map("token_hash")
+  expiresAt           DateTime  @map("expires_at")
+  revokedAt           DateTime? @map("revoked_at")
+  replacedByTokenHash String?   @map("replaced_by_token_hash")
+  ipAddress           String?   @map("ip_address")
+  userAgent           String?   @map("user_agent")
+  createdAt           DateTime  @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, revokedAt])
+  @@index([tenantId])
   @@map("refresh_tokens")
 }
 
 model PasswordResetToken {
-  id        String   @id @default(uuid())
-  userId    String   @map("user_id")
-  tokenHash String   @unique @map("token_hash")
-  expiresAt DateTime @map("expires_at")
+  id        String    @id @default(uuid())
+  tenantId  String    @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
   usedAt    DateTime? @map("used_at")
-  createdAt DateTime @default(now()) @map("created_at")
+  createdAt DateTime  @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([tenantId])
   @@map("password_reset_tokens")
 }
 
 model Consultant {
-  id                          String             @id @default(uuid())
-  userId                      String             @unique @map("user_id")
-  domain                      ConsultantDomain
-  bio                         String?
-  tagline                     String?
-  yearsOfExperience           Int                @default(0) @map("years_of_experience")
-  hourlyRate                  Decimal            @map("hourly_rate")
-  consultationFee             Decimal            @map("consultation_fee")
-  currency                    String             @default("USD")
-  ratingAvg                   Decimal            @default(0.00) @map("rating_avg")
-  ratingCount                 Int                @default(0) @map("rating_count")
-  totalConsultations          Int                @default(0) @map("total_consultations")
-  verificationStatus          VerificationStatus @default(PENDING) @map("verification_status")
-  verifiedAt                  DateTime?          @map("verified_at")
-  verifiedBy                  String?            @map("verified_by")
-  rejectionReason             String?            @map("rejection_reason")
-  licenseNumber               String?            @map("license_number")
-  licenseExpiry               DateTime?          @map("license_expiry")
-  isAvailable                 Boolean            @default(true) @map("is_available")
-  maxDailyAppointments        Int                @default(10) @map("max_daily_appointments")
-  appointmentDurationMinutes  Int                @default(30) @map("appointment_duration_minutes")
-  cancellationPolicyHours     Int                @default(24) @map("cancellation_policy_hours")
-  createdAt                   DateTime           @default(now()) @map("created_at")
-  updatedAt                   DateTime           @updatedAt @map("updated_at")
+  id                         String             @id @default(uuid())
+  tenantId                   String             @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  userId                     String             @unique @map("user_id")
+  domain                     ConsultantDomain
+  bio                        String?
+  tagline                    String?
+  yearsOfExperience          Int                @default(0) @map("years_of_experience")
+  hourlyRate                 Decimal            @map("hourly_rate")
+  consultationFee            Decimal            @map("consultation_fee")
+  currency                   String             @default("USD")
+  ratingAvg                  Decimal            @default(0.00) @map("rating_avg")
+  ratingCount                Int                @default(0) @map("rating_count")
+  totalConsultations         Int                @default(0) @map("total_consultations")
+  verificationStatus         VerificationStatus @default(PENDING) @map("verification_status")
+  verifiedAt                 DateTime?          @map("verified_at")
+  verifiedBy                 String?            @map("verified_by")
+  rejectionReason            String?            @map("rejection_reason")
+  licenseNumber              String?            @map("license_number")
+  licenseExpiry              DateTime?          @map("license_expiry")
+  isAvailable                Boolean            @default(true) @map("is_available")
+  maxDailyAppointments       Int                @default(10) @map("max_daily_appointments")
+  appointmentDurationMinutes Int                @default(30) @map("appointment_duration_minutes")
+  cancellationPolicyHours    Int                @default(24) @map("cancellation_policy_hours")
+  createdAt                  DateTime           @default(now()) @map("created_at")
+  updatedAt                  DateTime           @updatedAt @map("updated_at")
 
-  user            User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  specialties     ConsultantSpecialty[]
-  availability    ConsultantAvailability[]
-  exceptions      AvailabilityException[]
-  appointments    Appointment[]
-  reviews         Review[]
-  invoices        Invoice[]
-  subscriptions   Subscription[]
-  payouts         ConsultantPayout[]
-  conversations   Conversation[]
+  user          User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialties   ConsultantSpecialty[]
+  availability  ConsultantAvailability[]
+  exceptions    AvailabilityException[]
+  appointments  Appointment[]
+  reviews       Review[]
+  invoices      Invoice[]
+  subscriptions Subscription[]
+  payouts       ConsultantPayout[]
+  conversations Conversation[]
 
   @@index([domain])
   @@index([verificationStatus])
   @@index([ratingAvg(sort: Desc)])
   @@index([isAvailable, verificationStatus])
+  @@index([tenantId])
   @@map("consultants")
 }
 
 model ConsultantPayout {
-  id              String          @id @default(uuid())
-  payoutReference String          @unique @map("payout_reference")
-  consultantId    String          @map("consultant_id")
+  id              String       @id @default(uuid())
+  tenantId        String       @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  payoutReference String       @unique @map("payout_reference")
+  consultantId    String       @map("consultant_id")
   amount          Decimal
   currency        String
   bankDetails     Json
-  status          PayoutStatus    @default(REQUESTED) @map("payout_status")
-  processedAt     DateTime?       @map("processed_at")
-  failureReason   String?         @map("failure_reason")
-  createdAt       DateTime        @default(now()) @map("created_at")
-  updatedAt       DateTime        @updatedAt @map("updated_at")
+  status          PayoutStatus @default(REQUESTED) @map("payout_status")
+  processedAt     DateTime?    @map("processed_at")
+  failureReason   String?      @map("failure_reason")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
 
   consultant Consultant @relation(fields: [consultantId], references: [id], onDelete: Cascade)
 
   @@index([consultantId])
   @@index([status])
+  @@index([tenantId])
   @@map("consultant_payouts")
 }
 
 model ConsultantSpecialty {
-  id             String   @id @default(uuid())
-  consultantId   String   @map("consultant_id")
-  name           String
-  description    String?
-  createdAt      DateTime @default(now()) @map("created_at")
+  id           String   @id @default(uuid())
+  tenantId     String   @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  consultantId String   @map("consultant_id")
+  name         String
+  description  String?
+  createdAt    DateTime @default(now()) @map("created_at")
 
   consultant Consultant @relation(fields: [consultantId], references: [id], onDelete: Cascade)
 
   @@unique([consultantId, name])
   @@index([name])
+  @@index([tenantId])
   @@map("consultant_specialties")
 }
 
 model ConsultantAvailability {
-  id            String   @id @default(uuid())
-  consultantId  String   @map("consultant_id")
-  dayOfWeek     Int      @map("day_of_week")
-  startTime     DateTime @map("start_time") @db.Time
-  endTime       DateTime @map("end_time") @db.Time
-  isAvailable   Boolean  @default(true) @map("is_available")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  id           String   @id @default(uuid())
+  tenantId     String   @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  consultantId String   @map("consultant_id")
+  dayOfWeek    Int      @map("day_of_week")
+  startTime    DateTime @map("start_time") @db.Time
+  endTime      DateTime @map("end_time") @db.Time
+  isAvailable  Boolean  @default(true) @map("is_available")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
   consultant Consultant @relation(fields: [consultantId], references: [id], onDelete: Cascade)
 
   @@index([consultantId, dayOfWeek])
+  @@index([tenantId])
   @@map("consultant_availability")
 }
 
 model AvailabilityException {
-  id            String   @id @default(uuid())
-  consultantId  String   @map("consultant_id")
-  date          DateTime @db.Date
-  isAvailable   Boolean  @map("is_available")
-  startTime     DateTime? @map("start_time") @db.Time
-  endTime       DateTime? @map("end_time") @db.Time
-  reason        String?
-  createdAt     DateTime @default(now()) @map("created_at")
+  id           String    @id @default(uuid())
+  tenantId     String    @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  consultantId String    @map("consultant_id")
+  date         DateTime  @db.Date
+  isAvailable  Boolean   @map("is_available")
+  startTime    DateTime? @map("start_time") @db.Time
+  endTime      DateTime? @map("end_time") @db.Time
+  reason       String?
+  createdAt    DateTime  @default(now()) @map("created_at")
 
   consultant Consultant @relation(fields: [consultantId], references: [id], onDelete: Cascade)
 
   @@index([consultantId, date])
+  @@index([tenantId])
   @@map("availability_exceptions")
 }
 
 model Appointment {
-  id                        String            @id @default(uuid())
-  bookingReference          String            @unique @map("booking_reference")
-  consultantId              String            @map("consultant_id")
-  userId                    String            @map("user_id")
-  domain                    ConsultantDomain
-  status                    AppointmentStatus @default(PENDING)
-  scheduledAt               DateTime          @map("scheduled_at")
-  scheduledAtUserTz         DateTime          @map("scheduled_at_user_tz")
-  scheduledAtConsultantTz   DateTime          @map("scheduled_at_consultant_tz")
-  durationMinutes           Int               @map("duration_minutes")
-  endsAt                    DateTime          @map("ends_at")
-  timezoneUser              String            @map("timezone_user")
-  timezoneConsultant        String            @map("timezone_consultant")
-  meetingUrl                String?           @map("meeting_url")
-  meetingId                 String?           @map("meeting_id")
-  notes                     String?
-  consultantNotes           String?           @map("consultant_notes")
-  cancellationReason        String?           @map("cancellation_reason")
-  cancelledBy               String?           @map("cancelled_by")
-  cancelledAt               DateTime?         @map("cancelled_at")
-  completedAt               DateTime?         @map("completed_at")
+  id                      String            @id @default(uuid())
+  tenantId                String            @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  bookingReference        String            @unique @map("booking_reference")
+  consultantId            String            @map("consultant_id")
+  userId                  String            @map("user_id")
+  domain                  ConsultantDomain
+  status                  AppointmentStatus @default(PENDING)
+  scheduledAt             DateTime          @map("scheduled_at")
+  scheduledAtUserTz       DateTime          @map("scheduled_at_user_tz")
+  scheduledAtConsultantTz DateTime          @map("scheduled_at_consultant_tz")
+  durationMinutes         Int               @map("duration_minutes")
+  endsAt                  DateTime          @map("ends_at")
+  timezoneUser            String            @map("timezone_user")
+  timezoneConsultant      String            @map("timezone_consultant")
+  meetingUrl              String?           @map("meeting_url")
+  meetingId               String?           @map("meeting_id")
+  notes                   String?
+  consultantNotes         String?           @map("consultant_notes")
+  cancellationReason      String?           @map("cancellation_reason")
+  cancelledBy             String?           @map("cancelled_by")
+  cancelledAt             DateTime?         @map("cancelled_at")
+  completedAt             DateTime?         @map("completed_at")
   /// Set when it was moved after the free cancellation deadline: no refund on a later cancellation.
-  refundWindowClosedAt      DateTime?         @map("refund_window_closed_at")
-  rescheduledFrom           String?           @map("rescheduled_from")
-  paymentStatus             PaymentStatus     @default(PENDING) @map("payment_status")
-  amountCharged             Decimal           @default(0) @map("amount_charged")
-  currency                  String
-  reminderSent60min         Boolean           @default(false) @map("reminder_sent_60min")
-  reminderSent24h           Boolean           @default(false) @map("reminder_sent_24h")
-  createdAt                 DateTime          @default(now()) @map("created_at")
-  updatedAt                 DateTime          @updatedAt @map("updated_at")
+  refundWindowClosedAt    DateTime?         @map("refund_window_closed_at")
+  rescheduledFrom         String?           @map("rescheduled_from")
+  paymentStatus           PaymentStatus     @default(PENDING) @map("payment_status")
+  amountCharged           Decimal           @default(0) @map("amount_charged")
+  currency                String
+  reminderSent60min       Boolean           @default(false) @map("reminder_sent_60min")
+  reminderSent24h         Boolean           @default(false) @map("reminder_sent_24h")
+  createdAt               DateTime          @default(now()) @map("created_at")
+  updatedAt               DateTime          @updatedAt @map("updated_at")
 
-  consultant  Consultant  @relation(fields: [consultantId], references: [id])
-  user        User        @relation("UserAppointments", fields: [userId], references: [id])
-  payments    Payment[]
-  documents   Document[]
-  reviews     Review[]
-  cancelledByUser User?   @relation("CancelledBy", fields: [cancelledBy], references: [id])
-  rescheduledFromAppointment Appointment? @relation("RescheduledFrom", fields: [rescheduledFrom], references: [id])
-  rescheduledTo   Appointment[] @relation("RescheduledFrom")
-  conversations   Conversation[]
+  consultant                 Consultant     @relation(fields: [consultantId], references: [id])
+  user                       User           @relation("UserAppointments", fields: [userId], references: [id])
+  payments                   Payment[]
+  documents                  Document[]
+  reviews                    Review[]
+  cancelledByUser            User?          @relation("CancelledBy", fields: [cancelledBy], references: [id])
+  rescheduledFromAppointment Appointment?   @relation("RescheduledFrom", fields: [rescheduledFrom], references: [id])
+  rescheduledTo              Appointment[]  @relation("RescheduledFrom")
+  conversations              Conversation[]
 
   @@index([consultantId, scheduledAt])
   @@index([userId, scheduledAt])
@@ -574,39 +598,41 @@ model Appointment {
   @@index([scheduledAt(sort: Desc)])
   @@index([domain])
   @@index([bookingReference])
+  @@index([tenantId])
   @@map("appointments")
 }
 
 model Payment {
-  id                    String          @id @default(uuid())
-  paymentReference      String          @unique @map("payment_reference")
-  userId                String          @map("user_id")
-  appointmentId         String?         @map("appointment_id")
-  subscriptionId        String?         @map("subscription_id")
-  type                  PaymentType
-  amount                Decimal
-  currency              String
-  taxAmount             Decimal         @default(0) @map("tax_amount")
-  taxRate               Decimal         @default(0) @map("tax_rate")
-  taxType               TaxType?        @map("tax_type")
-  platformFee           Decimal         @default(0) @map("platform_fee")
-  consultantEarning     Decimal         @default(0) @map("consultant_earning")
-  status                PaymentStatus   @default(PENDING)
-  paymentMethod         PaymentMethod   @map("payment_method")
-  paymentGateway        PaymentGateway  @map("payment_gateway")
-  gatewayPaymentId      String?         @map("gateway_payment_id")
-  gatewayCustomerId     String?         @map("gateway_customer_id")
-  failureReason         String?         @map("failure_reason")
-  refundedAmount        Decimal         @default(0) @map("refunded_amount")
-  refundReason          String?         @map("refund_reason")
-  refundedAt            DateTime?       @map("refunded_at")
-  metadata              Json            @default("{}")
-  paidAt                DateTime?       @map("paid_at")
-  createdAt             DateTime        @default(now()) @map("created_at")
-  updatedAt             DateTime        @updatedAt @map("updated_at")
+  id                String         @id @default(uuid())
+  tenantId          String         @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  paymentReference  String         @unique @map("payment_reference")
+  userId            String         @map("user_id")
+  appointmentId     String?        @map("appointment_id")
+  subscriptionId    String?        @map("subscription_id")
+  type              PaymentType
+  amount            Decimal
+  currency          String
+  taxAmount         Decimal        @default(0) @map("tax_amount")
+  taxRate           Decimal        @default(0) @map("tax_rate")
+  taxType           TaxType?       @map("tax_type")
+  platformFee       Decimal        @default(0) @map("platform_fee")
+  consultantEarning Decimal        @default(0) @map("consultant_earning")
+  status            PaymentStatus  @default(PENDING)
+  paymentMethod     PaymentMethod  @map("payment_method")
+  paymentGateway    PaymentGateway @map("payment_gateway")
+  gatewayPaymentId  String?        @map("gateway_payment_id")
+  gatewayCustomerId String?        @map("gateway_customer_id")
+  failureReason     String?        @map("failure_reason")
+  refundedAmount    Decimal        @default(0) @map("refunded_amount")
+  refundReason      String?        @map("refund_reason")
+  refundedAt        DateTime?      @map("refunded_at")
+  metadata          Json           @default("{}")
+  paidAt            DateTime?      @map("paid_at")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
 
-  user         User         @relation(fields: [userId], references: [id])
-  appointment  Appointment? @relation(fields: [appointmentId], references: [id])
+  user         User          @relation(fields: [userId], references: [id])
+  appointment  Appointment?  @relation(fields: [appointmentId], references: [id])
   subscription Subscription? @relation(fields: [subscriptionId], references: [id])
   invoice      Invoice?
 
@@ -614,59 +640,65 @@ model Payment {
   @@index([appointmentId])
   @@index([status])
   @@index([gatewayPaymentId])
+  @@index([tenantId])
   @@map("payments")
 }
 
 model Invoice {
-  id              String        @id @default(uuid())
-  invoiceNumber   String        @unique @map("invoice_number")
-  paymentId       String        @unique @map("payment_id")
-  userId          String        @map("user_id")
-  consultantId    String?       @map("consultant_id")
-  amount          Decimal
-  taxAmount       Decimal       @map("tax_amount")
-  totalAmount     Decimal       @map("total_amount")
-  currency        String
-  status          InvoiceStatus @default(DRAFT)
-  pdfUrl          String?       @map("pdf_url")
-  issuedAt        DateTime?     @map("issued_at")
-  dueAt           DateTime?     @map("due_at")
-  createdAt       DateTime      @default(now()) @map("created_at")
+  id            String        @id @default(uuid())
+  tenantId      String        @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  invoiceNumber String        @map("invoice_number")
+  paymentId     String        @unique @map("payment_id")
+  userId        String        @map("user_id")
+  consultantId  String?       @map("consultant_id")
+  amount        Decimal
+  taxAmount     Decimal       @map("tax_amount")
+  totalAmount   Decimal       @map("total_amount")
+  currency      String
+  status        InvoiceStatus @default(DRAFT)
+  pdfUrl        String?       @map("pdf_url")
+  issuedAt      DateTime?     @map("issued_at")
+  dueAt         DateTime?     @map("due_at")
+  createdAt     DateTime      @default(now()) @map("created_at")
 
-  payment     Payment     @relation(fields: [paymentId], references: [id])
-  user        User        @relation(fields: [userId], references: [id])
-  consultant  Consultant? @relation(fields: [consultantId], references: [id])
+  payment    Payment     @relation(fields: [paymentId], references: [id])
+  user       User        @relation(fields: [userId], references: [id])
+  consultant Consultant? @relation(fields: [consultantId], references: [id])
 
+  @@unique([tenantId, invoiceNumber])
   @@map("invoices")
 }
 
 model Subscription {
-  id                      String               @id @default(uuid())
-  userId                  String               @map("user_id")
-  consultantId            String?              @map("consultant_id")
-  planName                String               @map("plan_name")
-  planDescription         String?              @map("plan_description")
-  amount                  Decimal
-  currency                String
-  interval                SubscriptionInterval
-  status                  SubscriptionStatus   @default(ACTIVE)
-  gatewaySubscriptionId   String?              @map("gateway_subscription_id")
-  currentPeriodStart      DateTime             @map("current_period_start")
-  currentPeriodEnd        DateTime             @map("current_period_end")
-  cancelledAt             DateTime?            @map("cancelled_at")
-  cancelAtPeriodEnd       Boolean              @default(false) @map("cancel_at_period_end")
-  createdAt               DateTime             @default(now()) @map("created_at")
-  updatedAt               DateTime             @updatedAt @map("updated_at")
+  id                    String               @id @default(uuid())
+  tenantId              String               @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  userId                String               @map("user_id")
+  consultantId          String?              @map("consultant_id")
+  planName              String               @map("plan_name")
+  planDescription       String?              @map("plan_description")
+  amount                Decimal
+  currency              String
+  interval              SubscriptionInterval
+  status                SubscriptionStatus   @default(ACTIVE)
+  gatewaySubscriptionId String?              @map("gateway_subscription_id")
+  currentPeriodStart    DateTime             @map("current_period_start")
+  currentPeriodEnd      DateTime             @map("current_period_end")
+  cancelledAt           DateTime?            @map("cancelled_at")
+  cancelAtPeriodEnd     Boolean              @default(false) @map("cancel_at_period_end")
+  createdAt             DateTime             @default(now()) @map("created_at")
+  updatedAt             DateTime             @updatedAt @map("updated_at")
 
-  user         User         @relation(fields: [userId], references: [id])
-  consultant   Consultant?  @relation(fields: [consultantId], references: [id])
-  payments     Payment[]
+  user       User        @relation(fields: [userId], references: [id])
+  consultant Consultant? @relation(fields: [consultantId], references: [id])
+  payments   Payment[]
 
+  @@index([tenantId])
   @@map("subscriptions")
 }
 
 model Document {
   id              String         @id @default(uuid())
+  tenantId        String         @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
   ownerId         String         @map("owner_id")
   appointmentId   String?        @map("appointment_id")
   name            String
@@ -685,17 +717,19 @@ model Document {
   createdAt       DateTime       @default(now()) @map("created_at")
   updatedAt       DateTime       @updatedAt @map("updated_at")
 
-  owner       User           @relation(fields: [ownerId], references: [id])
-  appointment Appointment?   @relation(fields: [appointmentId], references: [id])
+  owner       User            @relation(fields: [ownerId], references: [id])
+  appointment Appointment?    @relation(fields: [appointmentId], references: [id])
   shares      DocumentShare[]
 
   @@index([ownerId, createdAt(sort: Desc)])
   @@index([appointmentId])
+  @@index([tenantId])
   @@map("documents")
 }
 
 model DocumentShare {
   id          String      @id @default(uuid())
+  tenantId    String      @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
   documentId  String      @map("document_id")
   sharedBy    String      @map("shared_by")
   sharedWith  String      @map("shared_with")
@@ -703,16 +737,18 @@ model DocumentShare {
   expiresAt   DateTime?   @map("expires_at")
   createdAt   DateTime    @default(now()) @map("created_at")
 
-  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  sharedByUser User   @relation("SharedBy", fields: [sharedBy], references: [id])
-  sharedWithUser User @relation("SharedWith", fields: [sharedWith], references: [id])
+  document       Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  sharedByUser   User     @relation("SharedBy", fields: [sharedBy], references: [id])
+  sharedWithUser User     @relation("SharedWith", fields: [sharedWith], references: [id])
 
   @@unique([documentId, sharedWith])
+  @@index([tenantId])
   @@map("document_shares")
 }
 
 model Notification {
   id           String               @id @default(uuid())
+  tenantId     String               @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
   userId       String               @map("user_id")
   type         String
   title        String
@@ -731,71 +767,77 @@ model Notification {
   @@index([userId, createdAt(sort: Desc)])
   @@index([status])
   @@index([userId, readAt])
+  @@index([tenantId])
   @@map("notifications")
 }
 
 model AiChatSession {
-  id           String           @id @default(uuid())
-  userId       String           @map("user_id")
+  id           String            @id @default(uuid())
+  tenantId     String            @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  userId       String            @map("user_id")
   domain       ConsultantDomain
   title        String?
   status       ChatSessionStatus @default(ACTIVE)
-  messageCount Int              @default(0) @map("message_count")
-  tokenUsage   Int              @default(0) @map("token_usage")
-  createdAt    DateTime         @default(now()) @map("created_at")
-  updatedAt    DateTime         @updatedAt @map("updated_at")
+  messageCount Int               @default(0) @map("message_count")
+  tokenUsage   Int               @default(0) @map("token_usage")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
 
   user     User            @relation(fields: [userId], references: [id])
   messages AiChatMessage[]
 
   @@index([userId, updatedAt(sort: Desc)])
+  @@index([tenantId])
   @@map("ai_chat_sessions")
 }
 
 model AiChatMessage {
-  id         String    @id @default(uuid())
-  sessionId  String    @map("session_id")
+  id         String   @id @default(uuid())
+  tenantId   String   @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  sessionId  String   @map("session_id")
   role       ChatRole
   content    String
-  tokenCount Int?      @map("token_count")
-  modelUsed  String?   @map("model_used")
-  metadata   Json      @default("{}")
-  createdAt  DateTime  @default(now()) @map("created_at")
+  tokenCount Int?     @map("token_count")
+  modelUsed  String?  @map("model_used")
+  metadata   Json     @default("{}")
+  createdAt  DateTime @default(now()) @map("created_at")
 
   session AiChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, createdAt])
+  @@index([tenantId])
   @@map("ai_chat_messages")
 }
 
 model PromptTemplate {
-  id           String   @id @default(uuid())
-  name         String   @unique
+  id           String           @id @default(uuid())
+  name         String           @unique
   domain       ConsultantDomain
-  systemPrompt String   @map("system_prompt")
-  variables    Json     @default("[]")
-  version      Int      @default(1)
-  isActive     Boolean  @default(true) @map("is_active")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  systemPrompt String           @map("system_prompt")
+  variables    Json             @default("[]")
+  version      Int              @default(1)
+  isActive     Boolean          @default(true) @map("is_active")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
 
   @@map("prompt_templates")
 }
 
 model Review {
-  id            String   @id @default(uuid())
-  consultantId  String   @map("consultant_id")
-  userId        String   @map("user_id")
-  appointmentId String   @unique @map("appointment_id")
+  id            String    @id @default(uuid())
+  tenantId      String    @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  consultantId  String    @map("consultant_id")
+  userId        String    @map("user_id")
+  appointmentId String    @unique @map("appointment_id")
   rating        Int
   title         String?
   comment       String?
-  isVerified    Boolean  @default(true) @map("is_verified")
-  status        String   @default("published")
+  isVerified    Boolean   @default(true) @map("is_verified")
+  status        String    @default("published")
   response      String?
   respondedAt   DateTime? @map("responded_at")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
 
   consultant  Consultant  @relation(fields: [consultantId], references: [id])
   user        User        @relation(fields: [userId], references: [id])
@@ -803,11 +845,13 @@ model Review {
 
   @@unique([consultantId, userId, appointmentId])
   @@index([consultantId, rating(sort: Desc)])
+  @@index([tenantId])
   @@map("reviews")
 }
 
 model Consent {
   id          String        @id @default(uuid())
+  tenantId    String        @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
   userId      String        @map("user_id")
   consentType ConsentType   @map("consent_type")
   status      ConsentStatus @default(GRANTED)
@@ -820,11 +864,13 @@ model Consent {
   user User @relation(fields: [userId], references: [id])
 
   @@index([userId, consentType, status])
+  @@index([tenantId])
   @@map("consents")
 }
 
 model AuditLog {
   id         BigInt   @id @default(autoincrement())
+  tenantId   String?  @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
   userId     String?  @map("user_id")
   action     String
   entityType String   @map("entity_type")
@@ -842,24 +888,27 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([action, createdAt(sort: Desc)])
   @@index([createdAt(sort: Desc)])
+  @@index([tenantId])
   @@map("audit_logs")
 }
 
 model KycRecord {
-  id              String       @id @default(uuid())
-  userId          String       @map("user_id")
-  documentType    KycDocumentType @map("document_type")
-  documentNumber  String       @map("document_number")
-  documentFrontUrl String      @map("document_front_url")
-  documentBackUrl String?      @map("document_back_url")
-  status          KycStatus    @default(PENDING)
-  reviewedBy      String?      @map("reviewed_by")
-  reviewNotes     String?      @map("review_notes")
-  reviewedAt      DateTime?    @map("reviewed_at")
-  createdAt       DateTime     @default(now()) @map("created_at")
+  id               String          @id @default(uuid())
+  tenantId         String          @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  userId           String          @map("user_id")
+  documentType     KycDocumentType @map("document_type")
+  documentNumber   String          @map("document_number")
+  documentFrontUrl String          @map("document_front_url")
+  documentBackUrl  String?         @map("document_back_url")
+  status           KycStatus       @default(PENDING)
+  reviewedBy       String?         @map("reviewed_by")
+  reviewNotes      String?         @map("review_notes")
+  reviewedAt       DateTime?       @map("reviewed_at")
+  createdAt        DateTime        @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id])
 
+  @@index([tenantId])
   @@map("kyc_records")
 }
 
@@ -879,64 +928,70 @@ model PlatformSetting {
 // Only the two participants (the user and the consultant's owner user) can
 // read or post messages.
 model Conversation {
-  id            String      @id @default(uuid())
-  userId        String      @map("user_id")
-  consultantId  String      @map("consultant_id")
-  appointmentId String?     @map("appointment_id")
-  lastMessageAt DateTime    @default(now()) @map("last_message_at")
-  createdAt     DateTime    @default(now()) @map("created_at")
-  updatedAt     DateTime    @updatedAt @map("updated_at")
+  id            String   @id @default(uuid())
+  tenantId      String   @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  userId        String   @map("user_id")
+  consultantId  String   @map("consultant_id")
+  appointmentId String?  @map("appointment_id")
+  lastMessageAt DateTime @default(now()) @map("last_message_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
 
-  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  consultant    Consultant   @relation(fields: [consultantId], references: [id], onDelete: Cascade)
-  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-  messages      Message[]
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  consultant  Consultant   @relation(fields: [consultantId], references: [id], onDelete: Cascade)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  messages    Message[]
 
   @@index([userId, lastMessageAt])
   @@index([consultantId, lastMessageAt])
+  @@index([tenantId])
   @@map("conversations")
 }
 
 model Message {
   id             String    @id @default(uuid())
+  tenantId       String    @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
   conversationId String    @map("conversation_id")
   senderId       String    @map("sender_id")
   body           String
   readAt         DateTime? @map("read_at")
   createdAt      DateTime  @default(now()) @map("created_at")
 
-  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
 
   @@index([conversationId, createdAt])
+  @@index([tenantId])
   @@map("messages")
 }
 
 model ReferralCode {
-  id         String   @id @default(uuid())
-  userId     String   @unique @map("user_id")
-  code       String   @unique
-  usageCount Int      @default(0) @map("usage_count")
-  maxUses    Int?     @map("max_uses")
+  id         String    @id @default(uuid())
+  tenantId   String    @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
+  userId     String    @unique @map("user_id")
+  code       String
+  usageCount Int       @default(0) @map("usage_count")
+  maxUses    Int?      @map("max_uses")
   expiresAt  DateTime? @map("expires_at")
-  createdAt  DateTime @default(now()) @map("created_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id])
 
+  @@unique([tenantId, code])
   @@map("referral_codes")
 }
 
 model WebhookEvent {
-  id           String   @id @default(uuid())
-  gateway      String   // e.g., "stripe", "razorpay", "paypal"
-  eventId      String   // Unique event ID from the gateway (idempotency key)
-  eventType    String   // e.g., "payment_intent.succeeded", "payment.captured"
-  payload      Json     // Full webhook payload for debugging/replay
-  processed    Boolean  @default(false)
+  id           String    @id @default(uuid())
+  gateway      String // e.g., "stripe", "razorpay", "paypal"
+  eventId      String // Unique event ID from the gateway (idempotency key)
+  eventType    String // e.g., "payment_intent.succeeded", "payment.captured"
+  payload      Json // Full webhook payload for debugging/replay
+  processed    Boolean   @default(false)
   processedAt  DateTime?
   errorMessage String?
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
 
   @@unique([gateway, eventId])
   @@index([gateway, processed])
@@ -945,6 +1000,7 @@ model WebhookEvent {
 
 model AnalyticsEvent {
   id         String   @id @default(uuid())
+  tenantId   String   @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
   event      String
   userId     String?  @map("user_id")
   sessionId  String?  @map("session_id")
@@ -957,6 +1013,7 @@ model AnalyticsEvent {
   @@index([sessionId])
   @@index([createdAt(sort: Desc)])
   @@index([userId, createdAt(sort: Desc)])
+  @@index([tenantId])
   @@map("analytics_events")
 }
 
@@ -965,26 +1022,26 @@ model AnalyticsEvent {
 // ===========================
 
 model Provider {
-  id                   String              @id @default(uuid())
-  tenantId             String?             @map("tenant_id")
+  id                   String         @id @default(uuid())
+  tenantId             String?        @map("tenant_id")
   type                 ProviderType
-  subType              String              @map("sub_type")
+  subType              String         @map("sub_type")
   name                 String
-  displayName          String              @map("display_name")
-  credentials          Json                @default("{}")
-  encryptedCredentials Json                @default("{}") @map("encrypted_credentials")
-  status               ProviderStatus      @default(INACTIVE)
-  isDefault            Boolean             @default(false) @map("is_default")
-  priority             Int                 @default(0)
-  config               Json                @default("{}")
-  metadata             Json?               @default("{}")
-  createdBy            String              @map("created_by")
-  updatedBy            String              @map("updated_by")
-  createdAt            DateTime            @default(now()) @map("created_at")
-  updatedAt            DateTime            @updatedAt @map("updated_at")
+  displayName          String         @map("display_name")
+  credentials          Json           @default("{}")
+  encryptedCredentials Json           @default("{}") @map("encrypted_credentials")
+  status               ProviderStatus @default(INACTIVE)
+  isDefault            Boolean        @default(false) @map("is_default")
+  priority             Int            @default(0)
+  config               Json           @default("{}")
+  metadata             Json?          @default("{}")
+  createdBy            String         @map("created_by")
+  updatedBy            String         @map("updated_by")
+  createdAt            DateTime       @default(now()) @map("created_at")
+  updatedAt            DateTime       @updatedAt @map("updated_at")
 
-  credentialsRel       ProviderCredential[]
-  healthChecks         ProviderHealthCheck[]
+  credentialsRel ProviderCredential[]
+  healthChecks   ProviderHealthCheck[]
 
   @@index([tenantId, type])
   @@index([type, status])
@@ -994,12 +1051,12 @@ model Provider {
 }
 
 model ProviderCredential {
-  id            String   @id @default(uuid())
-  providerId    String   @map("provider_id")
-  key           String
-  valueEncrypted String  @map("value_encrypted")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  id             String   @id @default(uuid())
+  providerId     String   @map("provider_id")
+  key            String
+  valueEncrypted String   @map("value_encrypted")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
 
   provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
 
@@ -1009,12 +1066,12 @@ model ProviderCredential {
 }
 
 model ProviderHealthCheck {
-  id          String   @id @default(uuid())
-  providerId  String   @map("provider_id")
-  healthy     Boolean
-  details     Json?
-  latencyMs   Int?     @map("latency_ms")
-  checkedAt   DateTime @default(now()) @map("checked_at")
+  id         String   @id @default(uuid())
+  providerId String   @map("provider_id")
+  healthy    Boolean
+  details    Json?
+  latencyMs  Int?     @map("latency_ms")
+  checkedAt  DateTime @default(now()) @map("checked_at")
 
   provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
 

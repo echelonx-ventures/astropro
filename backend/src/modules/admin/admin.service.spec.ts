@@ -10,6 +10,7 @@ describe('AdminService', () => {
   let available: number;
   const db: any = {
     $transaction: jest.fn((work: any) => work(db)),
+    $executeRaw: jest.fn(),
     consultantPayout: {
       // Behaves like the database: changes the row only when the condition holds.
       updateMany: jest.fn(async ({ where, data }: any) => {

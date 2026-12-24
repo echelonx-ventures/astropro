@@ -36,7 +36,7 @@ export class UsersService {
   }
 
   async findByEmail(email: string) {
-    return this.prisma.user.findUnique({
+    return this.prisma.user.findFirst({
       where: { email },
     });
   }
@@ -190,7 +190,7 @@ export class UsersService {
    * Validate and apply a referral code
    */
   async applyReferralCode(code: string, newUserId: string) {
-    const referralCode = await this.prisma.referralCode.findUnique({
+    const referralCode = await this.prisma.referralCode.findFirst({
       where: { code },
       include: { user: { select: { id: true, email: true, firstName: true, lastName: true } } },
     });

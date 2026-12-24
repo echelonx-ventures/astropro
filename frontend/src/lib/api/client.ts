@@ -1,3 +1,5 @@
+import { tenantHeader } from '@/lib/managed-tenant';
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
 
 /**
@@ -103,6 +105,8 @@ async function request<T>(
   options: RequestInit = {},
   asFile = false,
 ): Promise<T> {
+  // Fixed here, so that a second try goes to the same tenant.
+  options = { ...options, headers: { ...options.headers, ...tenantHeader(endpoint) } };
   try {
     return await send<T>(endpoint, options, asFile);
   } catch (error) {

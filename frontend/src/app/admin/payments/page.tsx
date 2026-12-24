@@ -3,15 +3,15 @@
 import { useState } from 'react';
 import { AdminList, Person } from '@/components/admin/admin-list';
 import { ConfirmDialog, type Confirmation } from '@/components/confirm-dialog';
-import { useAuth } from '@/components/providers/auth-provider';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { adminApi } from '@/lib/api';
 import { useAction } from '@/lib/hooks/use-action';
+import { useStaff } from '@/lib/hooks/use-staff';
 import { formatDateTime, formatMoney, humanize } from '@/lib/utils/format';
 
 export default function PaymentsPage() {
-  const { user: me } = useAuth();
+  const mayRefund = useStaff().mayChange('payments');
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const refund = useAction(({ id, reason }: { id: string; reason: string }) => adminApi.refundPayment(id, reason), {
     success: 'Refund sent to the payment gateway',
@@ -22,7 +22,7 @@ export default function PaymentsPage() {
       <AdminList
         name="payments"
         title="Payments"
-        description={me?.role === 'SUPER_ADMIN' ? undefined : 'Refunds are made by a super admin.'}
+        description={mayRefund ? undefined : 'You can look at payments, but not refund them.'}
         searchHint="Search by email, booking or payment reference"
         filters={[
           {
@@ -53,7 +53,7 @@ export default function PaymentsPage() {
                 {payment.refundReason && <p className="mt-1 text-muted-foreground">{payment.refundReason}</p>}
               </td>
               <td>
-                {me?.role === 'SUPER_ADMIN' && payment.status === 'SUCCEEDED' && !isRefundOwed && (
+                {mayRefund && payment.status === 'SUCCEEDED' && !isRefundOwed && (
                   <Button
                     size="sm"
                     variant="outline"

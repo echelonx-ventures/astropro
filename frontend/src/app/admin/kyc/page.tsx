@@ -8,9 +8,11 @@ import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { adminApi } from '@/lib/api';
 import { useAction } from '@/lib/hooks/use-action';
+import { useStaff } from '@/lib/hooks/use-staff';
 import { formatDate, humanize } from '@/lib/utils/format';
 
 export default function DocumentsReviewPage() {
+  const mayDecide = useStaff().mayChange('consultants');
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [document, setDocument] = useState<{ id: string; title: string } | null>(null);
   const approve = useAction(({ id, notes }: { id: string; notes: string }) => adminApi.approveDocument(id, notes), {
@@ -66,7 +68,7 @@ export default function DocumentsReviewPage() {
                 >
                   View
                 </Button>
-                {record.status === 'PENDING' && (
+                {mayDecide && record.status === 'PENDING' && (
                   <>
                     <Button
                       size="sm"

@@ -277,7 +277,7 @@ export class AstrologyConfigService {
     const payload = JSON.stringify(this.settings);
     try {
       if (this.prisma) {
-        await this.prisma.platformSetting.upsert({
+        await this.prisma.platform.platformSetting.upsert({
           where: { key: ASTROLOGY_CONFIG_KEY },
           update: { value: this.settings as object },
           create: {
@@ -302,7 +302,7 @@ export class AstrologyConfigService {
   private async load(): Promise<unknown | null> {
     if (this.prisma) {
       try {
-        const row = await this.prisma.platformSetting.findUnique({
+        const row = await this.prisma.platform.platformSetting.findUnique({
           where: { key: ASTROLOGY_CONFIG_KEY },
         });
         if (row?.value) return row.value;

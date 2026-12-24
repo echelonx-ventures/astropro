@@ -1,3 +1,6 @@
+import { siteUrl } from '../../database/site-url';
+import { MAIN_TENANT_ID } from '../../database/tenant-scope';
+import { TenantSites } from '../../database/tenant-sites.service';
 import { randomBytes } from 'crypto';
 import { IncomingHttpHeaders } from 'http';
 import {
@@ -50,6 +53,7 @@ export class PaymentsService {
     private queueService: QueueService,
     private platformSettings: PlatformSettingsService,
     private registry: PaymentProviderRegistryService,
+    private sites: TenantSites,
   ) {}
 
   getEnabledGateways(): PaymentGateway[] {
@@ -108,7 +112,7 @@ export class PaymentsService {
       },
     });
 
-    const site = this.config.get<string>('app.frontendUrl') || 'http://localhost:3000';
+    const site = siteUrl(this.config);
     const returnUrl = `${site}/appointments/${appointmentId}?payment=${payment.id}`;
     const consultant = appointment.consultant.user;
     try {
@@ -334,16 +338,17 @@ export class PaymentsService {
       if (event.paymentId) matches.push({ id: event.paymentId });
       if (event.externalId) matches.push({ gatewayPaymentId: event.externalId });
       const payment = matches.length
-        ? await this.prisma.payment.findFirst({ where: { paymentGateway: gateway, OR: matches } })
+        ? await this.prisma.platform.payment.findFirst({ where: { paymentGateway: gateway, OR: matches } })
         : null;
-      if (payment) await this.reconcile(payment);
-      await this.prisma.webhookEvent.update({
+      // The event itself does not say whose payment it is about.
+      if (payment) await this.sites.run(payment.tenantId, () => this.reconcile(payment));
+      await this.prisma.platform.webhookEvent.update({
         where: key,
         data: { processed: true, processedAt: new Date(), errorMessage: null },
       });
       return { received: true, matched: Boolean(payment) };
     } catch (error) {
-      await this.prisma.webhookEvent.update({ where: key, data: { errorMessage: (error as Error).message } });
+      await this.prisma.platform.webhookEvent.update({ where: key, data: { errorMessage: (error as Error).message } });
       throw error;
     }
   }
@@ -354,7 +359,7 @@ export class PaymentsService {
     payload: Prisma.InputJsonValue,
   ) {
     try {
-      return await this.prisma.webhookEvent.upsert({
+      return await this.prisma.platform.webhookEvent.upsert({
         where: key,
         create: { ...key.gateway_eventId, eventType, payload },
         update: {},
@@ -363,7 +368,7 @@ export class PaymentsService {
       // Two deliveries of the same event at the same moment. Both may carry on:
       // settle() only takes effect once.
       if ((error as { code?: string }).code !== 'P2002') throw error;
-      return this.prisma.webhookEvent.findUniqueOrThrow({ where: key });
+      return this.prisma.platform.webhookEvent.findUniqueOrThrow({ where: key });
     }
   }
 
@@ -501,7 +506,7 @@ export class PaymentsService {
   /** What a customer may see of their payments: no fees, shares or gateway data. */
   async getUserPayments(userId: string, { page = 1, limit = 20 }: ListPaymentsQueryDto) {
     const where = { userId };
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.payment.findMany({
         where,
         skip: (page - 1) * limit,
@@ -536,7 +541,7 @@ export class PaymentsService {
   }
 
   private async listPayments(where: Prisma.PaymentWhereInput, { page = 1, limit = 20 }: ListPaymentsQueryDto) {
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.payment.findMany({
         where,
         skip: (page - 1) * limit,
@@ -558,20 +563,23 @@ export class PaymentsService {
   /** Something about money that only a person can put right. */
   private async alertAdmins({ id, paymentReference }: Payment, problem: string): Promise<void> {
     try {
-      const admins = await this.prisma.user.findMany({
-        where: { role: UserRole.SUPER_ADMIN, status: 'ACTIVE', deletedAt: null },
-        select: { id: true },
-      });
-      for (const admin of admins) {
-        await this.notify({
-          userId: admin.id,
-          type: 'payment_problem',
-          title: 'A payment needs your attention',
-          body: `Payment ${paymentReference}: ${problem}`,
-          data: { paymentId: id },
-          priority: 'high',
+      // All payments go through the accounts of the platform, so its staff has to know.
+      await this.sites.run(MAIN_TENANT_ID, async () => {
+        const admins = await this.prisma.user.findMany({
+          where: { role: UserRole.SUPER_ADMIN, status: 'ACTIVE', deletedAt: null },
+          select: { id: true },
         });
-      }
+        for (const admin of admins) {
+          await this.notify({
+            userId: admin.id,
+            type: 'payment_problem',
+            title: 'A payment needs your attention',
+            body: `Payment ${paymentReference}: ${problem}`,
+            data: { paymentId: id },
+            priority: 'high',
+          });
+        }
+      });
     } catch (error) {
       this.logger.error(`Admins could not be told about payment ${id}: ${(error as Error).message}`);
     }

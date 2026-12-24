@@ -71,7 +71,7 @@ export class AiService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const where: Prisma.AiChatSessionWhereInput = { userId, status: ChatSessionStatus.ACTIVE };
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.aiChatSession.findMany({
         where,
         skip: (page - 1) * limit,

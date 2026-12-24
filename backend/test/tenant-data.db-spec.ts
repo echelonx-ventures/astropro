@@ -1,0 +1,623 @@
+/**
+ * Nobody reaches the data of another tenant, by any address of the API.
+ * Runs against a real, migrated and disposable database: DATABASE_URL.
+ */
+process.env.FRONTEND_URL = 'http://platform.test';
+process.env.CORS_ORIGINS = 'http://platform.test';
+process.env.CRYPTO_MASTER_KEY = 'only-for-this-test';
+// Nothing here needs Redis, and nobody's own one should be touched.
+process.env.REDIS_URL = 'redis://127.0.0.1:1';
+
+import { randomUUID } from 'crypto';
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+const directory = mkdtempSync(join(tmpdir(), 'tenant-data-'));
+process.env.DOCUMENTS_STORAGE_PATH = directory;
+process.env.ASTROLOGY_CONFIG_FILE = join(directory, 'astrology.json');
+
+import type { INestApplication } from '@nestjs/common';
+import { ValidationPipe } from '@nestjs/common';
+import { getQueueToken } from '@nestjs/bullmq';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { Test } from '@nestjs/testing';
+import { ThrottlerStorage } from '@nestjs/throttler';
+import { Prisma, PrismaClient } from '@prisma/client';
+import cookieParser from 'cookie-parser';
+import request from 'supertest';
+import { AppModule } from '../src/app.module';
+import { GlobalExceptionFilter } from '../src/common/filters/global-exception.filter';
+import { PrismaService } from '../src/database/prisma.service';
+import { MAIN_TENANT_ID, runInTenant } from '../src/database/tenant-scope';
+import { AnalyticsProcessor } from '../src/modules/analytics/analytics.processor';
+import { AppointmentsService } from '../src/modules/appointments/appointments.service';
+import { SearchIndexingProcessor } from '../src/modules/elasticsearch/search-indexing.processor';
+import { PaymentProviderRegistryService } from '../src/modules/payments/providers/payment-provider-registry.service';
+import { AREAS } from '../src/modules/tenants/permissions';
+import { AppointmentReminderProcessor } from '../src/queue/processors/appointment-reminder.processor';
+import { DocumentProcessor } from '../src/queue/processors/document.processor';
+import { NotificationProcessor } from '../src/queue/processors/notification.processor';
+import { PaymentRetryProcessor } from '../src/queue/processors/payment-retry.processor';
+import { QueueService } from '../src/queue/queue.service';
+import { RedisService } from '../src/redis/redis.service';
+
+jest.setTimeout(150_000);
+
+const run = randomUUID().slice(0, 8);
+const HOUR = 3_600_000;
+const models = Prisma.dmmf.datamodel.models;
+const tenantModels = models.filter(({ name, fields }) => !name.startsWith('Tenant') && name !== 'Provider' && fields.some((f) => f.name === 'tenantId'));
+const keyOf = (name: string) => name[0].toLowerCase() + name.slice(1);
+
+let app: INestApplication;
+let tenantDb: PrismaService;
+let db: PrismaClient;
+let server: ReturnType<INestApplication['getHttpServer']>;
+const jobs: Array<{ name: string; tenantId: string; data: any }> = [];
+
+interface Site {
+  id: string;
+  host: string;
+  mark: string;
+  /** One row of every table. */
+  rows: Record<string, string>;
+  customer: string;
+}
+
+/** Fills every table with one row, all of it recognisable by `mark`. */
+async function fill(tenantId: string, mark: string): Promise<Record<string, string>> {
+  const rows: Record<string, string> = {};
+  const waiting = [...tenantModels];
+  while (waiting.length) {
+    const next = waiting.findIndex((model) =>
+      model.fields.every((f) => !f.relationFromFields?.length || !f.isRequired || f.type.startsWith('Tenant') || f.type === model.name || rows[f.type]),
+    );
+    const [model] = waiting.splice(next, 1);
+    const data: Record<string, unknown> = { tenantId };
+    const foreign = new Map(model.fields.flatMap((f) => (f.relationFromFields ?? []).map((from) => [from, f.type] as const)));
+    for (const field of model.fields) {
+      const { name, type, kind, isId, isList, isRequired, hasDefaultValue } = field;
+      if (kind === 'object' || name === 'tenantId' || isList || name === 'deletedAt') continue;
+      if (foreign.has(name)) {
+        if (rows[foreign.get(name)!]) data[name] = rows[foreign.get(name)!];
+        continue;
+      }
+      if (isId && type === 'BigInt') continue;
+      if (isId) data[name] = randomUUID();
+      else if (type === 'String') data[name] = /timezone/i.test(name) ? 'UTC' : /currency/i.test(name) ? 'USD' : /country/i.test(name) ? 'US' : /language|locale/i.test(name) ? 'en' : /email/i.test(name) ? `${mark}@test.invalid`.toLowerCase() : `${mark}-${name}`.slice(0, 40);
+      else if (!isRequired || hasDefaultValue) continue;
+      else if (kind === 'enum') data[name] = Prisma.dmmf.datamodel.enums.find((e) => e.name === type)!.values[0].name;
+      else if (type === 'DateTime') data[name] = new Date(Date.now() + 48 * HOUR);
+      else if (type === 'Json') data[name] = { note: mark };
+      else if (type === 'Boolean') data[name] = true;
+      else data[name] = 1;
+    }
+    if (model.name === 'User') Object.assign(data, { status: 'ACTIVE', emailVerifiedAt: new Date(), twoFactorSecret: null, passwordHash: null });
+    if (model.name === 'Consultant') Object.assign(data, { verificationStatus: 'VERIFIED', isAvailable: true });
+    if (model.name === 'Appointment') Object.assign(data, { status: 'CONFIRMED', endsAt: new Date(Date.now() + 49 * HOUR) });
+    const row = await (db as any)[keyOf(model.name)].create({ data });
+    rows[model.name] = String(row.id);
+  }
+  return rows;
+}
+
+async function person(tenantId: string, role: 'USER' | 'CONSULTANT' | 'ADMIN' | 'SUPER_ADMIN' = 'USER') {
+  const email = `p-${randomUUID().slice(0, 8)}-${run}@test.invalid`;
+  const { id } = await db.user.create({
+    data: { tenantId, email, firstName: 'Some', lastName: 'Body', role, status: 'ACTIVE', emailVerifiedAt: new Date(), twoFactorEnabled: true },
+  });
+  return id;
+}
+
+async function tenant(parentPath = '/', parentId: string | null = null) {
+  const id = randomUUID();
+  const slug = `d-${run}-${id.slice(0, 6)}`;
+  await db.tenant.create({ data: { id, parentId, path: `${parentPath}${id}/`, name: `Tenant ${slug}`, slug, status: 'LIVE' } });
+  await db.tenantPermission.createMany({
+    data: AREAS.map(({ id: area, levels }) => ({ tenantId: id, area, level: levels[levels.length - 1], canDelegate: true, limits: {} })),
+  });
+  return { id, host: `${slug}.platform.test`, path: `${parentPath}${id}/` };
+}
+
+async function site(parentPath?: string, parentId?: string): Promise<Site & { path: string }> {
+  const made = await tenant(parentPath, parentId);
+  const mark = `VICTIM${made.id.slice(0, 8)}`;
+  const rows = await fill(made.id, mark);
+  return { ...made, mark, rows, customer: rows.User };
+}
+
+const member = async (tenantId: string, role: 'OWNER' | 'ADMIN' = 'OWNER') => {
+  const userId = await person(MAIN_TENANT_ID);
+  const { id } = await db.tenantMember.create({ data: { tenantId, userId, role } });
+  return { userId, memberId: id };
+};
+
+const tokenOf = (userId: string) => app.get(JwtService, { strict: false }).sign(
+  { sub: userId, jti: randomUUID() },
+  { secret: app.get(ConfigService).getOrThrow('jwt.accessSecret'), issuer: app.get(ConfigService).get('jwt.issuer'), audience: app.get(ConfigService).get('jwt.audience'), expiresIn: '1h' },
+);
+
+interface As { host?: string; user?: string; tenant?: string }
+function call(method: string, path: string, { host = 'platform.test', user, tenant: acting }: As, body?: object) {
+  const call = (request(server) as any)[method](`/api/v1${path}`).set('Host', host);
+  if (user) call.set('Authorization', `Bearer ${tokenOf(user)}`);
+  if (acting) call.set('X-Tenant', acting);
+  return (method === 'get' || body === undefined ? call : call.send(body)) as request.Test;
+}
+
+/** A fingerprint of everything a tenant has. */
+async function fingerprint(tenantId: string) {
+  const result: Record<string, string> = {};
+  for (const { dbName, name } of tenantModels) {
+    const [{ print }] = await db.$queryRawUnsafe<Array<{ print: string }>>(
+      `SELECT count(*) || ' ' || coalesce(md5(string_agg(t::text, '|' ORDER BY id)), '') AS print FROM "${dbName ?? name}" t WHERE tenant_id = $1`,
+      tenantId,
+    );
+    result[name] = print;
+  }
+  return result;
+}
+
+/** Every method and path of the API, with what the documentation says about the body. */
+let routes: Array<{ method: string; path: string; body: object }>;
+function readRoutes() {
+  const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+  const sample = (schema: any, depth = 0): unknown => {
+    if (!schema || depth > 4) return undefined;
+    if (schema.$ref) return sample((document.components!.schemas as any)[schema.$ref.split('/').pop()], depth + 1);
+    if (schema.allOf) return sample(schema.allOf[0], depth);
+    if (schema.example !== undefined) return schema.example;
+    if (schema.enum) return schema.enum[0];
+    if (schema.type === 'object') return Object.fromEntries(Object.entries(schema.properties ?? {}).map(([key, value]) => [key, sample(value, depth + 1)]));
+    if (schema.type === 'array') return [sample(schema.items, depth + 1)];
+    if (schema.type === 'number') return schema.minimum ?? 1;
+    if (schema.type === 'boolean') return true;
+    return schema.format === 'date-time' ? new Date(Date.now() + 72 * HOUR).toISOString() : 'some text';
+  };
+  return Object.entries(document.paths).flatMap(([path, item]) =>
+    Object.entries(item).map(([method, operation]: [string, any]) => ({
+      method,
+      path: path.replace('/api/v1', ''),
+      body: (sample(operation.requestBody?.content?.['application/json']?.schema) ?? {}) as object,
+    })),
+  );
+}
+
+/** Ids of the other tenant, wherever a request can hold one. */
+const withIds = (body: any, rows: Record<string, string>): any =>
+  Array.isArray(body)
+    ? body.map((item) => withIds(item, rows))
+    : body && typeof body === 'object'
+      ? Object.fromEntries(
+          Object.entries(body).map(([key, value]) => {
+            const model = /^(.+)Id$/.exec(key)?.[1];
+            const id = model && (rows[model[0].toUpperCase() + model.slice(1)] ?? rows.User);
+            return [key, id ?? withIds(value, rows)];
+          }),
+        )
+      : body;
+
+/**
+ * These may fail on a body or query of the wrong shape. The calculations of astrology hand a missing
+ * date to a C library, and whether that is an error depends on the processor. None of them reads the
+ * data of anybody, and their answers are still searched for it.
+ */
+const isWithoutInputChecks = (name: string) =>
+  name.startsWith('post /astrology/') || name === 'get /analytics/dashboard/funnel' || name === 'post /analytics/events/batch';
+
+/** Calls every route with every id of `target`; returns what went wrong and how many answers named the target. */
+async function tryEverything(as: As[], target: Site) {
+  const ids = [...new Set(Object.values(target.rows))];
+  const calls = routes.flatMap(({ method, path, body }) => {
+    const paths = path.includes('{') ? ids.map((id) => path.replace(/\{[^}]+\}/g, id)) : [path];
+    return as.flatMap((who) => paths.map((at) => ({ who, method, at, path, body: withIds(body, target.rows) })));
+  });
+  const leaks: string[] = [];
+  const failures: string[] = [];
+  const succeeded = new Set<string>();
+  const work = async () => {
+    for (let next = calls.pop(); next; next = calls.pop()) {
+      const { who, method, at, path, body } = next;
+      const answer = await call(method, at, who, body);
+      const text = `${answer.text ?? ''}${Buffer.isBuffer(answer.body) ? answer.body.toString() : ''}${JSON.stringify(answer.headers)}`;
+      const name = `${method} ${path}`;
+      if (text.toLowerCase().includes(target.mark.toLowerCase())) leaks.push(name);
+      if (answer.status >= 500 && answer.status !== 503 && !isWithoutInputChecks(name)) failures.push(`${name}: ${answer.status}`);
+      if (answer.status < 300) succeeded.add(name);
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, work));
+  return { leaks: [...new Set(leaks)].sort(), failures: [...new Set(failures)].sort(), succeeded };
+}
+
+beforeAll(async () => {
+  const redis = new Map<string, string>();
+  const noWorker = { process: jest.fn() };
+  const record = (name: string) => jest.fn(async (data: any) => {
+    const { currentTenantId } = jest.requireActual('../src/database/tenant-scope');
+    jobs.push({ name, tenantId: currentTenantId(), data });
+  });
+  const queue = new Proxy({} as Record<string, unknown>, {
+    get: (made, name: string) => (/^(add|schedule|cancel|reschedule)/.test(String(name)) ? (made[name] ??= record(name)) : undefined),
+  });
+  const module = await ['appointment-reminders', 'payment-retry', 'notifications', 'document-processing', 'analytics', 'search-indexing'].reduce(
+    (builder, name) => builder.overrideProvider(getQueueToken(name)).useValue({}),
+    Test.createTestingModule({ imports: [AppModule] }),
+  )
+    .overrideProvider(RedisService).useValue({
+      get: async (key: string) => redis.get(key) ?? null,
+      set: async (key: string, value: string) => void redis.set(key, value),
+      setex: async (key: string, _: number, value: string) => void redis.set(key, value),
+      del: async (key: string) => void redis.delete(key),
+      ttl: async () => -1,
+      increment: async () => 1,
+      ping: async () => 'PONG',
+      publish: async () => undefined,
+      subscribe: async () => undefined,
+      on: () => undefined,
+    })
+    .overrideProvider(QueueService).useValue(queue)
+    .overrideProvider(ThrottlerStorage).useValue({ increment: async () => ({ totalHits: 1, timeToExpire: 1, isBlocked: false, timeToBlockExpire: 0 }) })
+    .overrideProvider(AnalyticsProcessor).useValue(noWorker)
+    .overrideProvider(SearchIndexingProcessor).useValue(noWorker)
+    .overrideProvider(AppointmentReminderProcessor).useValue(noWorker)
+    .overrideProvider(PaymentRetryProcessor).useValue(noWorker)
+    .overrideProvider(NotificationProcessor).useValue(noWorker)
+    .overrideProvider(DocumentProcessor).useValue(noWorker)
+    .compile();
+  app = module.createNestApplication({ logger: false, rawBody: true });
+  app.use(cookieParser());
+  app.setGlobalPrefix('api/v1');
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, transformOptions: { enableImplicitConversion: true } }));
+  app.useGlobalFilters(new GlobalExceptionFilter());
+  await app.init();
+  await app.listen(0);
+  server = app.getHttpServer();
+  tenantDb = app.get(PrismaService);
+  db = tenantDb.platform;
+  routes = readRoutes();
+});
+
+afterAll(async () => {
+  const tenants = await db.tenant.findMany({ where: { slug: { startsWith: `d-${run}` } } });
+  const ids = tenants.map(({ id }) => id);
+  const mine = (await db.user.findMany({ where: { email: { endsWith: `${run}@test.invalid` } }, select: { id: true } })).map(({ id }) => id);
+  // Referring rows first; what is still referred to waits for the next round.
+  let left = [...tenantModels];
+  for (let round = 0; left.length && round < 10; round++) {
+    const failed: typeof left = [];
+    for (const model of left) {
+      const toUser = model.fields.filter(({ type }) => type === 'User').flatMap(({ relationFromFields }) => relationFromFields ?? []);
+      const where = { OR: [{ tenantId: { in: ids } }, ...toUser.map((field) => ({ [field]: { in: mine } }))] };
+      await (db as any)[keyOf(model.name)].deleteMany({ where }).catch(() => failed.push(model));
+    }
+    left = failed;
+  }
+  await db.tenantMember.deleteMany({ where: { user: { email: { endsWith: `${run}@test.invalid` } } } });
+  await db.user.deleteMany({ where: { email: { endsWith: `${run}@test.invalid` } } });
+  for (const { id } of tenants.sort((a, b) => b.path.length - a.path.length)) await db.tenant.delete({ where: { id } });
+  await app.close();
+  rmSync(directory, { recursive: true });
+});
+
+describe('the database', () => {
+  it('shows a tenant its own rows only, table by table', async () => {
+    const [mine, other] = [await site(), await site()];
+    const before = await fingerprint(other.id);
+    for (const { name, dbName } of tenantModels) {
+      const table = `"${dbName ?? name}"`;
+      await runInTenant({ tenantId: mine.id }, async () => {
+        const seen = await tenantDb.$queryRawUnsafe<Array<{ tenant_id: string }>>(`SELECT tenant_id FROM ${table}`);
+        expect([name, [...new Set(seen.map((row) => row.tenant_id))]]).toEqual([name, [mine.id]]);
+        // Also when it is asked for by name.
+        const model = (tenantDb as any)[keyOf(name)];
+        const id = name === 'AuditLog' ? BigInt(other.rows[name]) : other.rows[name];
+        expect(await model.findUnique({ where: { id } })).toBeNull();
+        expect(await model.findMany({ where: { id: { in: [id] } } })).toEqual([]);
+        expect((await model.findMany({ where: { tenantId: other.id } })).every((row: any) => row.tenantId === mine.id)).toBe(true);
+        if (name === 'AuditLog') {
+          await expect(tenantDb.$executeRawUnsafe(`DELETE FROM ${table}`)).rejects.toThrow('permission denied');
+          return;
+        }
+        expect(await tenantDb.$executeRawUnsafe(`UPDATE ${table} SET tenant_id = tenant_id WHERE tenant_id = $1`, other.id)).toBe(0);
+        expect(await tenantDb.$executeRawUnsafe(`DELETE FROM ${table} WHERE tenant_id = $1`, other.id)).toBe(0);
+        // Nor can a row be handed over.
+        await expect(tenantDb.$executeRawUnsafe(`UPDATE ${table} SET tenant_id = $1`, other.id)).rejects.toThrow();
+      });
+    }
+    expect(await fingerprint(other.id)).toEqual(before);
+  });
+
+  it('has the other barrier in the application, which holds by itself', async () => {
+    const [mine, other] = [await site(), await site()];
+    const tables = tenantModels.map(({ name, dbName }) => `"${dbName ?? name}"`);
+    for (const table of tables) await db.$executeRawUnsafe(`ALTER TABLE ${table} DISABLE ROW LEVEL SECURITY`);
+    try {
+      await runInTenant({ tenantId: mine.id }, async () => {
+        const raw = await tenantDb.$queryRaw<Array<{ count: bigint }>>`SELECT count(*) FROM users WHERE tenant_id = ${other.id}`;
+        expect(Number(raw[0].count)).toBeGreaterThan(0); // The first barrier really is down.
+        for (const { name } of tenantModels) {
+          const model = (tenantDb as any)[keyOf(name)];
+          const id = name === 'AuditLog' ? BigInt(other.rows[name]) : other.rows[name];
+          expect(await model.findUnique({ where: { id } })).toBeNull();
+          expect(await model.findFirst({ where: { id } })).toBeNull();
+          expect((await model.findMany()).every((row: any) => row.tenantId === mine.id)).toBe(true);
+          await tenantDb.$transaction(async (tx) => expect(await (tx as any)[keyOf(name)].findFirst({ where: { id } })).toBeNull());
+          if (name !== 'AuditLog') expect((await model.deleteMany({ where: { id } })).count).toBe(0);
+        }
+      });
+    } finally {
+      for (const table of tables) await db.$executeRawUnsafe(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
+    }
+  });
+
+  it('refuses links to rows of another tenant', async () => {
+    const [mine, other] = [await site(), await site()];
+    let tried = 0;
+    for (const model of tenantModels) {
+      for (const field of model.fields) {
+        const from = field.relationFromFields?.[0];
+        if (!from || field.type.startsWith('Tenant') || (model.name === 'AuditLog' && from === 'userId')) continue;
+        const id = model.name === 'AuditLog' ? BigInt(mine.rows[model.name]) : mine.rows[model.name];
+        // As the platform, for whom nothing is hidden: the link itself is what is refused.
+        await expect((db as any)[keyOf(model.name)].update({ where: { id }, data: { [from]: other.rows[field.type] } })).rejects.toThrow();
+        tried++;
+      }
+    }
+    expect(tried).toBeGreaterThan(30);
+  });
+
+  it('does nothing at all without a tenant', async () => {
+    await expect(tenantDb.user.findMany()).rejects.toThrow('No tenant is set');
+    await expect(tenantDb.$queryRaw`SELECT 1`).rejects.toThrow('No tenant is set');
+    await expect(tenantDb.$transaction(async () => 1)).rejects.toThrow('No tenant is set');
+    await expect(db.user.create({ data: { email: `x-${run}@test.invalid`, firstName: 'No', lastName: 'Tenant' } })).rejects.toThrow();
+  });
+});
+
+describe('every address of the API', () => {
+  it('gives nothing of another tenant to its neighbours, and changes nothing there', async () => {
+    const target = await site();
+    const neighbour = await site();
+
+    // The test can only be trusted if it notices what the target's own people see.
+    const reads = routes.filter(({ method }) => method === 'get');
+    const all = routes;
+    routes = reads;
+    const own = await tryEverything([{ host: target.host, user: target.customer }], target);
+    routes = all;
+    expect(own.leaks.length).toBeGreaterThan(12);
+
+    const before = await fingerprint(target.id); // Their own look is in their audit log.
+    const consultant = neighbour.customer; // Has a consultant profile.
+    const { leaks, failures, succeeded } = await tryEverything(
+      [
+        { host: neighbour.host, user: consultant },
+        { host: neighbour.host, user: await person(neighbour.id) },
+        { host: neighbour.host },
+        { user: await person(MAIN_TENANT_ID, 'ADMIN') },
+      ],
+      target,
+    );
+    expect({ leaks, failures }).toEqual({ leaks: [], failures: [] });
+    expect(succeeded.size).toBeGreaterThan(40);
+    expect(await fingerprint(target.id)).toEqual(before);
+  });
+
+  it('refuses the data of a tenant to everybody who only manages others, or manages it from above', async () => {
+    // Four levels: the target is the lowest.
+    const levels = [await tenant()];
+    for (let i = 0; i < 2; i++) levels.push(await tenant(levels[i].path, levels[i].id));
+    const target = await site(levels[2].path, levels[2].id);
+    const sibling = await tenant(levels[2].path, levels[2].id);
+    const managers = [levels[0].id, levels[1].id, levels[2].id, sibling.id];
+    const actors: string[] = [await person(MAIN_TENANT_ID), await person(MAIN_TENANT_ID, 'ADMIN'), await person(MAIN_TENANT_ID, 'SUPER_ADMIN')];
+    for (const id of managers) actors.push((await member(id)).userId);
+    const before = await fingerprint(target.id);
+
+    const all = routes;
+    // A tenant itself may be seen from above; that is tested in tenants.db-spec.ts.
+    routes = routes.filter(({ path }) => !path.startsWith('/tenants'));
+    const { leaks, failures } = await tryEverything(actors.map((user) => ({ user, tenant: target.id })), target);
+    routes = all;
+    expect({ leaks, failures }).toEqual({ leaks: [], failures: [] });
+    expect(await fingerprint(target.id)).toEqual(before);
+  });
+});
+
+describe('managing the data of a tenant', () => {
+  const readable: Record<string, string> = {
+    customers: '/admin/users',
+    consultants: '/admin/kyc',
+    payments: '/admin/payments',
+    payouts: '/admin/payouts',
+    reports: '/admin/overview',
+    activity: '/admin/audit-logs',
+  };
+
+  it('opens exactly the areas that an Admin was given', async () => {
+    const target = await site();
+    const { userId, memberId } = await member(target.id, 'ADMIN');
+    const as = { user: userId, tenant: target.id };
+    for (const given of Object.keys(readable)) {
+      await db.tenantMemberPermission.deleteMany({ where: { memberId } });
+      await db.tenantMemberPermission.create({ data: { memberId, area: given, level: 'VIEW' } });
+      for (const [area, path] of Object.entries(readable)) {
+        expect([given, area, (await call('get', path, as)).status]).toEqual([given, area, area === given ? 200 : 403]);
+      }
+    }
+    // To look is not to change.
+    await db.tenantMemberPermission.deleteMany({ where: { memberId } });
+    await db.tenantMemberPermission.create({ data: { memberId, area: 'customers', level: 'VIEW' } });
+    const suspend = () => call('patch', `/admin/users/${target.customer}/status`, as, { status: 'SUSPENDED' });
+    expect((await call('get', '/admin/users', as)).text).toContain(target.mark);
+    expect((await suspend()).status).toBe(403);
+    await db.tenantMemberPermission.updateMany({ where: { memberId }, data: { level: 'CHANGE' } });
+    expect((await suspend()).status).toBe(200);
+    // It is written down in the tenant, with who did it.
+    expect(await db.auditLog.count({ where: { tenantId: target.id, userId } })).toBeGreaterThan(0);
+  });
+
+  it('is only for what belongs to a tenant, only at the main address, and only with two-factor', async () => {
+    const target = await site();
+    const { userId } = await member(target.id);
+    const as = { user: userId, tenant: target.id };
+    expect((await call('get', '/admin/users', as)).status).toBe(200);
+    expect((await call('get', '/admin/users', { user: userId })).status).toBe(403);
+    for (const path of ['/admin/settings', '/users/me', '/notifications']) expect((await call('get', path, as)).status).toBe(403);
+    expect((await call('post', `/admin/users/${target.customer}/impersonate`, as, {})).status).toBe(403);
+    expect((await call('get', '/admin/users', { ...as, tenant: 'nonsense' })).status).toBe(400);
+    await db.user.update({ where: { id: target.customer }, data: { twoFactorEnabled: true } });
+    const elsewhere = await call('get', '/admin/users', { user: target.customer, host: target.host, tenant: target.id });
+    expect([elsewhere.status, elsewhere.text]).toEqual([403, expect.stringContaining('main address')]);
+    await db.user.update({ where: { id: userId }, data: { twoFactorEnabled: false } });
+    expect((await call('get', '/admin/users', as)).status).toBe(403);
+  });
+
+  it('takes a permission from a whole branch, four levels deep, on the next request', async () => {
+    const levels = [await tenant()];
+    for (let i = 0; i < 3; i++) levels.push(await tenant(levels[i].path, levels[i].id));
+    const owners: As[] = [];
+    for (const { id } of levels) owners.push({ user: (await member(id)).userId, tenant: id });
+    const statuses = async () => Promise.all(owners.map(async (as) => (await call('get', '/admin/users', as)).status));
+    expect(await statuses()).toEqual([200, 200, 200, 200]);
+    const top = { where: { tenantId: levels[0].id, area: 'customers' } };
+    await db.tenantPermission.updateMany({ ...top, data: { level: 'HIDDEN' } });
+    expect(await statuses()).toEqual([403, 403, 403, 403]);
+    await db.tenantPermission.updateMany({ ...top, data: { level: 'CHANGE' } });
+    await db.tenant.update({ where: { id: levels[1].id }, data: { status: 'CLOSED' } });
+    expect(await statuses()).toEqual([200, 404, 404, 404]);
+  });
+
+  it('asks the Super Admin for a reason, for every tenant and again after some hours', async () => {
+    const [target, other] = [await site(), await site()];
+    const boss = await person(MAIN_TENANT_ID, 'SUPER_ADMIN');
+    const look = async (tenantId: string) => (await call('get', '/admin/users', { user: boss, tenant: tenantId })).status;
+    expect(await look(target.id)).toBe(403);
+    expect((await call('post', `/tenants/${target.id}/visits`, { user: boss }, { reason: '' })).status).toBe(400);
+    expect((await call('post', `/tenants/${target.id}/visits`, { user: boss }, { reason: 'A customer called' })).status).toBe(200);
+    expect(await look(target.id)).toBe(200);
+    expect(await look(other.id)).toBe(403);
+    const { userId } = await member(target.id);
+    const history = await call('get', `/tenants/${target.id}/history?page=1`, { user: userId });
+    expect(history.text).toContain('A customer called');
+    await db.auditLog.updateMany({ where: { entityId: target.id, action: 'TENANT_VISITED' }, data: { createdAt: new Date(Date.now() - 9 * HOUR) } });
+    expect(await look(target.id)).toBe(403);
+    expect((await call('post', `/tenants/${target.id}/visits`, { user: userId }, { reason: 'I own it' })).status).toBe(403);
+  });
+
+  it('shows somebody above the totals, without a name', async () => {
+    const top = await tenant();
+    const target = await site(top.path, top.id);
+    const { userId } = await member(top.id);
+    const { body, text, status } = await call('get', `/tenants/${top.id}/totals`, { user: userId });
+    expect(status).toBe(200);
+    expect(JSON.stringify(body)).toContain(target.id);
+    expect((body.data ?? body).items.find((row: any) => row.id === target.id)).toMatchObject({ accounts: 1, consultants: 1, bookings: 1 });
+    expect(text).not.toContain(target.mark);
+    // Not the other way round.
+    const below = await member(target.id);
+    expect((await call('get', `/tenants/${top.id}/totals`, { user: below.userId })).status).toBe(404);
+  });
+});
+
+describe('the site of a tenant', () => {
+  const account = (email: string) => ({
+    email, password: 'Long-enough-1!', firstName: 'New', lastName: 'Person', consentTerms: true, consentPrivacy: true,
+  });
+
+  it('comes from the address, and is there only while the tenant is live', async () => {
+    const parent = await tenant();
+    const { id, host } = await tenant(parent.path, parent.id);
+    const status = async (at: string) => (await call('get', '/consultants', { host: at })).status;
+    expect(await status(host)).toBe(200);
+    expect(await status(host.toUpperCase() + ':443')).toBe(200);
+    expect(await status(`no-such-${run}.platform.test`)).toBe(404);
+    expect(await status('somewhere-else.example')).toBe(404);
+    expect(await status(`deep.${host}`)).toBe(404);
+    await db.tenantDomain.create({ data: { tenantId: id, host: `own-${run}.example`, proof: 'x' } });
+    expect(await status(`own-${run}.example`)).toBe(404); // Claimed, but not proven.
+    await db.tenantDomain.updateMany({ where: { tenantId: id }, data: { verifiedHost: `own-${run}.example`, verifiedAt: new Date() } });
+    expect(await status(`own-${run}.example`)).toBe(200);
+    await db.tenant.update({ where: { id: parent.id }, data: { status: 'PAUSED' } });
+    expect(await status(host)).toBe(503);
+    await db.tenant.update({ where: { id: parent.id }, data: { status: 'CLOSED' } });
+    expect(await status(host)).toBe(404);
+    expect((await call('get', '/health', { host: 'any-name.example' })).status).toBe(200);
+  });
+
+  it('has accounts of its own: the same address can sign up on two, and neither knows', async () => {
+    const [a, b] = [await tenant(), await tenant()];
+    const data = account(`same-${run}@test.invalid`);
+    const first = await call('post', '/auth/register', { host: a.host }, data);
+    expect([first.status, first.text]).toEqual([201, expect.any(String)]);
+    expect((await call('post', '/auth/register', { host: b.host }, { ...data, password: 'Another-long-2!' })).status).toBe(201);
+    expect((await call('post', '/auth/register', { host: a.host }, data)).status).toBe(409);
+
+    const login = async (host: string, password: string) => (await call('post', '/auth/login', { host }, { email: data.email, password })).status;
+    expect(await login(a.host, data.password)).toBeLessThan(300);
+    expect(await login(b.host, data.password)).toBe(401);
+    expect(await login('platform.test', data.password)).toBe(401);
+
+    // A session counts on its own site only.
+    const { id } = await db.user.findFirstOrThrow({ where: { tenantId: a.id, email: data.email } });
+    expect((await call('get', '/users/me', { host: a.host, user: id })).status).toBe(200);
+    expect((await call('get', '/users/me', { host: b.host, user: id })).status).toBe(401);
+    expect((await call('get', '/users/me', { user: id })).status).toBe(401);
+    // Links in messages lead to the site that was signed up on.
+    const links = jobs.filter(({ tenantId }) => tenantId === a.id).map(({ data }) => JSON.stringify(data)).join();
+    expect(links).toContain(`http://${a.host}/verify-email`);
+  });
+
+  it('keeps files apart, also through an upload', async () => {
+    const target = await site();
+    const answer = await call('post', '/documents/upload', { host: target.host, user: target.customer }).attach('file', Buffer.from('%PDF-1.4 hello'), { filename: 'a.pdf', contentType: 'application/pdf' });
+    expect([answer.status, answer.text]).toEqual([201, expect.any(String)]);
+    const stored = await db.document.findFirstOrThrow({ where: { tenantId: target.id, storageKey: { startsWith: target.id } } });
+    expect(stored.ownerId).toBe(target.customer);
+    const other = await site();
+    expect((await call('get', `/documents/${stored.id}/download`, { host: other.host, user: other.customer })).status).toBe(404);
+  });
+});
+
+describe('work that no visitor started', () => {
+  it('is done for every tenant, in its own name', async () => {
+    const sites = [await site(), await site()];
+    for (const { rows } of sites) {
+      await db.payment.updateMany({ where: { appointmentId: rows.Appointment }, data: { status: 'FAILED' } });
+      await db.appointment.update({ where: { id: rows.Appointment }, data: { status: 'PENDING', createdAt: new Date(Date.now() - 24 * HOUR) } });
+    }
+    jobs.length = 0;
+    await app.get(AppointmentsService).releaseUnpaidAppointments();
+    for (const { id, rows } of sites) {
+      expect((await db.appointment.findUniqueOrThrow({ where: { id: rows.Appointment } })).status).toBe('CANCELLED');
+      const told = jobs.filter(({ data }) => data?.userId === rows.User);
+      expect(told.length).toBeGreaterThan(0);
+      expect(told.every((job) => job.tenantId === id)).toBe(true);
+    }
+  });
+
+  it('handles an event of a payment service in the tenant of the payment', async () => {
+    const { id, rows } = await site();
+    const externalId = `ext-${randomUUID()}`;
+    await db.payment.update({ where: { id: rows.Payment }, data: { status: 'PENDING', paymentGateway: 'STRIPE', gatewayPaymentId: externalId, platformFee: 0 } });
+    await db.appointment.update({ where: { id: rows.Appointment }, data: { status: 'PENDING' } });
+    const { amount, currency } = await db.payment.findUniqueOrThrow({ where: { id: rows.Payment } });
+    const provider = {
+      readWebhook: async () => ({ id: externalId, type: 'paid', externalId }),
+      getState: async () => ({ status: 'paid', chargeId: `ch-${run}`, amount, currency }),
+    };
+    jest.spyOn(app.get(PaymentProviderRegistryService), 'get').mockReturnValue(provider as never);
+    jobs.length = 0;
+    // From the payment service, which knows the main address only.
+    const answer = await call('post', '/payments/webhooks/stripe', {}, {});
+    expect([answer.status, answer.text]).toEqual([expect.any(Number), expect.stringContaining('"matched":true')]);
+    expect((await db.payment.findUniqueOrThrow({ where: { id: rows.Payment } })).status).toBe('SUCCEEDED');
+    const told = jobs.filter(({ data }) => data?.userId === rows.User);
+    expect(told.length).toBeGreaterThan(0);
+    expect(told.every((job) => job.tenantId === id)).toBe(true);
+    await db.webhookEvent.deleteMany({ where: { eventId: externalId } });
+  });
+});

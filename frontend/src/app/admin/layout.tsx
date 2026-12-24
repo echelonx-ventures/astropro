@@ -2,19 +2,14 @@
 
 import { useEffect, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Banknote, CreditCard, FileText, LayoutDashboard, Loader2, Mail, Network, ScrollText, Settings, UserCheck, Users } from 'lucide-react';
+import { Loader2, Mail, Network, Settings } from 'lucide-react';
 import { DashboardShell, type NavItem } from '@/components/layout/dashboard-shell';
 import { useAuth } from '@/components/providers/auth-provider';
 import { homePathForRole } from '@/lib/constants/roles';
+import { STAFF_PAGES } from '@/lib/constants/staff-pages';
 
 const NAVIGATION: NavItem[] = [
-  { name: 'Overview', href: '/admin', icon: LayoutDashboard },
-  { name: 'Applications', href: '/admin/applications', icon: UserCheck },
-  { name: 'Documents', href: '/admin/kyc', icon: FileText },
-  { name: 'Users', href: '/admin/users', icon: Users },
-  { name: 'Payments', href: '/admin/payments', icon: CreditCard },
-  { name: 'Payouts', href: '/admin/payouts', icon: Banknote },
-  { name: 'Audit log', href: '/admin/audit', icon: ScrollText },
+  ...STAFF_PAGES.map(({ name, path, icon }) => ({ name, href: `/admin${path}`, icon })),
   { name: 'Email templates', href: '/admin/emails/preview', icon: Mail },
 ];
 const SUPER_ADMIN_ONLY: NavItem[] = [

@@ -80,6 +80,10 @@ export class AddDomainDto {
   host: string;
 }
 
+export class VisitDto {
+  @Trim() @IsString() @Length(5, 300) reason: string;
+}
+
 export class DecideDto {
   @IsBoolean() approve: boolean;
 }

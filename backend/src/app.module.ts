@@ -32,6 +32,8 @@ import { ComplianceModule } from './modules/compliance/compliance.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { BackupModule } from './modules/backup/backup.module';
 import { AstrologyModule } from './modules/astrology/astrology.module';
+import { TenantMiddleware } from './database/tenant-sites.service';
+import { ActingTenantGuard } from './modules/tenants/acting-tenant.guard';
 import { TenantsModule } from './modules/tenants/tenants.module';
 import { ContactModule } from './modules/contact/contact.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -126,6 +128,7 @@ import {
     // route (opt-out with @Public()), and role checks where @Roles() is set.
     { provide: APP_GUARD, useClass: ThrottlerAlertGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: ActingTenantGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_GUARD, useClass: VersioningGuard },
   ],
@@ -140,7 +143,7 @@ export class AppModule implements NestModule {
       .apply((req: Request, _res: Response, next: NextFunction) => {
         req.body ??= {};
         next();
-      })
+      }, TenantMiddleware)
       .forRoutes('{*splat}');
   }
 }

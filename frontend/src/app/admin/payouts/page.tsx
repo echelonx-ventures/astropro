@@ -6,7 +6,6 @@ import { useQuery } from '@tanstack/react-query';
 import { AdminList, Person } from '@/components/admin/admin-list';
 import { ConfirmDialog, type Confirmation } from '@/components/confirm-dialog';
 import { DataView } from '@/components/data-view';
-import { useAuth } from '@/components/providers/auth-provider';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,6 +19,7 @@ import {
 import { adminApi } from '@/lib/api';
 import type { AdminPayoutDetails } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
+import { useStaff } from '@/lib/hooks/use-staff';
 import { formatDate, formatMoney } from '@/lib/utils/format';
 
 const STATUSES = ['REQUESTED', 'PROCESSING', 'COMPLETED', 'CANCELLED', 'FAILED'];
@@ -33,8 +33,7 @@ export default function PayoutsPage() {
 }
 
 function Payouts() {
-  const { user: me } = useAuth();
-  const isSuperAdmin = me?.role === 'SUPER_ADMIN';
+  const mayPay = useStaff().mayChange('payouts');
   const status = useSearchParams().get('status') ?? '';
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -45,9 +44,9 @@ function Payouts() {
         name="payouts"
         title="Payouts"
         description={
-          isSuperAdmin
+          mayPay
             ? 'Approve a request, transfer the money from your bank, then record the transfer here.'
-            : 'Payouts are approved and transferred by a super admin.'
+            : 'You can look at payouts, but not approve or record them.'
         }
         searchHint="Search by consultant or payout reference"
         initial={STATUSES.includes(status) ? { status } : {}}
@@ -69,7 +68,7 @@ function Payouts() {
               {payout.failureReason && <p className="mt-1 text-muted-foreground">{payout.failureReason}</p>}
             </td>
             <td>
-              {isSuperAdmin && (
+              {mayPay && (
                 <Button size="sm" variant="outline" onClick={() => setOpenId(payout.id)}>
                   Open
                 </Button>

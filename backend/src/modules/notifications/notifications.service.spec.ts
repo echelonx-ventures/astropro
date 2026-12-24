@@ -152,7 +152,8 @@ describe('NotificationsService', () => {
     const createdAt = new Date();
     const row = { id: 'n1', type: 'T', title: 'Hi', message: 'Text', readAt: null, createdAt };
     const metadata = { appointmentId: 'apt-1', deliveryResults: [{ channel: 'email', ok: false, error: 'internal' }] };
-    mockPrisma.$transaction.mockResolvedValue([[{ ...row, metadata }], 21, 3]);
+    mockPrisma.notification.findMany.mockResolvedValue([{ ...row, metadata }]);
+    mockPrisma.notification.count.mockResolvedValueOnce(21).mockResolvedValueOnce(3);
 
     const page = await service.listUserNotifications('user-1', { page: 1, limit: 20 });
 

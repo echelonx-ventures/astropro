@@ -1,3 +1,4 @@
+import { siteUrl } from '../../database/site-url';
 import {
   Injectable,
   ConflictException,
@@ -82,7 +83,7 @@ export class AuthService {
 
   async register(dto: RegisterDto, ipAddress?: string, userAgent?: string): Promise<AuthResponse> {
     // Check if user already exists
-    const existingUser = await this.prisma.user.findUnique({
+    const existingUser = await this.prisma.user.findFirst({
       where: { email: dto.email.toLowerCase() },
     });
 
@@ -168,7 +169,7 @@ export class AuthService {
 
   async login(dto: LoginDto, ipAddress?: string, userAgent?: string): Promise<AuthResponse | { requiresTwoFactor: boolean }> {
     // Find user
-    const user = await this.prisma.user.findUnique({
+    const user = await this.prisma.user.findFirst({
       where: { email: dto.email.toLowerCase() },
     });
 
@@ -179,7 +180,7 @@ export class AuthService {
     }
 
     // Check failed login attempts
-    const failedAttemptsKey = `failed_login:${user.email}`;
+    const failedAttemptsKey = `failed_login:${user.id}`;
     const failedAttempts = await this.redis.get(failedAttemptsKey);
     
     if (failedAttempts && parseInt(failedAttempts) >= 5) {
@@ -306,7 +307,7 @@ export class AuthService {
 
   async forgotPassword(email: string): Promise<void> {
     // Always respond as if the email exists to avoid user enumeration.
-    const user = await this.prisma.user.findUnique({
+    const user = await this.prisma.user.findFirst({
       where: { email: email.toLowerCase() },
       select: { id: true, firstName: true },
     });
@@ -329,7 +330,7 @@ export class AuthService {
     });
 
     // Send password reset email using template
-    const frontendUrl = this.configService.get<string>('app.frontendUrl') || 'http://localhost:3000';
+    const frontendUrl = siteUrl(this.configService);
     const resetUrl = `${frontendUrl}/reset-password?token=${resetToken}`;
 
     await this.notificationsService.sendTemplatedEmail(
@@ -391,16 +392,14 @@ export class AuthService {
       throw new BadRequestException('Your current password is not correct');
     }
 
-    await this.prisma.$transaction([
-      this.prisma.user.update({
-        where: { id: userId },
-        data: { passwordHash: await this.passwordService.hash(newPassword) },
-      }),
-      this.prisma.refreshToken.updateMany({
+    const passwordHash = await this.passwordService.hash(newPassword);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { passwordHash } });
+      await tx.refreshToken.updateMany({
         where: { userId, revokedAt: null, ...(refreshToken && { tokenHash: { not: this.hashToken(refreshToken) } }) },
         data: { revokedAt: new Date() },
-      }),
-    ]);
+      });
+    });
     await this.audit(userId, 'PASSWORD_CHANGED');
   }
 
@@ -414,7 +413,7 @@ export class AuthService {
       EMAIL_LINK_HOURS * 3600,
       JSON.stringify({ userId: user.id, email: user.email }),
     );
-    const frontendUrl = this.configService.get<string>('app.frontendUrl') || 'http://localhost:3000';
+    const frontendUrl = siteUrl(this.configService);
     const verifyUrl = `${frontendUrl}/verify-email?token=${token}`;
     // Usually no email is set up during development.
     if (process.env.NODE_ENV === 'development') console.log(`Email confirmation link: ${verifyUrl}`);
@@ -551,8 +550,8 @@ export class AuthService {
     const { provider, providerId, accessToken, refreshToken } = data;
     const grant = { accessToken, refreshToken, tokenExpiresAt: new Date(Date.now() + 3600000) };
 
-    const account = await this.prisma.oauthAccount.findUnique({
-      where: { provider_providerAccountId: { provider, providerAccountId: providerId } },
+    const account = await this.prisma.oauthAccount.findFirst({
+      where: { provider, providerAccountId: providerId },
       include: { user: true },
     });
 
@@ -575,7 +574,7 @@ export class AuthService {
       await this.prisma.oauthAccount.update({ where: { id: account.id }, data: grant });
     } else {
       if (!data.email || !data.emailVerified) return { error: 'oauth_unverified' };
-      const existing = await this.prisma.user.findUnique({ where: { email: data.email.toLowerCase() } });
+      const existing = await this.prisma.user.findFirst({ where: { email: data.email.toLowerCase() } });
       if (existing) {
         // Nobody has shown that this account's address is theirs. Someone may have
         // signed up with another person's address and be waiting for them to

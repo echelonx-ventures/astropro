@@ -287,7 +287,9 @@ dc exec postgres psql -U postgres \
 dc up -d
 ```
 On a new server, start only Postgres first (`dc up -d postgres`). Then run step 1,
-and restore straight into the empty database's place:
+and restore straight into the empty database's place. Always use `db-backup restore`:
+`pg_restore` alone fails on a new server, because a dump does not contain the role
+`platform_tenant`, which keeps the tenants apart.
 ```bash
 dc exec postgres psql -U postgres -c 'alter database consultancy_platform rename to consultancy_platform_empty'
 dc run --rm --no-deps db-backup restore db_20260101_030000.dump consultancy_platform

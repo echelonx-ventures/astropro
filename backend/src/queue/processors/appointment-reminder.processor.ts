@@ -1,4 +1,5 @@
-import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq';
+import { TenantWorker } from '../tenant-worker';
+import { Processor, OnWorkerEvent } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common';
 import { AppointmentReminderJob } from '../queue.service';
@@ -8,7 +9,7 @@ import { PlatformSettingsService } from '../../modules/platform-settings/platfor
 
 @Processor('appointment-reminders')
 @Injectable()
-export class AppointmentReminderProcessor extends WorkerHost {
+export class AppointmentReminderProcessor extends TenantWorker<AppointmentReminderJob> {
   private readonly logger = new Logger(AppointmentReminderProcessor.name);
 
   constructor(
@@ -20,7 +21,7 @@ export class AppointmentReminderProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job<AppointmentReminderJob>): Promise<void> {
+  protected async work(job: Job<AppointmentReminderJob>): Promise<void> {
     const { appointmentId, type, userId, scheduledAt, meetingUrl } = job.data;
 
     this.logger.log(`Processing ${type} reminder for appointment ${appointmentId}`);

@@ -1,3 +1,4 @@
+import { TenantArea } from '../tenants/acting-tenant.guard';
 import {
   Controller,
   Post,
@@ -48,6 +49,7 @@ export class AnalyticsController {
   // ============================================
 
   @Roles('SUPER_ADMIN', 'ADMIN')
+  @TenantArea('reports', 'VIEW')
   @UseGuards(RolesGuard)
   @Get('dashboard/event-counts')
   @ApiOperation({ summary: 'Get event counts for dashboard (last 30 days)' })
@@ -59,6 +61,7 @@ export class AnalyticsController {
   }
 
   @Roles('SUPER_ADMIN', 'ADMIN')
+  @TenantArea('reports', 'VIEW')
   @UseGuards(RolesGuard)
   @Get('dashboard/funnel')
   @ApiOperation({ summary: 'Get funnel analytics for a specific flow' })
@@ -76,6 +79,7 @@ export class AnalyticsController {
   }
 
   @Roles('SUPER_ADMIN', 'ADMIN')
+  @TenantArea('reports', 'VIEW')
   @UseGuards(RolesGuard)
   @Get('dashboard/top-pages')
   @ApiOperation({ summary: 'Get top pages/screens by views' })
@@ -90,6 +94,7 @@ export class AnalyticsController {
   }
 
   @Roles('SUPER_ADMIN', 'ADMIN')
+  @TenantArea('reports', 'VIEW')
   @UseGuards(RolesGuard)
   @Get('dashboard/active-users')
   @ApiOperation({ summary: 'Get active users count (daily/weekly/monthly)' })

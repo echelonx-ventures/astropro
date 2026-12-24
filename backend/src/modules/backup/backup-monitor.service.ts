@@ -1,3 +1,4 @@
+import { MAIN_TENANT_ID, runInTenant } from '../../database/tenant-scope';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
@@ -95,7 +96,7 @@ export class BackupMonitorService {
     if (this.lastAlert?.problem === problem && Date.now() - this.lastAlert.at < REPEAT_ALERT_MS) return;
 
     try {
-      await this.alertAdmins(problem, health.lastSuccessAt);
+      await runInTenant({ tenantId: MAIN_TENANT_ID }, () => this.alertAdmins(problem, health.lastSuccessAt));
       this.lastAlert = { problem, at: Date.now() };
     } catch (err) {
       this.logger.error(`Could not send the backup alert: ${(err as Error).message}`);
