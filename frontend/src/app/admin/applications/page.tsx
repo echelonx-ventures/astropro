@@ -12,9 +12,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { adminApi } from '@/lib/api';
 import type { PendingConsultant } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
+import { useStaff } from '@/lib/hooks/use-staff';
 import { formatDate, formatMoney, humanize } from '@/lib/utils/format';
 
 export default function ApplicationsPage() {
+  const mayDecide = useStaff().mayChange('consultants');
   const [page, setPage] = useState(1);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [document, setDocument] = useState<{ id: string; title: string } | null>(null);
@@ -118,7 +120,7 @@ export default function ApplicationsPage() {
                         </ul>
                       )}
                     </div>
-                    <div className="flex gap-2">
+                    <div className={mayDecide ? 'flex gap-2' : 'hidden'}>
                       <Button onClick={() => askToApprove(consultant)}>Approve</Button>
                       <Button
                         variant="outline"

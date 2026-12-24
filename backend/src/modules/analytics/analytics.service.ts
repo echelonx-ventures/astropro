@@ -1,3 +1,4 @@
+import { currentScope, runInTenant, type TenantScope } from '../../database/tenant-scope';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { QueueService } from '../../queue/queue.service';
@@ -28,7 +29,7 @@ export class AnalyticsService {
   private readonly logger = new Logger(AnalyticsService.name);
   private readonly BATCH_SIZE = 100;
   private readonly FLUSH_INTERVAL_MS = 5000;
-  private eventBuffer: AnalyticsEvent[] = [];
+  private eventBuffer: Array<{ scope: TenantScope; event: AnalyticsEvent }> = [];
   private flushTimer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -52,7 +53,7 @@ export class AnalyticsService {
     };
 
     // Add to buffer for batch processing
-    this.eventBuffer.push(enrichedEvent);
+    this.eventBuffer.push({ scope: currentScope(), event: enrichedEvent });
 
     // Flush immediately if buffer is full
     if (this.eventBuffer.length >= this.BATCH_SIZE) {
@@ -73,7 +74,7 @@ export class AnalyticsService {
       },
     }));
 
-    this.eventBuffer.push(...enrichedEvents);
+    this.eventBuffer.push(...enrichedEvents.map((event) => ({ scope: currentScope(), event })));
 
     if (this.eventBuffer.length >= this.BATCH_SIZE) {
       await this.flush();
@@ -86,11 +87,15 @@ export class AnalyticsService {
   private async flush(): Promise<void> {
     if (this.eventBuffer.length === 0) return;
 
-    const eventsToProcess = this.eventBuffer.splice(0, this.BATCH_SIZE);
+    // One tenant at a time: a job belongs to one.
+    const [{ scope }] = this.eventBuffer;
+    const isSame = (item: { scope: TenantScope }) => item.scope.tenantId === scope.tenantId;
+    const eventsToProcess = this.eventBuffer.filter(isSame).slice(0, this.BATCH_SIZE);
+    this.eventBuffer = this.eventBuffer.filter((item) => !eventsToProcess.includes(item));
 
     try {
       // Queue events for async processing (persistence, enrichment, forwarding)
-      await this.queueService.addAnalyticsJob(eventsToProcess);
+      await runInTenant(scope, () => this.queueService.addAnalyticsJob(eventsToProcess.map(({ event }) => event)));
 
       this.logger.debug(`Flushed ${eventsToProcess.length} analytics events to queue`);
     } catch (error) {
@@ -100,12 +105,19 @@ export class AnalyticsService {
     }
   }
 
+  /** As many times as there are batches now; whatever fails stays for the next time. */
+  private async flushAll(): Promise<void> {
+    const tenants = new Set(this.eventBuffer.map(({ scope }) => scope.tenantId)).size;
+    const batches = tenants + Math.floor(this.eventBuffer.length / this.BATCH_SIZE);
+    for (let i = 0; i < batches; i++) await this.flush();
+  }
+
   /**
    * Start periodic flush timer
    */
   private startFlushTimer(): void {
     this.flushTimer = setInterval(() => {
-      this.flush().catch((err) => this.logger.error('Periodic flush failed', err));
+      this.flushAll().catch((err) => this.logger.error('Periodic flush failed', err));
     }, this.FLUSH_INTERVAL_MS);
 
     // Don't prevent process exit
@@ -120,8 +132,7 @@ export class AnalyticsService {
       clearInterval(this.flushTimer);
       this.flushTimer = null;
     }
-    // Flush remaining events
-    await this.flush();
+    await this.flushAll();
   }
 
   /**

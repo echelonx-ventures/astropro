@@ -19,6 +19,8 @@ describe('PlatformSettingsService', () => {
     auditLog: { create: jest.fn(async ({ data }: any) => void audit.push(data)) },
   };
 
+  prisma.platform = prisma;
+
   const start = async (masterKey = 'master-key') => {
     const config = new ConfigService({
       CRYPTO_MASTER_KEY: masterKey,

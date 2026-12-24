@@ -1,3 +1,4 @@
+import { siteUrl } from '../../../database/site-url';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as Handlebars from 'handlebars';
@@ -73,7 +74,7 @@ export class TemplateService {
   getDefaultData(): Partial<TemplateData> {
     return {
       platformName: this.config.get<string>('app.name') || 'Consultancy Platform',
-      frontendUrl: this.config.get<string>('app.frontendUrl') || 'http://localhost:3000',
+      frontendUrl: siteUrl(this.config),
       currentYear: new Date().getFullYear(),
     };
   }

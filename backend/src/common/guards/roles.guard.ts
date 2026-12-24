@@ -24,7 +24,9 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    const { user }: { user: AuthenticatedUser } = context.switchToHttp().getRequest();
+    const { user, mayActInTenant }: { user: AuthenticatedUser; mayActInTenant?: boolean } = context.switchToHttp().getRequest();
+    // ActingTenantGuard has checked this very route.
+    if (mayActInTenant) return true;
 
     const userLevel = ROLE_HIERARCHY[user.role] || 0;
     const hasRequiredRole = requiredRoles.some(role => {

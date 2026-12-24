@@ -12,19 +12,22 @@ import { JwtService } from '@nestjs/jwt';
 import { v4 as uuidv4 } from 'uuid';
 import { createHash } from 'crypto';
 
+// By id or by email: the tests do not care which.
+const userLookup = jest.fn();
+
 // ---------------------------------------------------------------------------
 // Plain jest.fn() mock objects. Cast into providers; referenced directly in
 // assertions so no Prisma/Redis concrete types leak into the test typings.
 // ---------------------------------------------------------------------------
 const mockPrisma: {
-  user: { findUnique: jest.Mock; findUniqueOrThrow: jest.Mock; update: jest.Mock; updateMany: jest.Mock; create: jest.Mock };
-  oauthAccount: { findUnique: jest.Mock; update: jest.Mock; create: jest.Mock };
+  user: { findUnique: jest.Mock; findFirst: jest.Mock; findUniqueOrThrow: jest.Mock; update: jest.Mock; updateMany: jest.Mock; create: jest.Mock };
+  oauthAccount: { findFirst: jest.Mock; update: jest.Mock; create: jest.Mock };
   refreshToken: { findUnique: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
   auditLog: { create: jest.Mock };
   $transaction: jest.Mock;
 } = {
-  user: { findUnique: jest.fn(), findUniqueOrThrow: jest.fn(), update: jest.fn(), updateMany: jest.fn(), create: jest.fn() },
-  oauthAccount: { findUnique: jest.fn(), update: jest.fn(), create: jest.fn() },
+  user: { findUnique: userLookup, findFirst: userLookup, findUniqueOrThrow: jest.fn(), update: jest.fn(), updateMany: jest.fn(), create: jest.fn() },
+  oauthAccount: { findFirst: jest.fn(), update: jest.fn(), create: jest.fn() },
   refreshToken: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
   auditLog: { create: jest.fn().mockResolvedValue(undefined) },
   $transaction: jest.fn(),
@@ -252,7 +255,7 @@ describe('AuthService', () => {
       mockRedis.ttl.mockResolvedValueOnce(120);
 
       await expect(service.login(dto, ipAddress)).rejects.toThrow(ForbiddenException);
-      expect(mockRedis.get).toHaveBeenCalledWith('failed_login:test@example.com');
+      expect(mockRedis.get).toHaveBeenCalledWith(`failed_login:${user.id}`);
     });
 
     it('should increment failed attempts on wrong password', async () => {
@@ -263,7 +266,7 @@ describe('AuthService', () => {
 
       await expect(service.login(dto, ipAddress)).rejects.toThrow(UnauthorizedException);
       expect(mockPassword.verify).toHaveBeenCalledWith('correct-password', user.passwordHash);
-      expect(mockRedis.setex).toHaveBeenCalledWith('failed_login:test@example.com', 1800, '1');
+      expect(mockRedis.setex).toHaveBeenCalledWith(`failed_login:${user.id}`, 1800, '1');
     });
 
     it('should return requiresTwoFactor when 2FA enabled and no code provided', async () => {
@@ -304,7 +307,7 @@ describe('AuthService', () => {
       expect(result).toHaveProperty('tokens');
       expect((result as any).tokens.accessToken).toBe(accessToken);
       expect(mockSession.createRefreshToken).toHaveBeenCalledWith(user.id, expect.any(String), ipAddress, undefined);
-      expect(mockRedis.del).toHaveBeenCalledWith('failed_login:test@example.com');
+      expect(mockRedis.del).toHaveBeenCalledWith(`failed_login:${user.id}`);
     });
   });
 
@@ -556,30 +559,30 @@ describe('AuthService', () => {
     };
 
     it('does not join an account whose address was never verified', async () => {
-      mockPrisma.oauthAccount.findUnique.mockResolvedValueOnce(null);
+      mockPrisma.oauthAccount.findFirst.mockResolvedValueOnce(null);
       mockPrisma.user.findUnique.mockResolvedValueOnce(makeUser({ emailVerifiedAt: null }));
       expect(await service.validateOAuthUser(google)).toEqual({ error: 'oauth_link_required' });
       expect(mockPrisma.oauthAccount.create).not.toHaveBeenCalled();
     });
 
     it('refuses an address Google has not verified', async () => {
-      mockPrisma.oauthAccount.findUnique.mockResolvedValueOnce(null);
+      mockPrisma.oauthAccount.findFirst.mockResolvedValueOnce(null);
       expect(await service.validateOAuthUser({ ...google, emailVerified: false })).toEqual({ error: 'oauth_unverified' });
     });
 
     it('refuses a suspended account and asks for the second factor where it is on', async () => {
-      mockPrisma.oauthAccount.findUnique.mockResolvedValueOnce({ id: 'o', user: makeUser({ status: 'SUSPENDED' }) });
+      mockPrisma.oauthAccount.findFirst.mockResolvedValueOnce({ id: 'o', user: makeUser({ status: 'SUSPENDED' }) });
       expect(await service.validateOAuthUser(google)).toEqual({ error: 'account_inactive' });
-      mockPrisma.oauthAccount.findUnique.mockResolvedValueOnce({ id: 'o', user: makeUser({ twoFactorEnabled: true }) });
+      mockPrisma.oauthAccount.findFirst.mockResolvedValueOnce({ id: 'o', user: makeUser({ twoFactorEnabled: true }) });
       expect(await service.validateOAuthUser(google)).toEqual({ twoFactorToken: expect.any(String) });
       expect(mockSession.createRefreshToken).not.toHaveBeenCalled();
     });
 
     it('links only to the signed-in account, and not when Google belongs to another', async () => {
       mockJwt.verifyAsync.mockResolvedValue({ sub: 'me' });
-      mockPrisma.oauthAccount.findUnique.mockResolvedValueOnce(null);
+      mockPrisma.oauthAccount.findFirst.mockResolvedValueOnce(null);
       expect(await service.validateOAuthUser(google, { linkAccessToken: 'jwt' })).toEqual({ linked: true });
-      mockPrisma.oauthAccount.findUnique.mockResolvedValueOnce({ id: 'o', userId: 'other', user: makeUser() });
+      mockPrisma.oauthAccount.findFirst.mockResolvedValueOnce({ id: 'o', userId: 'other', user: makeUser() });
       expect(await service.validateOAuthUser(google, { linkAccessToken: 'jwt' })).toMatchObject({ error: 'oauth_in_use' });
     });
   });

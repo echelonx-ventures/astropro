@@ -1,3 +1,4 @@
+import { currentTenantId } from '../../database/tenant-scope';
 import { Injectable, Inject, Logger } from '@nestjs/common';
 import { RedisService } from '../../redis/redis.service';
 import { ConfigService } from '@nestjs/config';
@@ -32,7 +33,7 @@ export class CacheService {
    * Generate a prefixed cache key
    */
   private getKey(key: string, prefix?: string): string {
-    return `${prefix || this.keyPrefix}${key}`;
+    return `${prefix || this.keyPrefix}${currentTenantId()}:${key}`;
   }
 
   /**

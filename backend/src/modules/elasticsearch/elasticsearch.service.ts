@@ -1,3 +1,4 @@
+import { currentTenantId, MAIN_TENANT_ID } from '../../database/tenant-scope';
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
@@ -69,6 +70,12 @@ export class ElasticsearchService {
     });
   }
 
+  /** Every tenant has its own, and the first one keeps what there was before. */
+  private indexOfTenant() {
+    const tenantId = currentTenantId();
+    return tenantId === MAIN_TENANT_ID ? this.consultantsIndex : `${this.consultantsIndex}-${tenantId}`;
+  }
+
   /** Reindex available, verified consultants (idempotent bulk upsert). */
   async indexConsultants(): Promise<{ indexed: number }> {
     const consultants = await this.prisma.consultant.findMany({
@@ -95,7 +102,7 @@ export class ElasticsearchService {
     }));
 
     if (!this.enabled) return { indexed: 0 };
-    await this.bulkUpsert(this.consultantsIndex, docs);
+    await this.bulkUpsert(this.indexOfTenant(), docs);
     return { indexed: docs.length };
   }
 
@@ -109,7 +116,7 @@ export class ElasticsearchService {
 
     if (this.enabled) {
       try {
-        const esRes = await this.request('POST', `/${this.consultantsIndex}/_search`, {
+        const esRes = await this.request('POST', `/${this.indexOfTenant()}/_search`, {
           from: (page - 1) * limit,
           size: limit,
           query: {
@@ -137,7 +144,7 @@ export class ElasticsearchService {
       ...(dto.minPrice != null ? { hourlyRate: { gte: dto.minPrice } } : {}),
       ...(dto.minRating != null ? { ratingAvg: { gte: dto.minRating } } : {}),
     };
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.consultant.findMany({
         where,
         skip: (page - 1) * limit,

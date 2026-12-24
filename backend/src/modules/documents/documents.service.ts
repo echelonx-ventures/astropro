@@ -1,3 +1,4 @@
+import { currentTenantId } from '../../database/tenant-scope';
 import { BadRequestException, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
@@ -6,7 +7,7 @@ import { createCipheriv, createDecipheriv, randomBytes, createHash, createSign }
 import { extname } from 'path';
 import { mkdir, writeFile, readFile, unlink, rm } from 'fs/promises';
 import { existsSync } from 'fs';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { ShareDocumentDto, ListDocumentsQueryDto } from './dto/document.dto';
 import { QueueService } from '../../queue/queue.service';
 import { VirusScannerService } from './virus-scanner.service';
@@ -135,7 +136,7 @@ export class DocumentsService {
 
     const checksum = createHash('sha256').update(file.buffer).digest('hex');
     const extension = extname(file.originalname).slice(0, 10).toLowerCase() || '.bin';
-    const storageKey = `${ownerId}/${randomBytes(16).toString('hex')}${extension}`;
+    const storageKey = `${currentTenantId()}/${ownerId}/${randomBytes(16).toString('hex')}${extension}`;
 
     // S3 encrypts by itself, and its direct download links must give the plain file.
     const encryptionKeyId = this.s3Enabled ? 's3:sse' : this.encryptionKey ? OWN_KEY : 'none';
@@ -378,7 +379,7 @@ export class DocumentsService {
       },
     };
     const where: Prisma.DocumentWhereInput = { OR: [ownedWhere, sharedWhere] };
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.document.findMany({
         where,
         skip: (page - 1) * limit,
@@ -583,9 +584,9 @@ export class DocumentsService {
         throw new BadRequestException('Storage upload failed');
       }
     }
-    const dir = join(this.storagePath, storageKey.split('/')[0]);
-    if (!existsSync(dir)) await mkdir(dir, { recursive: true });
-    await writeFile(join(this.storagePath, storageKey), buffer);
+    const file = join(this.storagePath, storageKey);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, buffer);
   }
 
   private async removeObject(storageKey: string): Promise<void> {

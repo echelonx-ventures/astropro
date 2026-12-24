@@ -1,14 +1,24 @@
+import { currentTenantId, MAIN_TENANT_ID } from '../../database/tenant-scope';
 import {
-  Body, CanActivate, Controller, Delete, ExecutionContext, ForbiddenException, Get, HttpCode, Injectable, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards,
+  Body, CanActivate, Controller, Delete, ExecutionContext, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import {
-  AddDomainDto, CreateTenantDto, DecideDto, InviteDto, MoveTenantDto, SetMemberPermissionDto, SetPermissionDto, SetSlugDto, SetStatusDto, UpdateTenantDto,
+  AddDomainDto, CreateTenantDto, DecideDto, InviteDto, MoveTenantDto, SetMemberPermissionDto, SetPermissionDto, SetSlugDto, SetStatusDto, UpdateTenantDto, VisitDto,
 } from './dto';
 import type { Actor } from './tenant-access.service';
 import { TenantsService } from './tenants.service';
+
+/** Tenants are managed at the platform's own address, with an account from there. */
+@Injectable()
+export class MainSiteGuard implements CanActivate {
+  canActivate(): boolean {
+    if (currentTenantId() === MAIN_TENANT_ID) return true;
+    throw new NotFoundException();
+  }
+}
 
 /** Whoever manages a platform can do harm with a stolen password alone. */
 @Injectable()
@@ -24,6 +34,7 @@ const Id = (name = 'id') => Param(name, ParseUUIDPipe);
 /** Answering an invitation comes before two-factor is needed. */
 @ApiTags('tenants')
 @ApiBearerAuth()
+@UseGuards(MainSiteGuard)
 @Controller('tenant-invitations')
 export class TenantInvitationsController {
   constructor(private readonly tenants: TenantsService) {}
@@ -46,7 +57,7 @@ export class TenantInvitationsController {
 /** What each person may see and do here is decided in TenantAccessService. */
 @ApiTags('tenants')
 @ApiBearerAuth()
-@UseGuards(TwoFactorGuard)
+@UseGuards(MainSiteGuard, TwoFactorGuard)
 @Controller('tenants')
 export class TenantsController {
   constructor(private readonly tenants: TenantsService) {}
@@ -79,6 +90,20 @@ export class TenantsController {
   @ApiOperation({ summary: 'Who changed what' })
   history(@CurrentUser() user: Actor, @Id() id: string, @Query('page') page?: string) {
     return this.tenants.history(user, id, Math.min(Math.max(Math.trunc(Number(page)) || 1, 1), 10_000));
+  }
+
+  @Get(':id/totals')
+  @ApiOperation({ summary: 'Totals of a tenant and the ones below it' })
+  totals(@CurrentUser() user: Actor, @Id() id: string) {
+    return this.tenants.totals(user, id);
+  }
+
+  @Post(':id/visits')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Open the data of a tenant, with a reason (Super Admin)' })
+  async visit(@CurrentUser() user: Actor, @Id() id: string, @Body() { reason }: VisitDto) {
+    await this.tenants.visit(user, id, reason);
+    return { ok: true };
   }
 
   @Put(':id/status')

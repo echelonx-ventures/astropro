@@ -1,4 +1,5 @@
-import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq';
+import { TenantWorker } from '../../queue/tenant-worker';
+import { Processor, OnWorkerEvent } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
@@ -6,14 +7,14 @@ import { AnalyticsEvent } from './analytics.service';
 
 @Processor('analytics')
 @Injectable()
-export class AnalyticsProcessor extends WorkerHost {
+export class AnalyticsProcessor extends TenantWorker<{ events: AnalyticsEvent[] }> {
   private readonly logger = new Logger(AnalyticsProcessor.name);
 
   constructor(private prisma: PrismaService) {
     super();
   }
 
-  async process(job: Job<{ events: AnalyticsEvent[] }>): Promise<void> {
+  protected async work(job: Job<{ events: AnalyticsEvent[] }>): Promise<void> {
     const { events } = job.data;
 
     if (!events || events.length === 0) {

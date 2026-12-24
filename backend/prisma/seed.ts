@@ -23,13 +23,17 @@ async function main() {
 
   // Re-running the seed must not reset a working password, but it does set one
   // when the admin has none, or still has a hash login can no longer verify.
-  const existing = await prisma.user.findUnique({ where: { email: SUPER_ADMIN_EMAIL } });
+  // The migrations create the first tenant, the only one with staff of the platform.
+  const { id: tenantId } = await prisma.tenant.findUniqueOrThrow({ where: { slug: 'main' } });
+  const where = { tenantId_email: { tenantId, email: SUPER_ADMIN_EMAIL } };
+  const existing = await prisma.user.findUnique({ where });
   const needsPassword = !existing?.passwordHash?.startsWith('{salt:');
 
   const admin = await prisma.user.upsert({
-    where: { email: SUPER_ADMIN_EMAIL },
+    where,
     update: passwordHash && needsPassword ? { passwordHash } : {},
     create: {
+      tenantId,
       email: SUPER_ADMIN_EMAIL,
       firstName: 'Platform',
       lastName: 'Admin',

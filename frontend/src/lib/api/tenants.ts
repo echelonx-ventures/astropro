@@ -3,7 +3,9 @@ import { api } from './client';
 export type Level = 'HIDDEN' | 'VIEW' | 'PROPOSE' | 'CHANGE';
 export type TenantStatus = 'PREPARING' | 'LIVE' | 'PAUSED' | 'CLOSED';
 export type TenantRole = 'OWNER' | 'ADMIN';
-export type AreaId = 'company' | 'countries' | 'staff' | 'addresses' | 'tenants' | 'history';
+export type AreaId = 'company' | 'countries' | 'staff' | 'addresses' | 'tenants' | 'history' | DataAreaId;
+/** Areas that hold customers, consultants and their money. */
+export type DataAreaId = 'customers' | 'consultants' | 'payments' | 'payouts' | 'reports' | 'activity';
 export type Limits = Record<string, number | string[]>;
 
 export interface Permission {
@@ -82,6 +84,9 @@ export interface Tenant {
   createdAt: string;
   isSuperAdmin: boolean;
   managesFromAbove: boolean;
+  seesTotals: boolean;
+  /** A Super Admin says why before opening its data. */
+  needsReason: boolean;
   areas: Area[];
   can: Record<AreaId, Permission>;
   company: Company | null;
@@ -95,6 +100,15 @@ export interface Tenant {
   permissions: TenantPermission[] | null;
   proposals: Array<{ id: string; changes: TenantChanges; createdAt: string }>;
   missing: string[];
+}
+
+export interface TenantTotals {
+  id: string;
+  name: string;
+  accounts: number;
+  consultants: number;
+  bookings: number;
+  received: Array<{ currency: string; amount: number }>;
 }
 
 export interface HistoryEntry {
@@ -112,6 +126,8 @@ export const tenantsApi = {
   list: () => api.get<{ items: TenantListItem[]; canCreateAtTop: boolean }>('/tenants'),
   get: (id: string) => api.get<Tenant>(at(id)),
   history: (id: string, page: number) => api.get<{ items: HistoryEntry[]; total: number; pages: number }>(at(id, `/history?page=${page}`)),
+  totals: (id: string) => api.get<{ items: TenantTotals[] }>(at(id, '/totals')),
+  visit: (id: string, reason: string) => api.post(at(id, '/visits'), { reason }),
   create: (input: { parentId?: string; name: string; slug: string }) => api.post<{ id: string }>('/tenants', input),
   update: (id: string, changes: TenantChanges) => api.patch<{ proposed: boolean }>(at(id), changes),
   decide: (id: string, proposalId: string, approve: boolean) => api.post(at(id, `/proposals/${proposalId}`), { approve }),

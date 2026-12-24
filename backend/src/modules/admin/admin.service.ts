@@ -226,7 +226,7 @@ export class AdminService {
       ...(query.search && { OR: [{ email: contains }, { firstName: contains }, { lastName: contains }] }),
     };
 
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.user.findMany({
         where,
         ...skipTake(query),
@@ -453,7 +453,7 @@ export class AdminService {
       }),
     };
 
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.payment.findMany({
         where,
         ...skipTake(query),
@@ -713,7 +713,7 @@ export class AdminService {
     const previousStart = new Date(currentStart);
     previousStart.setDate(previousStart.getDate() - days);
 
-    const [currentPeriod, previousPeriod] = await this.prisma.$transaction([
+    const [currentPeriod, previousPeriod] = await Promise.all([
       this.prisma.payment.aggregate({
         where: { ...KEPT_PAYMENT, currency, paidAt: { gte: currentStart } },
         _sum: { amount: true, platformFee: true, consultantEarning: true },
@@ -858,7 +858,7 @@ export class AdminService {
       }),
     };
 
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.consultantPayout.findMany({
         where,
         ...skipTake(query),
@@ -1026,7 +1026,7 @@ export class AdminService {
       }),
     };
 
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.kycRecord.findMany({
         where,
         ...skipTake(query),
@@ -1130,7 +1130,7 @@ export class AdminService {
 
   /** KYC statistics/summary. */
   async getKycStats() {
-    const [byStatus, byDocumentType, totalCount] = await this.prisma.$transaction([
+    const [byStatus, byDocumentType, totalCount] = await Promise.all([
       this.prisma.kycRecord.groupBy({
         by: ['status'],
         _count: true,

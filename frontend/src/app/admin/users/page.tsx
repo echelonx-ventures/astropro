@@ -3,17 +3,16 @@
 import { useState } from 'react';
 import { AdminList, Person } from '@/components/admin/admin-list';
 import { ConfirmDialog, type Confirmation } from '@/components/confirm-dialog';
-import { useAuth } from '@/components/providers/auth-provider';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { adminApi } from '@/lib/api';
 import type { AdminUser } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
+import { useStaff } from '@/lib/hooks/use-staff';
 import { formatDate, humanize } from '@/lib/utils/format';
 
 export default function UsersPage() {
-  const { user: me } = useAuth();
-  const isSuperAdmin = me?.role === 'SUPER_ADMIN';
+  const { me, isSuperAdmin, mayChange, mayDeleteAccounts } = useStaff();
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const setStatus = useAction(
     ({ id, status, reason }: { id: string; status: 'ACTIVE' | 'SUSPENDED'; reason?: string }) =>
@@ -24,6 +23,7 @@ export default function UsersPage() {
 
   /** The same rules as on the server, so nobody is offered what would be refused. */
   const canManage = (user: AdminUser) =>
+    mayChange('customers') &&
     user.id !== me?.id &&
     user.status !== 'DELETED' &&
     user.role !== 'SUPER_ADMIN' &&
@@ -91,7 +91,7 @@ export default function UsersPage() {
                       Reactivate
                     </Button>
                   )}
-                  {isSuperAdmin && (
+                  {mayDeleteAccounts && (
                     <Button
                       size="sm"
                       variant="ghost"

@@ -102,7 +102,9 @@ function setup(options: { appointment?: any; payments?: any[] } = {}) {
     queue as any,
     { getNumber: async (_key: string, fallback: number) => fallback } as any,
     { get: () => provider, getEnabledGateways: () => ['STRIPE'] } as any,
+    { run: (_: string, work: () => unknown) => work() } as any,
   );
+  prisma.platform = prisma;
   return { service, provider, queue, payments, appointment, events };
 }
 

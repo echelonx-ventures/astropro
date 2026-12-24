@@ -9,6 +9,7 @@ function fakeDb(user: object, upcoming = 0, otherAdmins = 0) {
     {
       get: (_, model: string) => {
         if (model === '$transaction') return (run: (tx: unknown) => unknown) => run(db);
+        if (model === '$executeRaw') return async () => 0;
         return (models[model] ??= new Proxy({} as Record<string, jest.Mock>, {
           get: (methods, name: string) => (methods[name] ??= jest.fn().mockResolvedValue({ count: 0 })),
         }));

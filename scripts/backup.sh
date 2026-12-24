@@ -61,6 +61,13 @@ stop_scratch() {
   WORK=
 }
 
+# A dump holds the rights of this role, but not the role itself: roles belong to
+# the server. The API runs the queries of a tenant as this role.
+ADD_ROLE="DO \$\$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_tenant') THEN CREATE ROLE platform_tenant NOLOGIN; END IF;
+  EXECUTE format('GRANT platform_tenant TO %I', current_user);
+END \$\$"
+
 # Restores the dump into a throwaway Postgres that only this container can
 # reach, so the check never touches the live database.
 test_restore() {
@@ -70,6 +77,7 @@ test_restore() {
     gosu postgres pg_ctl -D "$WORK/data" -w -l "$WORK/log" \
       -o "-c listen_addresses='' -k $WORK -c fsync=off" start >/dev/null || return 1
   createdb -h "$WORK" -U postgres restored &&
+    psql -h "$WORK" -U postgres -d restored -qc "$ADD_ROLE" &&
     pg_restore -h "$WORK" -U postgres -d restored --no-owner --exit-on-error "$1" || return 1
 
   count="select count(*) from information_schema.tables where table_schema='public'"
@@ -192,6 +200,7 @@ case "${1:-loop}" in
     target=${3:-${PGDATABASE}_restored}
     # createdb fails when the database exists, so nothing is ever overwritten.
     createdb "$target" &&
+      psql -d "$target" -qc "$ADD_ROLE" &&
       pg_restore -d "$target" --no-owner --exit-on-error "$BACKUP_DIR/$2" &&
       log "restored $2 into the new database $target"
     ;;

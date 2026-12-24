@@ -14,10 +14,12 @@ import { Details, Proposals } from '@/components/tenants/details';
 import { History } from '@/components/tenants/history';
 import { People } from '@/components/tenants/people';
 import { Permissions } from '@/components/tenants/permissions';
+import { Totals } from '@/components/tenants/totals';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { tenantsApi } from '@/lib/api';
 import type { Tenant, TenantStatus } from '@/lib/api/tenants';
+import { STAFF_PAGES } from '@/lib/constants/staff-pages';
 import { useAction } from '@/lib/hooks/use-action';
 import { errorMessage, humanize } from '@/lib/utils/format';
 
@@ -58,6 +60,7 @@ function Content({ tenant }: { tenant: Tenant }) {
     tenant.people && { id: 'people', name: 'People', content: <People tenant={tenant} people={tenant.people} /> },
     tenant.permissions && { id: 'permissions', name: 'Permissions', content: <Permissions tenant={tenant} permissions={tenant.permissions} /> },
     tenant.addresses && { id: 'addresses', name: 'Web addresses', content: <Addresses key={tenant.addresses.slug} tenant={tenant} addresses={tenant.addresses} /> },
+    tenant.seesTotals && { id: 'totals', name: 'Totals', content: <Totals tenant={tenant} /> },
     tenant.can.history.level !== 'HIDDEN' && { id: 'history', name: 'History', content: <History tenant={tenant} /> },
   ].filter((tab) => tab !== null && tab !== false);
 
@@ -69,6 +72,11 @@ function Content({ tenant }: { tenant: Tenant }) {
           <StatusBadge status={tenant.effectiveStatus} />
         </div>
         <div className="flex flex-wrap gap-2">
+          {STAFF_PAGES.some(({ area }) => tenant.can[area].level !== 'HIDDEN') && (
+            <Button asChild>
+              <Link href={`/tenants/${tenant.id}/manage`}>Customers and payments</Link>
+            </Button>
+          )}
           {tenant.can.tenants.level === 'CHANGE' && tenant.effectiveStatus !== 'CLOSED' && (
             <Button variant="outline" onClick={() => setIsCreating(true)}>
               New tenant below

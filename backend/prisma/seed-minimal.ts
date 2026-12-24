@@ -11,13 +11,16 @@ async function main() {
 
   console.log('🌱 Starting minimal seed...');
 
+  const { id: tenantId } = await prisma.tenant.findUniqueOrThrow({ where: { slug: 'main' } });
+
   // Create admin user
   const adminPasswordHash = hashSeedPassword(process.env.SEED_ADMIN_PASSWORD || 'DevAdmin2024!');
   
   const admin = await prisma.user.upsert({
-    where: { email: process.env.SEED_ADMIN_EMAIL || 'admin@example.com' },
+    where: { tenantId_email: { tenantId, email: process.env.SEED_ADMIN_EMAIL || 'admin@example.com' } },
     update: {},
     create: {
+      tenantId,
       email: process.env.SEED_ADMIN_EMAIL || 'admin@example.com',
       passwordHash: adminPasswordHash,
       emailVerifiedAt: new Date(),
@@ -34,9 +37,10 @@ async function main() {
   const demoPasswordHash = hashSeedPassword('DemoUser123!');
   
   const demoUser = await prisma.user.upsert({
-    where: { email: 'demo@astropro.com' },
+    where: { tenantId_email: { tenantId, email: 'demo@astropro.com' } },
     update: {},
     create: {
+      tenantId,
       email: 'demo@astropro.com',
       passwordHash: demoPasswordHash,
       emailVerifiedAt: new Date(),

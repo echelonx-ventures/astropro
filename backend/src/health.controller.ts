@@ -22,7 +22,7 @@ export class HealthController {
     // Database check
     try {
       const start = Date.now();
-      await this.prisma.$queryRaw`SELECT 1`;
+      await this.prisma.platform.$queryRaw`SELECT 1`;
       checks.database = { status: 'ok', latency: Date.now() - start };
     } catch {
       checks.database = { status: 'error' };
@@ -58,7 +58,7 @@ export class HealthController {
   @Get('ready')
   async readinessCheck() {
     try {
-      await this.prisma.$queryRaw`SELECT 1`;
+      await this.prisma.platform.$queryRaw`SELECT 1`;
       await this.redis.ping();
       return { status: 'ready' };
     } catch {

@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { PermissionLevel, TenantRole, UserRole } from '@prisma/client';
 import { PrismaService } from '../src/database/prisma.service';
+import { MAIN_TENANT_ID, runInTenant } from '../src/database/tenant-scope';
 import { NotificationsService } from '../src/modules/notifications/notifications.service';
 import { leaveTenants } from '../src/modules/tenants/leave-tenants';
 import { AREAS } from '../src/modules/tenants/permissions';
@@ -10,8 +11,9 @@ import { Actor, TenantAccessService } from '../src/modules/tenants/tenant-access
 import { TenantsService } from '../src/modules/tenants/tenants.service';
 
 const run = randomUUID().slice(0, 8);
-const prisma = new PrismaService();
-const access = new TenantAccessService(prisma);
+const tenantDb = new PrismaService();
+const prisma = tenantDb.platform;
+const access = new TenantAccessService(tenantDb);
 let dns: string[] = [];
 class TestService extends TenantsService {
   protected async readTxt() {
@@ -19,12 +21,15 @@ class TestService extends TenantsService {
   }
 }
 const notifications = { queueNotification: jest.fn().mockResolvedValue(undefined) };
-const service = new TestService(prisma, access, { get: () => undefined } as unknown as ConfigService, notifications as unknown as NotificationsService);
+const service = new TestService(tenantDb, access, { get: () => undefined } as unknown as ConfigService, notifications as unknown as NotificationsService);
+
+const leave = (userId: string, email: string) =>
+  runInTenant({ tenantId: MAIN_TENANT_ID }, () => tenantDb.$transaction((db) => leaveTenants(db, userId, email)));
 
 let count = 0;
 async function person(role: UserRole = 'USER'): Promise<Actor> {
   const email = `t${run}-${++count}@test.invalid`;
-  const user = await prisma.user.create({ data: { email, firstName: `P${count}`, lastName: 'Test', role, emailVerifiedAt: new Date() } });
+  const user = await prisma.user.create({ data: { tenantId: MAIN_TENANT_ID, email, firstName: `P${count}`, lastName: 'Test', role, emailVerifiedAt: new Date() } });
   return { id: user.id, role, email };
 }
 const slug = () => `s-${run}-${++count}`;
@@ -45,11 +50,11 @@ const memberId = async (tenantId: string, { id }: Actor) => (await prisma.tenant
 async function fourLevels() {
   const ids: string[] = [await create(boss)];
   const owners: Actor[] = [await join(ids[0])];
-  for (const { id } of AREAS) await allow(ids[0], id, id === 'history' ? { level: 'VIEW' } : {});
+  for (const { id, levels } of AREAS) await allow(ids[0], id, { level: levels[levels.length - 1] });
   for (let level = 1; level < 4; level++) {
     ids.push(await create(owners[level - 1], ids[level - 1]));
     owners.push(await join(ids[level]));
-    for (const { id } of AREAS) await allow(ids[level], id, id === 'history' ? { level: 'VIEW' } : {}, owners[level - 1]);
+    for (const { id, levels } of AREAS) await allow(ids[level], id, { level: levels[levels.length - 1] }, owners[level - 1]);
   }
   return { ids, owners };
 }
@@ -204,9 +209,9 @@ describe('tenants', () => {
     await service.update(boss, id, { company: { legalName: 'Ltd', contactEmail: 'a@b.co' }, countries: ['IN'] });
     await service.setStatus(boss, id, 'LIVE');
     await expect(service.removeMember(boss, id, await memberId(id, owner))).rejects.toThrow('needs an Owner');
-    await expect(prisma.$transaction((db) => leaveTenants(db, owner.id, owner.email))).rejects.toThrow('needs another Owner');
+    await expect(leave(owner.id, owner.email)).rejects.toThrow('needs another Owner');
     await join(id);
-    await prisma.$transaction((db) => leaveTenants(db, owner.id, owner.email));
+    await leave(owner.id, owner.email);
     await expect(service.get(owner, id)).rejects.toThrow('not found');
   });
 

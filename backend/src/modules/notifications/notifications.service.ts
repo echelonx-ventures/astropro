@@ -474,7 +474,7 @@ export class NotificationsService {
       channel: NotificationChannel.IN_APP, // Rows of other channels only record an email or SMS.
       ...(query.unreadOnly ? { readAt: null } : {}),
     };
-    const [items, total, unread] = await this.prisma.$transaction([
+    const [items, total, unread] = await Promise.all([
       this.prisma.notification.findMany({
         where,
         skip: (page - 1) * limit,

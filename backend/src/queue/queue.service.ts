@@ -1,3 +1,4 @@
+import { currentScope } from '../database/tenant-scope';
 import { Injectable, Logger } from '@nestjs/common';
 import { Queue, Worker, Job } from 'bullmq';
 import { InjectQueue } from '@nestjs/bullmq';
@@ -52,11 +53,16 @@ export class QueueService {
     private configService: ConfigService,
   ) {}
 
+  /** The worker needs to know whose job it is; see TenantWorker. */
+  private forTenant<T extends object>(job: T) {
+    return { ...job, scope: currentScope() };
+  }
+
   async addAppointmentReminder(
     job: AppointmentReminderJob,
     delay: number,
   ): Promise<void> {
-    await this.appointmentRemindersQueue.add('send-reminder', job, {
+    await this.appointmentRemindersQueue.add('send-reminder', this.forTenant(job), {
       delay,
       jobId: `reminder-${job.appointmentId}-${job.type}`,
     });
@@ -64,7 +70,7 @@ export class QueueService {
   }
 
   async addPaymentRetry(job: PaymentRetryJob, delay: number): Promise<void> {
-    await this.paymentRetryQueue.add('retry-payment', job, {
+    await this.paymentRetryQueue.add('retry-payment', this.forTenant(job), {
       delay,
       jobId: `payment-${job.kind}-${job.paymentId}-${job.attempt}`,
       attempts: 3,
@@ -74,7 +80,7 @@ export class QueueService {
   }
 
   async addNotification(job: NotificationJob, delay = 0): Promise<void> {
-    await this.notificationsQueue.add('send-notification', job, {
+    await this.notificationsQueue.add('send-notification', this.forTenant(job), {
       delay,
       priority: job.priority === 'high' ? 10 : job.priority === 'low' ? 1 : 5,
     });
@@ -82,21 +88,21 @@ export class QueueService {
   }
 
   async addDocumentProcessing(job: DocumentProcessingJob, delay = 0): Promise<void> {
-    await this.documentProcessingQueue.add('process-document', job, {
+    await this.documentProcessingQueue.add('process-document', this.forTenant(job), {
       delay,
     });
     this.logger.log(`Queued document processing for ${job.documentId} (${job.action})`);
   }
 
   async addAnalyticsJob(events: any[], delay = 0): Promise<void> {
-    await this.analyticsQueue.add('process-events', { events }, {
+    await this.analyticsQueue.add('process-events', this.forTenant({ events }), {
       delay,
     });
     this.logger.log(`Queued ${events.length} analytics events for processing`);
   }
 
   async addSearchIndexingJob(job: { type: 'consultants' | 'appointments' | 'all'; forceReindex?: boolean }, delay = 0): Promise<void> {
-    await this.searchIndexingQueue.add('index', job, {
+    await this.searchIndexingQueue.add('index', this.forTenant(job), {
       delay,
       jobId: `search-index-${job.type}-${Date.now()}`,
     });

@@ -1,4 +1,5 @@
-import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq';
+import { TenantWorker } from '../tenant-worker';
+import { Processor, OnWorkerEvent } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { QueueService, DocumentProcessingJob } from '../queue.service';
@@ -6,7 +7,7 @@ import { DocumentsService } from '../../modules/documents/documents.service';
 
 @Processor('document-processing')
 @Injectable()
-export class DocumentProcessor extends WorkerHost {
+export class DocumentProcessor extends TenantWorker<DocumentProcessingJob> {
   private readonly logger = new Logger(DocumentProcessor.name);
 
   constructor(
@@ -15,7 +16,7 @@ export class DocumentProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job<DocumentProcessingJob>): Promise<void> {
+  protected async work(job: Job<DocumentProcessingJob>): Promise<void> {
     const { documentId, action, filePath, mimeType } = job.data;
 
     this.logger.log(`Processing document ${documentId}: ${action}`);

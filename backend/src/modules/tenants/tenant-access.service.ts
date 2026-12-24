@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, Tenant, TenantMember, TenantMemberPermission, TenantPermission, TenantStatus, UserRole } from '@prisma/client';
+import { Prisma, Tenant, TenantMember, TenantMemberPermission, TenantPermission, UserRole } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
+import { idsInPath, statusOf } from '../../database/tenant-sites.service';
 import type { AuthenticatedUser } from '../../common/guards/jwt-auth.guard';
 import { AREAS, AreaId, EVERYTHING, findArea, isAtLeast, least, Limits, NOTHING, Permission } from './permissions';
 
@@ -8,17 +9,6 @@ export type Actor = Pick<AuthenticatedUser, 'id' | 'role' | 'email'>;
 type Db = Prisma.TransactionClient;
 type Link = Tenant & { permissions: TenantPermission[] };
 type Membership = TenantMember & { permissions: TenantMemberPermission[] };
-
-/** From the top of the tree down to a tenant: "/a/b/c/" is [a, b, c]. */
-export const idsInPath = (path: string) => path.split('/').filter(Boolean);
-
-/** Closed or paused somewhere above counts for the whole branch. */
-export function statusOf(chain: Pick<Tenant, 'status'>[]): TenantStatus {
-  const statuses = chain.map((tenant) => tenant.status);
-  if (statuses.includes('CLOSED')) return 'CLOSED';
-  if (statuses.includes('PAUSED')) return 'PAUSED';
-  return statuses[statuses.length - 1];
-}
 
 /** What the last tenant of the chain may do: the least of every step down to it. */
 export function permissionOf(chain: Link[], area: AreaId): Permission {
@@ -58,6 +48,11 @@ export class Access {
     return this.isSuperAdmin || this.above.some((has) => isAtLeast(has('tenants').level, 'CHANGE'));
   }
 
+  /** They see the totals of this tenant, but not the people behind them. */
+  get seesTotals() {
+    return this.isSuperAdmin || this.above.length > 0 || isAtLeast(this.can('reports').level, 'VIEW');
+  }
+
   get isOwner() {
     return this.member?.role === 'OWNER';
   }
@@ -66,6 +61,8 @@ export class Access {
     if (this.isSuperAdmin) return EVERYTHING;
     const own = this.member ? permissionOfMember(this.chain, this.member, area) : NOTHING;
     // From above, the level comes from "Tenants below"; the limits of the branch stay.
+    // Customers and their money are not passed up: that takes a membership of its own.
+    if (findArea(area)!.isAboutPeople) return own;
     const fromAbove = this.above.map((has) => ({ ...permissionOf(this.chain, area), level: has('tenants').level, canDelegate: false }));
     return [own, ...fromAbove].reduce((best, next) => (isAtLeast(best.level, next.level) ? best : next));
   }
@@ -100,12 +97,15 @@ export class Access {
   }
 }
 
+export const VISIT = 'TENANT_VISITED';
+export const VISIT_HOURS = 8;
+
 /** The only place that decides who can reach which tenant. */
 @Injectable()
 export class TenantAccessService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async chainOf(path: string, db: Db = this.prisma): Promise<Link[]> {
+  async chainOf(path: string, db: Db = this.prisma.platform): Promise<Link[]> {
     const ids = idsInPath(path);
     const tenants = await db.tenant.findMany({ where: { id: { in: ids } }, include: { permissions: true } });
     return ids.map((id) => {
@@ -116,7 +116,7 @@ export class TenantAccessService {
   }
 
   /** The same answer for a tenant that does not exist and for one that is not theirs. */
-  async open(actor: Actor, tenantId: string, db: Db = this.prisma): Promise<Access> {
+  async open(actor: Actor, tenantId: string, db: Db = this.prisma.platform): Promise<Access> {
     const notFound = new NotFoundException('Tenant not found');
     const tenant = await db.tenant.findUnique({ where: { id: tenantId } });
     if (!tenant) throw notFound;
@@ -141,10 +141,19 @@ export class TenantAccessService {
     return new Access(tenant, chain, false, member, above);
   }
 
+  /** The Super Admin may look into any tenant, but says why first, and the tenant can see that. */
+  async hasOpenVisit(actorId: string, tenantId: string): Promise<boolean> {
+    const visit = await this.prisma.platform.auditLog.findFirst({
+      where: { userId: actorId, action: VISIT, entityType: 'Tenant', entityId: tenantId, createdAt: { gt: new Date(Date.now() - VISIT_HOURS * 3_600_000) } },
+      select: { id: true },
+    });
+    return visit !== null;
+  }
+
   /** The start of every branch they can see; null means the whole tree. */
   async branches(actor: Actor): Promise<{ paths: string[]; ids: string[] } | null> {
     if (actor.role === UserRole.SUPER_ADMIN) return null;
-    const memberships = await this.prisma.tenantMember.findMany({
+    const memberships = await this.prisma.platform.tenantMember.findMany({
       where: { userId: actor.id },
       include: { permissions: true, tenant: true },
     });

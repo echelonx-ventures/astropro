@@ -1,3 +1,4 @@
+import { TenantSites } from '../../database/tenant-sites.service';
 import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { AppointmentStatus, Prisma } from '@prisma/client';
@@ -43,6 +44,7 @@ export class AppointmentsService {
     private platformSettings: PlatformSettingsService,
     private payments: PaymentsService,
     private meetings: MeetingService,
+    private sites: TenantSites,
   ) {}
 
   async create(userId: string, data: CreateAppointmentDto) {
@@ -534,6 +536,10 @@ export class AppointmentsService {
         },
       },
     };
+    await this.forTenantsWith(overdue, () => this.release(overdue));
+  }
+
+  private async release(overdue: Prisma.AppointmentWhereInput): Promise<void> {
     const appointments = await this.prisma.appointment.findMany({
       where: overdue,
       select: { id: true, userId: true, bookingReference: true },
@@ -564,18 +570,24 @@ export class AppointmentsService {
   @Cron(CronExpression.EVERY_10_MINUTES)
   async closePastAppointments(): Promise<void> {
     const now = Date.now();
-    const lapsed = await this.prisma.appointment.updateMany({
-      where: { status: { in: UNPAID }, endsAt: { lt: new Date(now) } },
-      data: { status: 'CANCELLED', cancellationReason: 'Not paid before the appointment', cancelledAt: new Date(now) },
+    const lapsed: Prisma.AppointmentWhereInput = { status: { in: UNPAID }, endsAt: { lt: new Date(now) } };
+    const due: Prisma.AppointmentWhereInput = { status: 'CONFIRMED', endsAt: { lt: new Date(now - AUTO_COMPLETE_HOURS * 3_600_000) } };
+    await this.forTenantsWith({ OR: [lapsed, due] }, async () => {
+      const { count } = await this.prisma.appointment.updateMany({
+        where: lapsed,
+        data: { status: 'CANCELLED', cancellationReason: 'Not paid before the appointment', cancelledAt: new Date(now) },
+      });
+      const past = await this.prisma.appointment.findMany({ where: due, select: { id: true }, take: 500 });
+      for (const { id } of past) await this.setFinished(id, 'COMPLETED');
+      if (count || past.length) this.logger.log(`Closed past appointments: ${past.length} completed, ${count} never paid`);
     });
-    const due = await this.prisma.appointment.findMany({
-      where: { status: 'CONFIRMED', endsAt: { lt: new Date(now - AUTO_COMPLETE_HOURS * 3_600_000) } },
-      select: { id: true },
-      take: 500,
-    });
-    for (const { id } of due) await this.setFinished(id, 'COMPLETED');
-    if (lapsed.count || due.length) {
-      this.logger.log(`Closed past appointments: ${due.length} completed, ${lapsed.count} never paid`);
+  }
+
+  /** Scheduled work is for every tenant that has any. A failure at one does not stop the others. */
+  private async forTenantsWith(where: Prisma.AppointmentWhereInput, work: () => Promise<void>): Promise<void> {
+    const found = await this.prisma.platform.appointment.findMany({ where, distinct: ['tenantId'], select: { tenantId: true } });
+    for (const { tenantId } of found) {
+      await this.sites.run(tenantId, work).catch((error: Error) => this.logger.error(`Scheduled work of tenant ${tenantId} failed: ${error.message}`));
     }
   }
 

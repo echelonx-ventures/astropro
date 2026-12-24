@@ -1,3 +1,5 @@
+import { runInTenant } from '../../database/tenant-scope';
+import { TenantSites } from '../../database/tenant-sites.service';
 import { Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { OnGatewayInit, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
@@ -40,6 +42,7 @@ export class WebsocketsGateway implements OnGatewayInit, OnApplicationBootstrap 
     private jwtService: JwtService,
     private prisma: PrismaService,
     private redis: RedisService,
+    private sites: TenantSites,
   ) {}
 
   afterInit(server: Namespace) {
@@ -71,7 +74,8 @@ export class WebsocketsGateway implements OnGatewayInit, OnApplicationBootstrap 
       decodeURIComponent(token),
     );
     if (await this.redis.get(`blacklist:token:${jti}`)) throw new Error('Token has been revoked');
-    const user = await this.prisma.user.findUnique({ where: { id: sub }, select: { status: true } });
+    const scope = await this.sites.find(socket.handshake.headers.host ?? '');
+    const user = await runInTenant(scope, () => this.prisma.user.findUnique({ where: { id: sub }, select: { status: true } }));
     if (user?.status !== 'ACTIVE') throw new Error('Account is not active');
 
     await socket.join(`user:${sub}`);

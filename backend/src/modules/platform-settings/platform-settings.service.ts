@@ -1,3 +1,4 @@
+import { MAIN_TENANT_ID } from '../../database/tenant-scope';
 import { BadRequestException, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
@@ -102,20 +103,21 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
       return { setting, value: typeof value === 'string' ? value.trim() : value };
     });
 
-    await this.prisma.$transaction(
+    await this.prisma.platform.$transaction(
       entries.flatMap(({ setting, value }): Prisma.PrismaPromise<unknown>[] => {
         const { key, label } = setting;
         const stored = this.toStored(setting, value) as Prisma.InputJsonValue;
         return [
           value === null
-            ? this.prisma.platformSetting.deleteMany({ where: { key } })
-            : this.prisma.platformSetting.upsert({
+            ? this.prisma.platform.platformSetting.deleteMany({ where: { key } })
+            : this.prisma.platform.platformSetting.upsert({
                 where: { key },
                 update: { value: stored, description: label },
                 create: { key, value: stored, description: label },
               }),
-          this.prisma.auditLog.create({
+          this.prisma.platform.auditLog.create({
             data: {
+              tenantId: MAIN_TENANT_ID,
               userId: adminId,
               action: 'SETTING_CHANGE',
               entityType: 'PlatformSetting',
@@ -142,7 +144,7 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
   private async load(): Promise<void> {
     let rows: Array<{ key: string; value: unknown }>;
     try {
-      rows = await this.prisma.platformSetting.findMany({ select: { key: true, value: true } });
+      rows = await this.prisma.platform.platformSetting.findMany({ select: { key: true, value: true } });
     } catch (error) {
       this.logger.warn(`Settings could not be loaded, the last known ones stay: ${(error as Error).message}`);
       return;

@@ -118,6 +118,7 @@
       "**/*.(t|j)s"
     ],
     "coverageDirectory": "../coverage",
+    "setupFilesAfterEnv": ["<rootDir>/../test/unit-scope.ts"],
     "testEnvironment": "node"
   },
   "overrides": {

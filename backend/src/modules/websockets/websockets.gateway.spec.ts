@@ -22,7 +22,7 @@ describe('WebsocketsGateway', () => {
     redis.get.mockResolvedValue(null);
     redis.subscribe.mockResolvedValue(undefined);
     prisma.user.findUnique.mockResolvedValue({ status: 'ACTIVE' });
-    gateway = new WebsocketsGateway(jwt, prisma as never, redis as never);
+    gateway = new WebsocketsGateway(jwt, prisma as never, redis as never, { find: async () => ({ tenantId: 't1' }) } as never);
     (gateway as unknown as { server: unknown }).server = namespace;
     gateway.afterInit(namespace as never);
   });

@@ -10,6 +10,8 @@ export interface Area {
   description: string;
   levels: PermissionLevel[];
   limits: LimitDefinition[];
+  /** Customers, consultants and their money: only for members of the tenant itself, never from above. */
+  isAboutPeople?: boolean;
 }
 
 export interface LimitDefinition {
@@ -66,6 +68,54 @@ export const AREAS = [
     description: 'Who changed what, and when',
     levels: ['HIDDEN', 'VIEW'],
     limits: [],
+  },
+  {
+    id: 'customers',
+    label: 'Accounts',
+    description: 'Look at accounts; suspend and delete them',
+    levels: ['HIDDEN', 'VIEW', 'CHANGE'],
+    limits: [],
+    isAboutPeople: true,
+  },
+  {
+    id: 'consultants',
+    label: 'Consultants',
+    description: 'Check identity documents, verify and pause consultants',
+    levels: ['HIDDEN', 'VIEW', 'CHANGE'],
+    limits: [],
+    isAboutPeople: true,
+  },
+  {
+    id: 'payments',
+    label: 'Payments',
+    description: 'Look at payments; refund them',
+    levels: ['HIDDEN', 'VIEW', 'CHANGE'],
+    limits: [],
+    isAboutPeople: true,
+  },
+  {
+    id: 'payouts',
+    label: 'Payouts',
+    description: 'Look at payouts to consultants; start and complete them',
+    levels: ['HIDDEN', 'VIEW', 'CHANGE'],
+    limits: [],
+    isAboutPeople: true,
+  },
+  {
+    id: 'reports',
+    label: 'Reports',
+    description: 'Overview, revenue and visits',
+    levels: ['HIDDEN', 'VIEW'],
+    limits: [],
+    isAboutPeople: true,
+  },
+  {
+    id: 'activity',
+    label: 'Activity log',
+    description: 'What people did on this platform',
+    levels: ['HIDDEN', 'VIEW'],
+    limits: [],
+    isAboutPeople: true,
   },
 ] as const satisfies readonly Area[];
 
