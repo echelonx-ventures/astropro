@@ -1,3 +1,4 @@
+import { siteUrl } from '../../database/site-url';
 import { Controller, Post, Body, Req, Res, HttpCode, HttpStatus, Get, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
@@ -189,7 +190,7 @@ export class AuthController {
   async googleOAuth(@Res() res: Response) {
     // When Google sign-in is configured, GoogleOAuthGuard redirects to Google
     // and this handler never runs. Reaching it means it is not configured.
-    const frontendUrl = this.configService.get<string>('app.frontendUrl') || 'http://localhost:3000';
+    const frontendUrl = siteUrl(this.configService);
     return res.redirect(`${frontendUrl}/login?error=oauth_unavailable`);
   }
 
@@ -203,7 +204,7 @@ export class AuthController {
   ) {
     // What GoogleStrategy.validate() returned; empty on a denied or failed sign-in.
     const result = req.user as unknown as OAuthResult | undefined;
-    const frontendUrl = this.configService.get<string>('app.frontendUrl') || 'http://localhost:3000';
+    const frontendUrl = siteUrl(this.configService);
 
     if (!result) return res.redirect(`${frontendUrl}/login?error=oauth_failed`);
     if ('error' in result) {

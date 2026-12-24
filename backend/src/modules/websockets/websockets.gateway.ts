@@ -13,6 +13,8 @@ const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS || 'http://localhost:3000')
   .map((o) => o.trim())
   .filter(Boolean);
 
+export const isSameHost = (origin: string, host = '') => URL.canParse(origin) && new URL(origin).host === host.toLowerCase();
+
 /**
  * Sends new notifications to the pages a user has open (socket.io).
  *
@@ -23,13 +25,11 @@ const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS || 'http://localhost:3000')
  */
 @WebSocketGateway({
   namespace: '/realtime',
-  cors: {
-    origin: (origin: string | undefined, cb: (err: Error | null, allow?: boolean) => void) => {
-      // Same-origin / non-browser requests have no Origin header — allow.
-      if (!origin || ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
-      cb(new Error('Origin not allowed by CORS'), false);
-    },
-    credentials: true,
+  cors: (req: { headers: Record<string, string | undefined> }, cb: (err: Error | null, options?: object) => void) => {
+    // Every tenant's page connects to its own address; other pages have to be on the list.
+    const { origin, host } = req.headers;
+    if (!origin || isSameHost(origin, host) || ALLOWED_ORIGINS.includes(origin)) return cb(null, { origin: true, credentials: true });
+    cb(new Error('Origin not allowed by CORS'));
   },
 })
 export class WebsocketsGateway implements OnGatewayInit, OnApplicationBootstrap {

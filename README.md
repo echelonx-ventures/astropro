@@ -154,13 +154,17 @@ make dev-up
 
 ### Production deployment
 
-One host, one domain: nginx terminates TLS and serves the web app at `/`, the
-API at `/api/v1` and websockets at `/socket.io/`.
+One server. Caddy handles HTTPS and passes everything on to nginx, which serves the web app
+at `/`, the API at `/api/v1` and live messages at `/socket.io/`. This works the same at the
+platform's own address and at every tenant's.
 
-1. **Point the domain to the server** and open ports 80 and 443. `setup.sh` then
-   gets a free Let's Encrypt certificate, and the `certbot` service renews it.
-   To use your own certificate instead, put `fullchain.pem` and `privkey.pem` in
-   `nginx/ssl/` (git-ignored) first; you then have to replace it yourself in time.
+1. **Point the domain to the server** and open ports 80 and 443. Add two DNS entries: one for
+   the domain itself, and one with a star (`*.your-domain.com`) for the sub-domains of the
+   tenants. Certificates come from Let's Encrypt, for every address at its first visit, and
+   are renewed automatically. Let's Encrypt gives about 50 new ones a week per domain, so
+   not more than about 50 new sub-domains can open in a week.
+   To use your own certificate for the platform's address, put it in `caddy/certificates/`
+   (see the README there).
 
 2. **Set up and start**
    ```bash
@@ -184,6 +188,10 @@ API at `/api/v1` and websockets at `/socket.io/`.
    as the platform fee and switching features off, are on the same page. To add a
    setting, add it to `backend/src/modules/platform-settings/settings-catalog.ts`.
 
+   Tenants have their own keys, on the tenant's page under **Service keys**. They always need
+   their own payment account and their own Google sign-in. For email, SMS, video and AI they can
+   use the platform's account if the Super Admin allows it under **Permissions**.
+
 5. **Verify** — `https://your-domain.com/api/v1/health/ready` returns 200 only
    when Postgres and Redis are reachable (503 otherwise); `docker compose ps`
    should show every service healthy. `https://your-domain.com/api/v1/health`
@@ -201,8 +209,8 @@ changed under Admin > Settings > Appointments.
 What the production stack runs: the API (`backend`), a background `worker`
 (`WORKER_MODE=true`: notifications, email, appointment reminders, document
 jobs), the Next.js `frontend`, Postgres and Redis on persistent volumes (not
-published to the host), daily `db-backup`, the virus scanner `clamav`, and
-`nginx`. The scanner needs about 1 GB of memory, and 2 GB for a moment when it
+published to the host), daily `db-backup`, the virus scanner `clamav`, `nginx` and
+`caddy`. The scanner needs about 1 GB of memory, and 2 GB for a moment when it
 loads new virus definitions. While it is down, uploads are refused and
 everything else keeps working. Swagger UI is off in production unless `SWAGGER_ENABLED=true`.
 

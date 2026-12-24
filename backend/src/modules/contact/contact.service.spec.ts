@@ -1,7 +1,7 @@
 import { ContactService } from './contact.service';
 
 const mail = { setApiKey: jest.fn(), send: jest.fn() };
-jest.mock('@sendgrid/mail', () => mail);
+jest.mock('@sendgrid/mail', () => ({ MailService: jest.fn(() => mail) }));
 
 const make = (values: Record<string, string>) => new ContactService({ get: (key: string) => values[key] } as any);
 const configured = { 'email.sendgridApiKey': 'key', 'email.supportEmail': 'help@site.test', 'email.fromEmail': 'no-reply@site.test' };

@@ -5,9 +5,13 @@ import { SettingsCard } from '@/components/admin/settings-card';
 import { DataView, PageHeader } from '@/components/data-view';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { adminApi } from '@/lib/api';
+import type { SettingGroup } from '@/lib/api/types';
 
 export default function AdminSettingsPage() {
   const query = useQuery({ queryKey: ['admin-settings'], queryFn: adminApi.getSettings });
+  const card = (group: SettingGroup) => (
+    <SettingsCard key={group.id} group={group} onSave={adminApi.updateSettings} onTest={() => adminApi.testService(group.id)} />
+  );
 
   return (
     <div className="space-y-6">
@@ -22,16 +26,10 @@ export default function AdminSettingsPage() {
                 <TabsTrigger value="rules">Business rules</TabsTrigger>
               </TabsList>
               <TabsContent value="services" className="mt-6 space-y-6">
-                {groups.filter(isService).map((group) => (
-                  <SettingsCard key={group.id} group={group} />
-                ))}
+                {groups.filter(isService).map(card)}
               </TabsContent>
               <TabsContent value="rules" className="mt-6 space-y-6">
-                {groups
-                  .filter((group) => !isService(group))
-                  .map((group) => (
-                    <SettingsCard key={group.id} group={group} />
-                  ))}
+                {groups.filter((group) => !isService(group)).map(card)}
               </TabsContent>
             </Tabs>
           );

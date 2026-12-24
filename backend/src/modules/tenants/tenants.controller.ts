@@ -6,9 +6,10 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import {
-  AddDomainDto, CreateTenantDto, DecideDto, InviteDto, MoveTenantDto, SetMemberPermissionDto, SetPermissionDto, SetSlugDto, SetStatusDto, UpdateTenantDto, VisitDto,
+  AddDomainDto, ChangeServicesDto, CreateTenantDto, DecideDto, InviteDto, MoveTenantDto, SetMainAddressDto, SetMemberPermissionDto, SetPermissionDto, SetSlugDto, SetStatusDto, UpdateTenantDto, VisitDto,
 } from './dto';
 import type { Actor } from './tenant-access.service';
+import { TenantServicesService } from './tenant-services.service';
 import { TenantsService } from './tenants.service';
 
 /** Tenants are managed at the platform's own address, with an account from there. */
@@ -60,7 +61,10 @@ export class TenantInvitationsController {
 @UseGuards(MainSiteGuard, TwoFactorGuard)
 @Controller('tenants')
 export class TenantsController {
-  constructor(private readonly tenants: TenantsService) {}
+  constructor(
+    private readonly tenants: TenantsService,
+    private readonly services: TenantServicesService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Tenants I can see' })
@@ -170,6 +174,33 @@ export class TenantsController {
   async setSlug(@CurrentUser() user: Actor, @Id() id: string, @Body() { slug }: SetSlugDto) {
     await this.tenants.setSlug(user, id, slug);
     return { ok: true };
+  }
+
+  @Put(':id/main-address')
+  @ApiOperation({ summary: 'Choose the address that links in messages use' })
+  async setMainAddress(@CurrentUser() user: Actor, @Id() id: string, @Body() { domainId }: SetMainAddressDto) {
+    await this.tenants.setMainAddress(user, id, domainId ?? null);
+    return { ok: true };
+  }
+
+  @Get(':id/services')
+  @ApiOperation({ summary: 'Its accounts at other services; secrets are never included' })
+  listServices(@CurrentUser() user: Actor, @Id() id: string) {
+    return this.services.list(user, id);
+  }
+
+  @Patch(':id/services')
+  @ApiOperation({ summary: 'Change service keys' })
+  updateServices(@CurrentUser() user: Actor, @Id() id: string, @Body() { changes }: ChangeServicesDto) {
+    return this.services.update(user, id, changes);
+  }
+
+  @Post(':id/services/test/:service')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Try out whether a service accepts the saved keys' })
+  testService(@CurrentUser() user: Actor, @Id() id: string, @Param('service') service: string) {
+    return this.services.test(user, id, service);
   }
 
   @Post(':id/domains')

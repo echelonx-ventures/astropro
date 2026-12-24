@@ -6,18 +6,23 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { adminApi } from '@/lib/api';
 import type { Setting, SettingGroup, SettingValue } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
 import { humanize } from '@/lib/utils/format';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
+interface Props {
+  group: SettingGroup;
+  onSave: (changes: Record<string, SettingValue>) => Promise<unknown>;
+  onTest: () => Promise<{ ok: boolean; message: string }>;
+  note?: string;
+  readOnly?: boolean;
+}
 
-export function SettingsCard({ group }: { group: SettingGroup }) {
+export function SettingsCard({ group, onSave, onTest, note, readOnly = false }: Props) {
   /** Only what was changed here and is not saved yet, numbers as typed. null removes. */
   const [draft, setDraft] = useState<Record<string, SettingValue>>({});
-  const save = useAction(adminApi.updateSettings, { success: `${group.title} saved`, onSuccess: () => setDraft({}) });
-  const test = useAction(() => adminApi.testService(group.id));
+  const save = useAction(onSave, { success: `${group.title} saved`, onSuccess: () => setDraft({}) });
+  const test = useAction(onTest);
   const isChanged = Object.keys(draft).length > 0;
   const secrets = group.settings.filter(({ type }) => type === 'secret');
 
@@ -50,24 +55,27 @@ export function SettingsCard({ group }: { group: SettingGroup }) {
           )}
         </div>
         <CardDescription>{group.description}</CardDescription>
+        {note && <p className="text-sm">{note}</p>}
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="space-y-4">
           {group.address && (
             <div className="text-sm">
               <p className="font-medium">{group.address.label}, to enter at the service</p>
-              <code className="mt-1 block select-all break-all rounded bg-muted px-3 py-2">
-                {API_URL}
-                {group.address.path}
-              </code>
+              {group.address.urls.map((url) => (
+                <code key={url} className="mt-1 block select-all break-all rounded bg-muted px-3 py-2">
+                  {url}
+                </code>
+              ))}
             </div>
           )}
-          <div className="grid gap-4 sm:grid-cols-2">
+          <fieldset disabled={readOnly} className="grid min-w-0 gap-4 sm:grid-cols-2">
+            <legend className="sr-only">{group.title}</legend>
             {group.settings.map((setting) => (
               <Field key={setting.key} setting={setting} draft={draft[setting.key]} onChange={(value) => change(setting.key, value)} />
             ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
+          </fieldset>
+          <div hidden={readOnly} className={readOnly ? undefined : 'flex flex-wrap items-center gap-3'}>
             <Button type="submit" disabled={!isChanged || save.isPending}>
               {save.isPending ? 'Saving…' : 'Save'}
             </Button>

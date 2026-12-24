@@ -32,7 +32,7 @@
 |---|------|---------------------|-------|--------|
 | INFRA-1 | Production Docker images built & pushed to registry | `docker compose -f docker-compose.prod.yml config` validates; images exist in registry | DevOps | ⬜ |
 | INFRA-2 | All required environment variables set in production (no `?` required vars missing) | `docker compose -f docker-compose.prod.yml config --quiet` succeeds | DevOps | ⬜ |
-| INFRA-3 | TLS certificates in `nginx/ssl/` (fullchain.pem, privkey.pem); valid >30 days | `openssl x509 -in nginx/ssl/fullchain.pem -text -noout` | DevOps | ⬜ |
+| INFRA-3 | DNS entries for the domain and for `*.` the domain point to the server; ports 80 and 443 open | `curl -sI https://your-domain.com` and `https://a-tenant.your-domain.com` | DevOps | ⬜ |
 | INFRA-4 | DNS records configured (A/AAAA for domain, CNAME for api, www) | `dig +short yourdomain.com` resolves to LB/IP | DevOps | ⬜ |
 | INFRA-5 | Database: production PostgreSQL provisioned, encrypted, backup enabled | Cloud console / `pg_dump` test | DevOps | ⬜ |
 | INFRA-6 | Redis: production instance provisioned, AUTH enabled, TLS enabled | `redis-cli -h <host> -a <pass> ping` | DevOps | ⬜ |
@@ -132,7 +132,7 @@
 | POST-3 | Check payment webhook success rates (Stripe/Razorpay/PayPal dashboards) | Gateway dashboards | Backend | ⬜ |
 | POST-4 | Verify email/SMS delivery rates (SendGrid/Twilio dashboards) | Provider dashboards | Backend | ⬜ |
 | POST-5 | Database backup completed & verified (pg_restore test) | `pg_restore --list` | DevOps | ⬜ |
-| POST-6 | SSL certificate auto-renewal configured (certbot timer) | `systemctl status certbot.timer` | DevOps | ⬜ |
+| POST-6 | Certificates are renewed (Caddy does it by itself) | `docker compose logs caddy` shows no certificate errors | DevOps | ⬜ |
 | POST-7 | Collect user feedback (support tickets, Sentry user feedback) | Sentry + Support | Product | ⬜ |
 | POST-8 | Performance baseline documented (p50, p95, p99 for key endpoints) | Grafana | DevOps | ⬜ |
 | POST-9 | Incident retrospective (if any) completed | Document | Release Manager | ⬜ |

@@ -1,5 +1,5 @@
 import { JwtService } from '@nestjs/jwt';
-import { WebsocketsGateway } from './websockets.gateway';
+import { isSameHost, WebsocketsGateway } from './websockets.gateway';
 
 describe('WebsocketsGateway', () => {
   const jwt = new JwtService({ secret: 'test' });
@@ -62,4 +62,15 @@ describe('WebsocketsGateway', () => {
     expect(namespace.to).toHaveBeenCalledWith('user:user-1');
     expect(emit).toHaveBeenCalledWith('notification', { id: 'n1' });
   });
+});
+
+describe('isSameHost', () => {
+  it.each([
+    ['https://a.test', 'a.test', true],
+    ['https://a.test:8443', 'a.test:8443', true],
+    ['https://b.test', 'a.test', false],
+    ['https://a.test.evil.test', 'a.test', false],
+    ['null', 'a.test', false],
+    ['https://a.test', undefined, false],
+  ])('page %s, server %s: %s', (origin, host, expected) => expect(isSameHost(origin, host)).toBe(expected));
 });

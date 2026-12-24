@@ -1,5 +1,6 @@
 'use client';
 
+import { API_URL } from '@/lib/api-url';
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -7,8 +8,6 @@ import { authApi } from '@/lib/api/auth';
 import { homePathForRole, safeCallbackUrl } from '@/lib/constants/roles';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
 
 const OAUTH_ERRORS: Record<string, string> = {
   oauth_failed: 'Google sign-in did not complete. Please try again or use your email and password.',

@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { PermissionLevel, TenantRole, UserRole } from '@prisma/client';
 import { PrismaService } from '../src/database/prisma.service';
+import { TenantSites } from '../src/database/tenant-sites.service';
 import { MAIN_TENANT_ID, runInTenant } from '../src/database/tenant-scope';
 import { NotificationsService } from '../src/modules/notifications/notifications.service';
 import { leaveTenants } from '../src/modules/tenants/leave-tenants';
@@ -21,7 +22,7 @@ class TestService extends TenantsService {
   }
 }
 const notifications = { queueNotification: jest.fn().mockResolvedValue(undefined) };
-const service = new TestService(tenantDb, access, { get: () => undefined } as unknown as ConfigService, notifications as unknown as NotificationsService);
+const service = new TestService(tenantDb, access, { get: () => undefined } as unknown as ConfigService, notifications as unknown as NotificationsService, { changed: async () => undefined } as never, new TenantSites(tenantDb, { get: () => undefined } as unknown as ConfigService));
 
 const leave = (userId: string, email: string) =>
   runInTenant({ tenantId: MAIN_TENANT_ID }, () => tenantDb.$transaction((db) => leaveTenants(db, userId, email)));

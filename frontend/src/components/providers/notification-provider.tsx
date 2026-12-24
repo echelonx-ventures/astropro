@@ -5,10 +5,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
 import { useAuth } from './auth-provider';
 import { toast } from '@/components/ui/use-toast';
+import { LIVE_URL } from '@/lib/api-url';
 import { notificationsApi } from '@/lib/api';
 import type { Notification } from '@/lib/api/types';
 
-const WS_URL = process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:3001';
 const RECENT = 10;
 const FIRST_RETRY_MS = 1000;
 const LAST_RETRY_MS = 60_000;
@@ -28,7 +28,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!userId) return;
     // The httpOnly session cookie goes along with the connection request.
-    const socket = io(`${WS_URL}/realtime`, { withCredentials: true, transports: ['websocket', 'polling'] });
+    const socket = io(`${LIVE_URL}/realtime`, { withCredentials: true, transports: ['websocket', 'polling'] });
     let wasConnected = false;
     let retryMs = FIRST_RETRY_MS;
     let timer: ReturnType<typeof setTimeout>;

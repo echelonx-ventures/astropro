@@ -1,5 +1,6 @@
 'use client';
 
+import { API_URL } from '@/lib/api-url';
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
@@ -426,7 +427,7 @@ export default function SettingsPage() {
                     <Button
                       variant="outline"
                       disabled={!googleSignIn}
-                      onClick={() => window.location.href = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1'}/auth/oauth/google?link=1`}
+                      onClick={() => window.location.href = `${API_URL}/auth/oauth/google?link=1`}
                     >
                       Connect
                     </Button>

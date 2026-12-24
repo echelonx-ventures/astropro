@@ -1133,6 +1133,7 @@ model Tenant {
   permissions TenantPermission[]
   domains     TenantDomain[]
   proposals   TenantProposal[]
+  settings    TenantSetting[]
 
   @@index([parentId])
   @@map("tenants")
@@ -1211,12 +1212,28 @@ model TenantDomain {
   /// Equal to host once proven. Unique, while anybody may still try to claim a host.
   verifiedHost String?   @unique @map("verified_host")
   verifiedAt   DateTime? @map("verified_at")
+  /// Links in messages use it. If none is, they use the sub-domain.
+  isMain       Boolean   @default(false) @map("is_main")
   createdAt    DateTime  @default(now()) @map("created_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, host])
   @@map("tenant_domains")
+}
+
+/// A service key of its own; see settings-catalog.ts. Secrets are encrypted.
+model TenantSetting {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  key       String
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key])
+  @@map("tenant_settings")
 }
 
 /// A change that waits for somebody above the tenant to approve it.

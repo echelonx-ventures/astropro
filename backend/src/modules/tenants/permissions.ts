@@ -12,6 +12,8 @@ export interface Area {
   limits: LimitDefinition[];
   /** Customers, consultants and their money: only for members of the tenant itself, never from above. */
   isAboutPeople?: boolean;
+  /** What the tenant as a whole gets, not what one of its people may do. */
+  isForWholeTenant?: boolean;
 }
 
 export interface LimitDefinition {
@@ -22,6 +24,21 @@ export interface LimitDefinition {
 }
 
 const LEVELS: PermissionLevel[] = ['HIDDEN', 'VIEW', 'PROPOSE', 'CHANGE'];
+
+/** Allows a tenant to use the platform's own account at a service, at the platform's cost. */
+function platformService<Id extends string>(id: Id, name: string) {
+  return {
+    id: `platform-${id}` as const,
+    label: `Use the platform's ${name}`,
+    description: 'Without its own key, the tenant uses the account of the platform, which pays for it',
+    levels: ['HIDDEN', 'CHANGE'] as PermissionLevel[],
+    limits: [],
+    isForWholeTenant: true,
+  };
+}
+
+/** The area for a group of settings-catalog.ts that is `shared`. */
+export const platformServiceArea = (groupId: string) => `platform-${groupId}` as AreaId;
 
 export const AREAS = [
   {
@@ -117,6 +134,19 @@ export const AREAS = [
     limits: [],
     isAboutPeople: true,
   },
+  {
+    id: 'services',
+    label: 'Service keys',
+    description: 'Accounts for payments, email, SMS, video, AI and Google sign-in',
+    levels: ['HIDDEN', 'VIEW', 'CHANGE'],
+    limits: [],
+    // Whoever changes these decides where the money goes.
+    isAboutPeople: true,
+  },
+  platformService('email', 'email'),
+  platformService('sms', 'SMS'),
+  platformService('video', 'video meetings'),
+  platformService('ai', 'AI chat'),
 ] as const satisfies readonly Area[];
 
 export type AreaId = (typeof AREAS)[number]['id'];

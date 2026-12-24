@@ -1,9 +1,12 @@
 import { api } from './client';
+import type { SettingGroup, SettingValue } from './types';
 
 export type Level = 'HIDDEN' | 'VIEW' | 'PROPOSE' | 'CHANGE';
 export type TenantStatus = 'PREPARING' | 'LIVE' | 'PAUSED' | 'CLOSED';
 export type TenantRole = 'OWNER' | 'ADMIN';
-export type AreaId = 'company' | 'countries' | 'staff' | 'addresses' | 'tenants' | 'history' | DataAreaId;
+export type AreaId = 'company' | 'countries' | 'staff' | 'addresses' | 'tenants' | 'history' | 'services' | PlatformServiceArea | DataAreaId;
+/** Whether the tenant may use the platform's own account at a service. */
+type PlatformServiceArea = `platform-${'email' | 'sms' | 'video' | 'ai'}`;
 /** Areas that hold customers, consultants and their money. */
 export type DataAreaId = 'customers' | 'consultants' | 'payments' | 'payouts' | 'reports' | 'activity';
 export type Limits = Record<string, number | string[]>;
@@ -20,6 +23,8 @@ export interface Area {
   description: string;
   levels: Level[];
   limits: Array<{ key: string; label: string; kind: 'list' | 'max' }>;
+  /** About the tenant as a whole, not about what one of its people may do. */
+  isForWholeTenant?: boolean;
 }
 
 export interface TenantListItem {
@@ -72,6 +77,8 @@ export interface TenantDomain {
   id: string;
   host: string;
   verifiedAt: string | null;
+  /** Links in messages use it. */
+  isMain: boolean;
   record: { name: string; type: string; value: string };
 }
 
@@ -82,6 +89,8 @@ export interface Tenant {
   status: TenantStatus;
   effectiveStatus: TenantStatus;
   createdAt: string;
+  /** The platform's own site. */
+  isMain: boolean;
   isSuperAdmin: boolean;
   managesFromAbove: boolean;
   seesTotals: boolean;
@@ -91,7 +100,7 @@ export interface Tenant {
   can: Record<AreaId, Permission>;
   company: Company | null;
   countries: string[] | null;
-  addresses: { slug: string; domains: TenantDomain[] } | null;
+  addresses: { slug: string; host: string; target: string; domains: TenantDomain[] } | null;
   people: {
     members: TenantMember[];
     invitations: Array<{ id: string; email: string; role: TenantRole; expiresAt: string }>;
@@ -100,6 +109,11 @@ export interface Tenant {
   permissions: TenantPermission[] | null;
   proposals: Array<{ id: string; changes: TenantChanges; createdAt: string }>;
   missing: string[];
+}
+
+export interface TenantService extends SettingGroup {
+  usesPlatform: boolean;
+  mayUsePlatform: boolean;
 }
 
 export interface TenantTotals {
@@ -146,6 +160,13 @@ export const tenantsApi = {
   addDomain: (id: string, host: string) => api.post(at(id, '/domains'), { host }),
   verifyDomain: (id: string, domainId: string) => api.post(at(id, `/domains/${domainId}/verify`), {}),
   removeDomain: (id: string, domainId: string) => api.delete(at(id, `/domains/${domainId}`)),
+
+  /** null: the sub-domain. */
+  setMainAddress: (id: string, domainId: string | null) => api.put(at(id, '/main-address'), { domainId }),
+
+  services: (id: string) => api.get<TenantService[]>(at(id, '/services')),
+  updateServices: (id: string, changes: Record<string, SettingValue>) => api.patch<TenantService[]>(at(id, '/services'), { changes }),
+  testService: (id: string, service: string) => api.post<{ ok: boolean; message: string }>(at(id, `/services/test/${service}`), {}),
 
   myInvitations: () =>
     api.get<{ items: Array<{ id: string; tenant: string; role: TenantRole; expiresAt: string }> }>('/tenant-invitations'),

@@ -42,6 +42,8 @@ coverage/
 .env.*
 !.env.example
 
-# TLS certificates (issue with certbot; never commit)
+# TLS certificates (never commit)
 nginx/ssl/
+caddy/certificates/*
+!caddy/certificates/README.md
 backend/core

@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { tenantsApi } from '@/lib/api';
 import type { Area, Limits, Permission, Tenant, TenantPermission } from '@/lib/api/tenants';
 import { useAction } from '@/lib/hooks/use-action';
-import { countryName, isAtLeast, LEVEL_NAMES } from '@/lib/tenants';
+import { countryName, isAtLeast, levelName } from '@/lib/tenants';
 
 export function Permissions({ tenant, permissions }: { tenant: Tenant; permissions: TenantPermission[] }) {
   return (
@@ -71,7 +71,7 @@ function AreaForm({ tenant, area, permission }: { tenant: Tenant; area: Area; pe
             >
               {area.levels.map((item) => (
                 <option key={item} value={item} disabled={!isAtLeast(mayGive.level, item)}>
-                  {LEVEL_NAMES[item]}
+                  {levelName(item, area)}
                 </option>
               ))}
             </select>
@@ -108,7 +108,7 @@ function AreaForm({ tenant, area, permission }: { tenant: Tenant; area: Area; pe
             })}
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={value.canDelegate} onChange={(e) => setValue({ ...value, canDelegate: e.target.checked })} />
-            May pass this on to its Admins and to tenants below
+            {area.isForWholeTenant ? 'May pass this on to tenants below' : 'May pass this on to its Admins and to tenants below'}
           </label>
           {tenant.isSuperAdmin && (
             <label className="flex items-center gap-2 text-sm">
@@ -118,7 +118,7 @@ function AreaForm({ tenant, area, permission }: { tenant: Tenant; area: Area; pe
           )}
           {isCut && (
             <p className="text-sm">
-              Limited from above. In effect now: {[LEVEL_NAMES[effective.level], ...describeLimits(area, effective)].join('; ')}
+              Limited from above. In effect now: {[levelName(effective.level, area), ...describeLimits(area, effective)].join('; ')}
               {canDelegate && !effective.canDelegate && '; may not pass it on'}.
             </p>
           )}

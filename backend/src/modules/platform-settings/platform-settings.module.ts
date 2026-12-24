@@ -9,6 +9,6 @@ import { SettingsController } from './settings.controller';
   imports: [CryptoModule],
   controllers: [SettingsController],
   providers: [PlatformSettingsService, ServiceCheck],
-  exports: [PlatformSettingsService],
+  exports: [PlatformSettingsService, ServiceCheck],
 })
 export class PlatformSettingsModule {}

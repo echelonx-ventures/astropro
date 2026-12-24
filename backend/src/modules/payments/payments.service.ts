@@ -1,5 +1,5 @@
 import { siteUrl } from '../../database/site-url';
-import { MAIN_TENANT_ID } from '../../database/tenant-scope';
+import { currentTenantId, MAIN_TENANT_ID } from '../../database/tenant-scope';
 import { TenantSites } from '../../database/tenant-sites.service';
 import { randomBytes } from 'crypto';
 import { IncomingHttpHeaders } from 'http';
@@ -329,7 +329,11 @@ export class PaymentsService {
     const event = await this.registry.get(gateway).readWebhook(rawBody, headers);
     if (!event) throw new BadRequestException('Invalid webhook signature');
 
-    const key = { gateway_eventId: { gateway: gateway.toLowerCase(), eventId: event.id } };
+    // Every tenant has its own account at the gateway, which reports to the tenant's address.
+    // So one tenant's account can never say anything about the payments of another.
+    const tenantId = currentTenantId();
+    const eventId = tenantId === MAIN_TENANT_ID ? event.id : `${tenantId}:${event.id}`;
+    const key = { gateway_eventId: { gateway: gateway.toLowerCase(), eventId } };
     const record = await this.recordEvent(key, event.type, body as Prisma.InputJsonValue);
     if (record.processed) return { received: true, duplicate: true };
 
@@ -338,10 +342,9 @@ export class PaymentsService {
       if (event.paymentId) matches.push({ id: event.paymentId });
       if (event.externalId) matches.push({ gatewayPaymentId: event.externalId });
       const payment = matches.length
-        ? await this.prisma.platform.payment.findFirst({ where: { paymentGateway: gateway, OR: matches } })
+        ? await this.prisma.payment.findFirst({ where: { paymentGateway: gateway, OR: matches } })
         : null;
-      // The event itself does not say whose payment it is about.
-      if (payment) await this.sites.run(payment.tenantId, () => this.reconcile(payment));
+      if (payment) await this.reconcile(payment);
       await this.prisma.platform.webhookEvent.update({
         where: key,
         data: { processed: true, processedAt: new Date(), errorMessage: null },
