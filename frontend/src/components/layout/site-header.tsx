@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { SiteName } from './site-name';
@@ -13,6 +12,10 @@ import type { Site } from '@/lib/api/site';
 import { homePathForRole } from '@/lib/constants/roles';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { cn } from '@/lib/utils/cn';
+import { mark } from '@/lib/i18n/translate';
+import { useT } from '@/lib/i18n/use-t';
+import { usePagePath } from '@/lib/hooks/use-page-path';
+import { LanguageSwitch } from '@/components/language-switch';
 
 interface MenuLink {
   name: string;
@@ -22,29 +25,30 @@ interface MenuLink {
 /** What each kind of member uses most. Consultants and admins have more in their own area. */
 function memberLinks(role: string, { aiChat, messaging, fields }: Partial<Site>, managesTenants: boolean): MenuLink[] {
   const withTools = fields?.find(({ tools }) => tools === 'astrology');
-  const dashboard = { name: 'Dashboard', href: homePathForRole(role) };
+  const dashboard = { name: mark('Dashboard'), href: homePathForRole(role) };
   const shared = [
-    ...(messaging ? [{ name: 'Messages', href: '/messages' }] : []),
-    { name: 'Documents', href: '/documents' },
-    ...(managesTenants ? [{ name: 'Tenants', href: '/tenants' }] : []),
+    ...(messaging ? [{ name: mark('Messages'), href: '/messages' }] : []),
+    { name: mark('Documents'), href: '/documents' },
+    ...(managesTenants ? [{ name: mark('Tenants'), href: '/tenants' }] : []),
   ];
-  if (role === 'CONSULTANT') return [dashboard, { name: 'Appointments', href: '/consultant/appointments' }, ...shared];
-  if (role !== 'USER') return [dashboard, { name: 'Consultants', href: '/consultants' }, ...shared];
+  if (role === 'CONSULTANT') return [dashboard, { name: mark('Appointments'), href: '/consultant/appointments' }, ...shared];
+  if (role !== 'USER') return [dashboard, { name: mark('Consultants'), href: '/consultants' }, ...shared];
   return [
     dashboard,
-    { name: 'Consultants', href: '/consultants' },
-    { name: 'Appointments', href: '/appointments' },
+    { name: mark('Consultants'), href: '/consultants' },
+    { name: mark('Appointments'), href: '/appointments' },
     ...shared,
-    ...(aiChat ? [{ name: 'AI chat', href: '/ai-chat' }] : []),
+    ...(aiChat ? [{ name: mark('AI chat'), href: '/ai-chat' }] : []),
     ...(withTools ? [{ name: withTools.name, href: '/astrology' }] : []),
   ];
 }
 
 /** The menu on every page outside the consultant and admin areas. */
 export function SiteHeader() {
+  const t = useT();
   const { user, isLoading, logout } = useAuth();
   const settings = useSiteSettings();
-  const pathname = usePathname();
+  const pathname = usePagePath();
   const [isOpen, setIsOpen] = useState(false);
 
   useEffect(() => setIsOpen(false), [pathname]);
@@ -60,7 +64,7 @@ export function SiteHeader() {
         aria-current={isCurrent ? 'page' : undefined}
         className={cn('rounded-md hover:underline', isCurrent ? 'font-semibold' : 'text-muted-foreground', className)}
       >
-        {name}
+        {t(name)}
       </Link>
     );
   };
@@ -71,7 +75,7 @@ export function SiteHeader() {
         <Link href="/" className="min-w-0 text-lg font-semibold">
           <SiteName />
         </Link>
-        <nav aria-label="Main" className="hidden flex-1 items-center gap-1 text-sm lg:flex">
+        <nav aria-label={t('Main')} className="hidden flex-1 items-center gap-1 text-sm lg:flex">
           {links.map((link) => item(link, 'px-2 py-2'))}
         </nav>
 
@@ -79,7 +83,7 @@ export function SiteHeader() {
           {user && (
             <>
               <NotificationBell />
-              <Link href="/settings" aria-label="Your settings" className="rounded-full">
+              <Link href="/settings" aria-label={t('Your settings')} className="rounded-full">
                 <Avatar className="h-8 w-8 text-xs">
                   <AvatarImage src={user.avatarUrl || undefined} alt="" />
                   <AvatarFallback>
@@ -88,7 +92,7 @@ export function SiteHeader() {
                   </AvatarFallback>
                 </Avatar>
               </Link>
-              <Button variant="ghost" size="icon" aria-label="Log out" className="hidden lg:inline-flex" onClick={logout}>
+              <Button variant="ghost" size="icon" aria-label={t('Log out')} className="hidden lg:inline-flex" onClick={logout}>
                 <LogOut className="h-4 w-4" />
               </Button>
             </>
@@ -96,18 +100,19 @@ export function SiteHeader() {
           {!user && !isLoading && (
             <>
               <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
-                <Link href="/login">Sign in</Link>
+                <Link href="/login">{t('Sign in')}</Link>
               </Button>
               <Button asChild size="sm">
-                <Link href="/register">Get started</Link>
+                <Link href="/register">{t('Get started')}</Link>
               </Button>
             </>
           )}
+          <LanguageSwitch className="hidden sm:inline-flex" />
           <Button
             variant="ghost"
             size="icon"
             className="lg:hidden"
-            aria-label={isOpen ? 'Close menu' : 'Open menu'}
+            aria-label={isOpen ? t('Close menu') : t('Open menu')}
             aria-expanded={isOpen}
             aria-controls="site-menu"
             onClick={() => setIsOpen(!isOpen)}
@@ -117,19 +122,20 @@ export function SiteHeader() {
         </div>
       </div>
 
-      <nav id="site-menu" aria-label="Main" hidden={!isOpen} className="border-t px-2 py-2 lg:hidden">
+      <nav id="site-menu" aria-label={t('Main')} hidden={!isOpen} className="border-t px-2 py-2 lg:hidden">
         <div className="mx-auto flex max-w-6xl flex-col">
           {links.map((link) => item(link, 'px-2 py-3'))}
           {user ? (
             <>
-              {item({ name: 'Settings', href: '/settings' }, 'px-2 py-3')}
+              {item({ name: t('Settings'), href: '/settings' }, 'px-2 py-3')}
               <button type="button" className="px-2 py-3 text-left text-muted-foreground hover:underline" onClick={logout}>
-                Log out
+                {t('Log out')}
               </button>
             </>
           ) : (
-            item({ name: 'Sign in', href: '/login' }, 'px-2 py-3 sm:hidden')
+            item({ name: t('Sign in'), href: '/login' }, 'px-2 py-3 sm:hidden')
           )}
+          <LanguageSwitch className="px-2 py-2 sm:hidden" />
         </div>
       </nav>
     </header>

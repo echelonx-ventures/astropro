@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { format, formatDistanceToNow } from 'date-fns';
+import { formatAgo, formatTime } from '@/lib/utils/format';
 import { ArrowLeft, Loader2, Plus, Send, Sparkles, Trash2 } from 'lucide-react';
 import { ConfirmDialog, type Confirmation } from '@/components/confirm-dialog';
 import { DataView, EmptyState, Pager } from '@/components/data-view';
@@ -30,10 +30,12 @@ import { useFields } from '@/lib/hooks/use-fields';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { cn } from '@/lib/utils/cn';
 import { errorMessage } from '@/lib/utils/format';
+import { useT } from '@/lib/i18n/use-t';
 
 const PER_PAGE = 20;
 
 export default function AIChatPage() {
+  const t = useT();
   const { user } = useAuth();
   const settings = useSiteSettings();
   const { nameOf } = useFields();
@@ -49,7 +51,7 @@ export default function AIChatPage() {
     enabled: Boolean(user),
   });
   const remove = useAction((id: string) => aiApi.archiveSession(id), {
-    success: 'Chat deleted',
+    success: t('Chat deleted'),
     onSuccess: () => setOpen(null),
   });
 
@@ -57,28 +59,28 @@ export default function AIChatPage() {
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
       <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
-        <h1 className="mb-4 text-2xl font-bold sm:text-3xl">AI chat</h1>
+        <h1 className="mb-4 text-2xl font-bold sm:text-3xl">{t('AI chat')}</h1>
         {settings && !settings.aiChat ? (
           <Card>
-            <EmptyState title="The AI chat is not available at the moment">Please try again later.</EmptyState>
+            <EmptyState title={t('The AI chat is not available at the moment')}>{t('Please try again later.')}</EmptyState>
           </Card>
         ) : (
           // On a phone there is room for one of the two: the list, or the open chat.
           <div className="grid gap-4 md:h-[70vh] md:grid-cols-[18rem,minmax(0,1fr)]">
             <Card className={cn('flex min-h-0 flex-col', open && 'hidden md:flex')}>
               <div className="flex items-center justify-between border-b p-4">
-                <h2 className="font-semibold">Your chats</h2>
+                <h2 className="font-semibold">{t('Your chats')}</h2>
                 <Button size="sm" variant="outline" onClick={() => setIsCreating(true)}>
                   <Plus className="mr-1 h-4 w-4" />
-                  New
+                  {t('New')}
                 </Button>
               </div>
               <DataView query={query}>
                 {({ items, pages }) =>
                   items.length === 0 ? (
-                    <EmptyState title="No chats yet">
-                      <p className="mb-4">Ask your first question.</p>
-                      <Button onClick={() => setIsCreating(true)}>Start a chat</Button>
+                    <EmptyState title={t('No chats yet')}>
+                      <p className="mb-4">{t('Ask your first question.')}</p>
+                      <Button onClick={() => setIsCreating(true)}>{t('Start a chat')}</Button>
                     </EmptyState>
                   ) : (
                     <>
@@ -94,10 +96,10 @@ export default function AIChatPage() {
                                 open?.id === session.id && 'bg-accent',
                               )}
                             >
-                              <span className="block truncate font-medium">{session.title || 'New chat'}</span>
+                              <span className="block truncate font-medium">{session.title || t('New chat')}</span>
                               <span className="block text-xs text-muted-foreground">
                                 {nameOf(session.domain)},{' '}
-                                {formatDistanceToNow(new Date(session.updatedAt), { addSuffix: true })}
+                                {formatAgo(session.updatedAt)}
                               </span>
                             </button>
                           </li>
@@ -119,9 +121,9 @@ export default function AIChatPage() {
                   onAnswered={() => query.refetch()}
                   onDelete={() =>
                     setRequest({
-                      title: 'Delete this chat?',
-                      description: 'You will not see it here any more.',
-                      confirm: 'Delete',
+                      title: t('Delete this chat?'),
+                      description: t('You will not see it here any more.'),
+                      confirm: t('Delete'),
                       destructive: true,
                       run: () => remove.mutateAsync(open.id),
                     })
@@ -130,11 +132,11 @@ export default function AIChatPage() {
               ) : (
                 <div className="m-auto max-w-md p-8 text-center">
                   <Sparkles className="mx-auto mb-4 h-10 w-10" aria-hidden="true" />
-                  <h2 className="text-xl font-semibold">Ask a first question</h2>
+                  <h2 className="text-xl font-semibold">{t('Ask a first question')}</h2>
                   <p className="mb-6 mt-2 text-muted-foreground">
-                    Get general information before you book a consultant. Choose a chat, or start a new one.
+                    {t('Get general information before you book a consultant. Choose a chat, or start a new one.')}
                   </p>
-                  <Button onClick={() => setIsCreating(true)}>Start a chat</Button>
+                  <Button onClick={() => setIsCreating(true)}>{t('Start a chat')}</Button>
                 </div>
               )}
             </Card>
@@ -170,6 +172,7 @@ function Chat({
   onAnswered: () => void;
   onDelete: () => void;
 }) {
+  const t = useT();
   const { nameOf } = useFields();
   const [draft, setDraft] = useState('');
   /** The question that is waiting for its answer. */
@@ -197,7 +200,7 @@ function Chat({
       onAnswered();
     } catch (error: unknown) {
       setDraft(content);
-      toast({ title: 'No answer', description: errorMessage(error), variant: 'destructive' });
+      toast({ title: t('No answer'), description: errorMessage(error), variant: 'destructive' });
     } finally {
       setAsked(null);
     }
@@ -206,31 +209,31 @@ function Chat({
   return (
     <>
       <div className="flex items-center gap-2 border-b p-3">
-        <Button variant="ghost" size="icon" className="md:hidden" aria-label="Back to your chats" onClick={onBack}>
+        <Button variant="ghost" size="icon" className="md:hidden" aria-label={t('Back to your chats')} onClick={onBack}>
           <ArrowLeft className="h-4 w-4" />
         </Button>
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-semibold">{session.title || 'New chat'}</h2>
+          <h2 className="truncate font-semibold">{session.title || t('New chat')}</h2>
           <p className="text-sm text-muted-foreground">{nameOf(session.domain)}</p>
         </div>
-        <Button variant="ghost" size="icon" aria-label="Delete this chat" onClick={onDelete}>
+        <Button variant="ghost" size="icon" aria-label={t('Delete this chat')} onClick={onDelete}>
           <Trash2 className="h-4 w-4" />
         </Button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4" tabIndex={0} role="log" aria-label="Messages">
+      <div className="min-h-0 flex-1 overflow-y-auto p-4" tabIndex={0} role="log" aria-label={t('Messages')}>
         <DataView query={query}>
           {({ messages }) => (
             <div className="space-y-4">
               {messages.length === 0 && !asked && (
-                <p className="py-8 text-center text-muted-foreground">Write your question below.</p>
+                <p className="py-8 text-center text-muted-foreground">{t('Write your question below.')}</p>
               )}
               {messages.map((message) => {
                 const isMine = message.role === 'USER';
                 return (
                   <div key={message.id} className={cn('flex flex-col', isMine ? 'items-end' : 'items-start')}>
                     <span className="mb-1 text-xs text-muted-foreground">
-                      {isMine ? 'You' : 'AI'}, {format(new Date(message.createdAt), 'h:mm a')}
+                      {isMine ? t('You') : t('AI')}, {formatTime(message.createdAt)}
                     </span>
                     <p
                       className={cn(
@@ -248,7 +251,7 @@ function Chat({
                   <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-primary px-4 py-2 text-sm text-primary-foreground">
                     {asked}
                   </p>
-                  <p className="text-sm text-muted-foreground">The AI is writing…</p>
+                  <p className="text-sm text-muted-foreground">{t('The AI is writing…')}</p>
                 </>
               )}
               <div ref={end} />
@@ -260,17 +263,17 @@ function Chat({
       <div className="border-t p-3">
         <form onSubmit={send} className="flex gap-2">
           <Input
-            aria-label="Your message"
-            placeholder="Type a message..."
+            aria-label={t('Your message')}
+            placeholder={t('Type a message...')}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
           />
-          <Button type="submit" size="icon" aria-label="Send" disabled={asked !== null || !query.data || !draft.trim()}>
+          <Button type="submit" size="icon" aria-label={t('Send')} disabled={asked !== null || !query.data || !draft.trim()}>
             {asked !== null ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           </Button>
         </form>
         <p className="mt-2 text-center text-xs text-muted-foreground">
-          The AI can be wrong. Ask a professional before you decide something important.
+          {t('The AI can be wrong. Ask a professional before you decide something important.')}
         </p>
       </div>
     </>
@@ -278,6 +281,7 @@ function Chat({
 }
 
 function NewChat({ onClose, onCreated }: { onClose: () => void; onCreated: (session: AiSession) => void }) {
+  const t = useT();
   const { fields: all } = useFields();
   const fields = all.filter((field) => field.aiChat !== false);
   const [chosen, setDomain] = useState('');
@@ -297,15 +301,15 @@ function NewChat({ onClose, onCreated }: { onClose: () => void; onCreated: (sess
           }}
         >
           <DialogHeader>
-            <DialogTitle>New chat</DialogTitle>
-            <DialogDescription>The AI answers better when it knows the field.</DialogDescription>
+            <DialogTitle>{t('New chat')}</DialogTitle>
+            <DialogDescription>{t('The AI answers better when it knows the field.')}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label htmlFor="chat-domain">Field</Label>
+              <Label htmlFor="chat-domain">{t('Field')}</Label>
               <Select value={domain} onValueChange={(value) => setDomain(value)}>
                 <SelectTrigger id="chat-domain">
-                  <SelectValue placeholder="Choose a field" />
+                  <SelectValue placeholder={t('Choose a field')} />
                 </SelectTrigger>
                 <SelectContent>
                   {fields.map(({ id, name }) => (
@@ -317,16 +321,16 @@ function NewChat({ onClose, onCreated }: { onClose: () => void; onCreated: (sess
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="chat-title">Title (optional)</Label>
+              <Label htmlFor="chat-title">{t('Title (optional)')}</Label>
               <Input id="chat-title" value={title} onChange={(event) => setTitle(event.target.value)} />
             </div>
           </div>
           <DialogFooter className="gap-2">
             <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" disabled={!domain || create.isPending}>
-              Start
+              {t('Start')}
             </Button>
           </DialogFooter>
         </form>

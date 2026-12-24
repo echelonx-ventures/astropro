@@ -5,7 +5,7 @@ export type Level = 'HIDDEN' | 'VIEW' | 'PROPOSE' | 'CHANGE';
 export type TenantStatus = 'PREPARING' | 'LIVE' | 'PAUSED' | 'CLOSED';
 export type TenantRole = 'OWNER' | 'ADMIN';
 /** Parts of the configuration that are drawn from a list of the server. */
-export type ConfigurationArea = 'brand' | 'pages' | 'fields' | 'currencies' | 'legal' | 'rules';
+export type ConfigurationArea = 'brand' | 'pages' | 'fields' | 'currencies' | 'languages' | 'legal' | 'rules';
 export type AreaId = ConfigurationArea | 'company' | 'countries' | 'staff' | 'addresses' | 'tenants' | 'history' | 'services' | PlatformServiceArea | DataAreaId;
 /** Whether the tenant may use the platform's own account at a service. */
 type PlatformServiceArea = `platform-${'email' | 'sms' | 'video' | 'ai'}`;
@@ -24,7 +24,7 @@ export interface Area {
   label: string;
   description: string;
   levels: Level[];
-  limits: Array<{ key: string; label: string; kind: 'list' | 'max'; of?: 'countries' | 'currencies'; options?: string[] }>;
+  limits: Array<{ key: string; label: string; kind: 'list' | 'max'; of?: 'countries' | 'currencies' | 'languages'; options?: string[] }>;
   /** About the tenant as a whole, not about what one of its people may do. */
   isForWholeTenant?: boolean;
 }
@@ -76,7 +76,11 @@ export interface TenantChanges {
   company?: Company;
   countries?: string[];
   settings?: Record<string, SettingValue>;
+  texts?: TextChanges;
 }
+
+/** By language and original text; null goes back to the text that comes with the website. */
+export type TextChanges = Record<string, Record<string, string | null>>;
 
 export interface TenantDomain {
   id: string;
@@ -114,7 +118,8 @@ export interface Tenant {
   permissions: TenantPermission[] | null;
   proposals: Array<{
     id: string;
-    changes: Omit<TenantChanges, 'settings'>;
+    changes: Omit<TenantChanges, 'settings' | 'texts'>;
+    texts: TextChanges;
     settings: Array<{ label: string; type: Setting['type']; value: SettingValue }>;
     createdAt: string;
   }>;
@@ -183,6 +188,8 @@ export const tenantsApi = {
   },
 
   services: (id: string) => api.get<TenantService[]>(at(id, '/services')),
+  /** Its own words in one language, and those of the platform. */
+  texts: (id: string, language: string) => api.get<{ own: Record<string, string>; platform: Record<string, string> }>(at(id, `/texts/${language}`)),
   updateServices: (id: string, changes: Record<string, SettingValue>) => api.patch<TenantService[]>(at(id, '/services'), { changes }),
   testService: (id: string, service: string) => api.post<{ ok: boolean; message: string }>(at(id, `/services/test/${service}`), {}),
 

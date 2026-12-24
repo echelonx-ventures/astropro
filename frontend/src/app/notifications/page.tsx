@@ -14,10 +14,12 @@ import { useAction } from '@/lib/hooks/use-action';
 import { notificationLink } from '@/lib/notification-link';
 import { cn } from '@/lib/utils/cn';
 import { formatDateTime } from '@/lib/utils/format';
+import { useT } from '@/lib/i18n/use-t';
 
 const PER_PAGE = 20;
 
 export default function NotificationsPage() {
+  const t = useT();
   const { user } = useAuth();
   const [page, setPage] = useState(1);
   const [show, setShow] = useState('all');
@@ -34,17 +36,17 @@ export default function NotificationsPage() {
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
       <div className="mx-auto w-full max-w-4xl flex-1 space-y-6 px-4 py-8">
-        <PageHeader title="Notifications">
+        <PageHeader title={t('Notifications')}>
           <FilterSelect
-            label="Show"
+            label={t('Show')}
             value={show}
             onChange={(value) => {
               setShow(value);
               setPage(1);
             }}
             options={[
-              { value: 'all', label: 'All' },
-              { value: 'unread', label: 'Unread' },
+              { value: 'all', label: t('All') },
+              { value: 'unread', label: t('Unread') },
             ]}
           />
           <Button
@@ -52,7 +54,7 @@ export default function NotificationsPage() {
             disabled={!query.data?.unread || markAllRead.isPending}
             onClick={() => markAllRead.mutate(undefined)}
           >
-            Mark all as read
+            {t('Mark all as read')}
           </Button>
         </PageHeader>
 
@@ -60,8 +62,8 @@ export default function NotificationsPage() {
           <DataView query={query}>
             {({ items, totalPages }) =>
               items.length === 0 ? (
-                <EmptyState title={show === 'unread' ? 'You have read everything' : 'No notifications yet'}>
-                  News about your appointments, payments and documents appears here.
+                <EmptyState title={show === 'unread' ? t('You have read everything') : t('No notifications yet')}>
+                  {t('News about your appointments, payments and documents appears here.')}
                 </EmptyState>
               ) : (
                 <>
@@ -78,13 +80,13 @@ export default function NotificationsPage() {
                             <h2 className={cn('text-sm', !notification.isRead && 'font-semibold')}>
                               {link ? (
                                 <Link href={link} onClick={read} className="hover:underline">
-                                  {notification.title}
+                                  {t.message(notification.title)}
                                 </Link>
                               ) : (
-                                notification.title
+                                t.message(notification.title)
                               )}
                             </h2>
-                            <p className="mt-1 break-words text-sm text-muted-foreground">{notification.body}</p>
+                            <p className="mt-1 break-words text-sm text-muted-foreground">{t.message(notification.body)}</p>
                             <p className="mt-1 text-xs text-muted-foreground">{formatDateTime(notification.createdAt)}</p>
                           </div>
                           {!notification.isRead && (
@@ -92,11 +94,11 @@ export default function NotificationsPage() {
                               variant="outline"
                               size="sm"
                               className="shrink-0"
-                              aria-label={`Mark "${notification.title}" as read`}
+                              aria-label={t('Mark "{title}" as read', { title: t.message(notification.title) })}
                               disabled={markRead.isPending}
                               onClick={read}
                             >
-                              Mark as read
+                              {t('Mark as read')}
                             </Button>
                           )}
                         </li>

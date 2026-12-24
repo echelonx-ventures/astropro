@@ -1,11 +1,15 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { EmailLink, getCompany, LegalPage } from '@/components/layout/legal-page';
+import { getT } from '@/lib/server/language';
 
-export const metadata: Metadata = {
-  title: 'Privacy Policy',
-  description: 'What personal data the platform keeps, who sees it, how long it stays and what you can do about it.',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return {
+    title: t('Privacy Policy'),
+    description: t('What personal data the platform keeps, who sees it, how long it stays and what you can do about it.'),
+  };
+}
 
 export default async function PrivacyPage() {
   const { site, legalName, hasAstrology } = await getCompany();
@@ -131,7 +135,7 @@ export default async function PrivacyPage() {
 
       <h2 id="cookies">Cookies</h2>
       <p>
-        We only use what the site needs to work: cookies that keep you signed in (up to 30 days) and protect the sign-in
+        We only use what the site needs to work: cookies that remember your language (one year), keep you signed in (up to 30 days) and protect the sign-in
         itself, and a setting in your browser that remembers light or dark mode. We use no advertising or analytics
         cookies. Payment and video companies may set their own when you pay or join a meeting.
       </p>

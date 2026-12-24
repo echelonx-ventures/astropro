@@ -1,7 +1,10 @@
+'use client';
+
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { humanize } from '@/lib/utils/format';
+import { useT } from '@/lib/i18n/use-t';
 
-const VARIANTS: Record<string, BadgeProps['variant']> = {
+export const VARIANTS: Record<string, BadgeProps['variant']> = {
   PENDING: 'warning',
   REQUESTED: 'warning',
   RESCHEDULED: 'warning',
@@ -26,5 +29,6 @@ const VARIANTS: Record<string, BadgeProps['variant']> = {
 };
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
-  return <Badge variant={VARIANTS[status] ?? 'outline'}>{label ?? humanize(status)}</Badge>;
+  const t = useT();
+  return <Badge variant={VARIANTS[status] ?? 'outline'}>{label ?? t(humanize(status))}</Badge>;
 }

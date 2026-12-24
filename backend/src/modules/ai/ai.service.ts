@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
+import { languageName } from '../../common/languages';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { Prisma, ChatRole, ChatSessionStatus } from '@prisma/client';
 import { CreateSessionDto, SendMessageDto, ListSessionsQueryDto } from './dto/ai.dto';
@@ -42,9 +43,11 @@ export class AiService {
     }
   }
 
-  private async requireCountry(userId: string): Promise<void> {
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { country: true } });
+  /** Refuses customers from where the site does not work. */
+  private async customer(userId: string): Promise<{ language: string }> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { country: true, locale: true } });
     this.platformSettings.requireCountry(user?.country ?? null);
+    return { language: this.platformSettings.languageFor(user?.locale) };
   }
 
   private get provider(): 'openrouter' | 'openai' | null {
@@ -63,7 +66,7 @@ export class AiService {
   async createSession(userId: string, dto: CreateSessionDto) {
     await this.assertEnabled();
     this.platformSettings.requireField(dto.domain, 'aiChat');
-    await this.requireCountry(userId);
+    await this.customer(userId);
     return this.prisma.aiChatSession.create({
       data: {
         userId,
@@ -114,7 +117,7 @@ export class AiService {
       throw new BadRequestException('Chat session is archived');
     }
     this.platformSettings.requireField(session.domain, 'aiChat');
-    await this.requireCountry(userId);
+    const { language } = await this.customer(userId);
 
     // The newest ones, or a long chat would never get to the new question.
     const latest = await this.prisma.aiChatMessage.findMany({
@@ -125,7 +128,7 @@ export class AiService {
     const history = [...latest.reverse(), { role: ChatRole.USER, content: dto.content }];
     const askedAt = new Date();
 
-    const systemPrompt = await this.systemPromptFor(session.domain);
+    const systemPrompt = `${await this.systemPromptFor(session.domain)}\nAnswer in ${languageName(language)}, unless the customer writes in another language.`;
     const reply = await this.complete(systemPrompt, history.map((m) => ({ role: m.role.toLowerCase(), content: m.content })));
 
     // Only saved once there is an answer: a question that failed can simply be sent again.

@@ -25,6 +25,8 @@ import { documentsApi } from '@/lib/api';
 import type { Document } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
 import { formatDate, saveFile } from '@/lib/utils/format';
+import { useT } from '@/lib/i18n/use-t';
+import type { T } from '@/lib/i18n/translate';
 
 const PER_PAGE = 10;
 const MAX_MB = 10;
@@ -32,6 +34,7 @@ const MAX_MB = 10;
 const ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.jpg,.jpeg,.png';
 
 export default function DocumentsPage() {
+  const t = useT();
   const { user, isLoading } = useAuth();
   const router = useRouter();
   const [page, setPage] = useState(1);
@@ -50,14 +53,14 @@ export default function DocumentsPage() {
     enabled: Boolean(user),
   });
   const upload = useAction((file: File) => documentsApi.upload(file), {
-    success: 'Document uploaded',
+    success: t('Document uploaded'),
     onSuccess: () => setPage(1),
   });
   const download = useAction(async ({ id, name, mimeType }: Document) =>
     saveFile(await documentsApi.download(id), mimeType, name),
   );
   const remove = useAction((id: string) => documentsApi.delete(id), {
-    success: 'Document deleted',
+    success: t('Document deleted'),
     // The last one on a page takes the page with it.
     onSuccess: () => query.data?.items.length === 1 && setPage(Math.max(1, page - 1)),
   });
@@ -66,7 +69,7 @@ export default function DocumentsPage() {
     if (picker.current) picker.current.value = ''; // So that the same file can be chosen again.
     if (!file) return;
     if (file.size > MAX_MB * 1024 * 1024) {
-      toast({ title: 'This file is too large', description: `Up to ${MAX_MB} MB is possible.`, variant: 'destructive' });
+      toast({ title: t('This file is too large'), description: t('Up to {MAX_MB} MB is possible.', { MAX_MB }), variant: 'destructive' });
       return;
     }
     upload.mutate(file);
@@ -74,7 +77,7 @@ export default function DocumentsPage() {
 
   if (!user) {
     return (
-      <div className="flex min-h-screen items-center justify-center" role="status" aria-label="Loading">
+      <div className="flex min-h-screen items-center justify-center" role="status" aria-label={t('Loading')}>
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
@@ -87,74 +90,74 @@ export default function DocumentsPage() {
     <>
     <SiteHeader />
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-      <PageHeader title="Documents" description="Only you and the people you share with can open these files.">
+      <PageHeader title={t('Documents')} description={t('Only you and the people you share with can open these files.')}>
         <input
           ref={picker}
           type="file"
           accept={ACCEPT}
           className="hidden"
-          aria-label="File to upload"
+          aria-label={t('File to upload')}
           onChange={(event) => choose(event.target.files?.[0])}
         />
         <Button disabled={upload.isPending} onClick={() => picker.current?.click()}>
-          {upload.isPending ? 'Uploading…' : 'Upload document'}
+          {upload.isPending ? t('Uploading…') : t('Upload document')}
         </Button>
       </PageHeader>
-      <p className="text-sm text-muted-foreground">PDF, Word, Excel, CSV, text or image, up to {MAX_MB} MB.</p>
+      <p className="text-sm text-muted-foreground">{t('PDF, Word, Excel, CSV, text or image, up to {MAX_MB} MB.', { MAX_MB })}</p>
 
       <Card>
         <DataView query={query}>
           {({ items, totalPages }) =>
             items.length === 0 ? (
-              <EmptyState title="No documents yet">Files you upload or that are shared with you appear here.</EmptyState>
+              <EmptyState title={t('No documents yet')}>{t('Files you upload or that are shared with you appear here.')}</EmptyState>
             ) : (
               <>
-                <DataTable head={['Name', '']}>
+                <DataTable head={[t('Name'), '']}>
                   {items.map((document) => (
                     <tr key={document.id}>
                       <td className="min-w-40 break-words">
                         {document.name}
                         <div className="text-xs text-muted-foreground">
-                          {formatDate(document.createdAt)} · {Math.max(1, Math.round(document.sizeBytes / 1024))} KB
+                          {t('{date} · {size} KB', { date: formatDate(document.createdAt), size: Math.max(1, Math.round(document.sizeBytes / 1024)) })}
                         </div>
-                        <div className="text-xs text-muted-foreground">{sharingNote(document)}</div>
+                        <div className="text-xs text-muted-foreground">{sharingNote(document, t)}</div>
                       </td>
                       <td>
                         <div className="flex flex-col items-stretch justify-end gap-2 sm:flex-row">
                           <Button
                             variant="outline"
                             size="sm"
-                            aria-label={`Download ${document.name}`}
+                            aria-label={t('Download {name}', { name: document.name })}
                             disabled={!document.canDownload || download.isPending}
                             onClick={() => download.mutate(document)}
                           >
-                            Download
+                            {t('Download')}
                           </Button>
                           {document.isOwner && (
                             <>
                               <Button
                                 variant="outline"
                                 size="sm"
-                                aria-label={`Share ${document.name}`}
+                                aria-label={t('Share {name}', { name: document.name })}
                                 onClick={() => setSharing(document.id)}
                               >
-                                Share
+                                {t('Share')}
                               </Button>
                               <Button
                                 variant="outline"
                                 size="sm"
-                                aria-label={`Delete ${document.name}`}
+                                aria-label={t('Delete {name}', { name: document.name })}
                                 onClick={() =>
                                   setRequest({
-                                    title: `Delete ${document.name}?`,
-                                    description: 'You and everyone you shared it with lose access. This cannot be undone.',
-                                    confirm: 'Delete',
+                                    title: t('Delete {name}?', { name: document.name }),
+                                    description: t('You and everyone you shared it with lose access. This cannot be undone.'),
+                                    confirm: t('Delete'),
                                     destructive: true,
                                     run: () => remove.mutateAsync(document.id),
                                   })
                                 }
                               >
-                                Delete
+                                {t('Delete')}
                               </Button>
                             </>
                           )}
@@ -179,14 +182,15 @@ export default function DocumentsPage() {
   );
 }
 
-function sharingNote({ isOwner, ownerName, sharedWith }: Document): string {
-  if (!isOwner) return `Shared by ${ownerName}`;
-  return sharedWith.length > 0 ? `Shared with ${sharedWith.map(({ name }) => name).join(', ')}` : '';
+function sharingNote({ isOwner, ownerName, sharedWith }: Document, t: T): string {
+  if (!isOwner) return t('Shared by {name}', { name: ownerName });
+  return sharedWith.length > 0 ? t('Shared with {names}', { names: sharedWith.map(({ name }) => name).join(', ') }) : '';
 }
 
 const BY_EMAIL = 'email';
 
 function ShareForm({ document, onClose }: { document: Document; onClose: () => void }) {
+  const t = useT();
   const contacts = useQuery({ queryKey: ['document-contacts'], queryFn: documentsApi.contacts });
   const [chosen, setChosen] = useState('');
   const [email, setEmail] = useState('');
@@ -197,32 +201,32 @@ function ShareForm({ document, onClose }: { document: Document; onClose: () => v
   const recipient = isByEmail ? email.trim() : person;
 
   const share = useAction(() => documentsApi.share(document.id, recipient), {
-    success: 'Document shared',
+    success: t('Document shared'),
     onSuccess: () => {
       setChosen('');
       setEmail('');
     },
   });
   const unshare = useAction((userId: string) => documentsApi.unshare(document.id, userId), {
-    success: 'No longer shared',
+    success: t('No longer shared'),
   });
 
   return (
     <DialogContent className="max-w-md">
       <DialogHeader>
-        <DialogTitle className="break-words">Share {document.name}</DialogTitle>
-        <DialogDescription>They can download the file until you stop sharing it.</DialogDescription>
+        <DialogTitle className="break-words">{t('Share {name}', { name: document.name })}</DialogTitle>
+        <DialogDescription>{t('They can download the file until you stop sharing it.')}</DialogDescription>
       </DialogHeader>
 
       {document.sharedWith.length > 0 && (
-        <ul className="divide-y rounded-lg border" aria-label="Shared with">
+        <ul className="divide-y rounded-lg border" aria-label={t('Shared with')}>
           {document.sharedWith.map(({ id, name }) => (
             <li key={id} className="flex items-center justify-between gap-2 px-3 py-1 text-sm">
               {name}
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label={`Stop sharing with ${name}`}
+                aria-label={t('Stop sharing with {name}', { name })}
                 disabled={unshare.isPending}
                 onClick={() => unshare.mutate(id)}
               >
@@ -242,26 +246,26 @@ function ShareForm({ document, onClose }: { document: Document; onClose: () => v
       >
         {people.length > 0 && (
           <div className="space-y-2">
-            <Label htmlFor="share-person">Share with</Label>
+            <Label htmlFor="share-person">{t('Share with')}</Label>
             <select
               id="share-person"
               value={isByEmail ? BY_EMAIL : person}
               onChange={(event) => setChosen(event.target.value)}
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
             >
-              <option value="">Choose a person</option>
+              <option value="">{t('Choose a person')}</option>
               {people.map(({ id, firstName, lastName }) => (
                 <option key={id} value={id}>
                   {firstName} {lastName}
                 </option>
               ))}
-              <option value={BY_EMAIL}>Someone else, by email</option>
+              <option value={BY_EMAIL}>{t('Someone else, by email')}</option>
             </select>
           </div>
         )}
         {isByEmail && (
           <div className="space-y-2">
-            <Label htmlFor="share-email">Email of their account</Label>
+            <Label htmlFor="share-email">{t('Email of their account')}</Label>
             <Input
               id="share-email"
               type="email"
@@ -274,10 +278,10 @@ function ShareForm({ document, onClose }: { document: Document; onClose: () => v
         )}
         <DialogFooter className="gap-2">
           <Button type="button" variant="outline" onClick={onClose}>
-            Close
+            {t('Close')}
           </Button>
           <Button type="submit" disabled={!recipient || share.isPending}>
-            {share.isPending ? 'Sharing…' : 'Share'}
+            {share.isPending ? t('Sharing…') : t('Share')}
           </Button>
         </DialogFooter>
       </form>

@@ -1,8 +1,11 @@
-const names = new Intl.DisplayNames(['en'], { type: 'currency', fallback: 'none' });
+import { SOURCE_LANGUAGE } from '@/lib/i18n/translate';
+
+const names = new Map<string, Intl.DisplayNames>();
 
 /** "Indian Rupee (INR)" */
-export const currencyName = (code: string) => {
-  const name = names.of(code);
+export const currencyName = (code: string, language: string = SOURCE_LANGUAGE) => {
+  if (!names.has(language)) names.set(language, new Intl.DisplayNames([language], { type: 'currency', fallback: 'none' }));
+  const name = names.get(language)!.of(code);
   return name ? `${name} (${code})` : code;
 };
 

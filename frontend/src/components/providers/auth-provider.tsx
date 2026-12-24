@@ -28,7 +28,8 @@ interface User {
   status: 'ACTIVE' | 'SUSPENDED' | 'DELETED';
   avatarUrl: string | null;
   timezone: string;
-  locale: string;
+  /** null: not chosen yet. */
+  locale: string | null;
   currency: string;
   country: string | null;
   twoFactorEnabled: boolean;

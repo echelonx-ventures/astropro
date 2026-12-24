@@ -12,10 +12,12 @@ import { consultantsApi } from '@/lib/api';
 import type { Review } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
 import { formatDate } from '@/lib/utils/format';
+import { useT } from '@/lib/i18n/use-t';
 
 const RATINGS = [5, 4, 3, 2, 1];
 
 export default function ConsultantReviewsPage() {
+  const t = useT();
   const [rating, setRating] = useState('');
   const [page, setPage] = useState(1);
   const query = useQuery({
@@ -26,17 +28,17 @@ export default function ConsultantReviewsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Reviews" description="Your replies are shown publicly under the review.">
+      <PageHeader title={t('Reviews')} description={t('Your replies are shown publicly under the review.')}>
         <FilterSelect
-          label="Rating"
+          label={t('Rating')}
           value={rating}
           onChange={(value) => {
             setRating(value);
             setPage(1);
           }}
           options={[
-            { value: '', label: 'All ratings' },
-            ...RATINGS.map((stars) => ({ value: String(stars), label: `${stars} stars` })),
+            { value: '', label: t('All ratings') },
+            ...RATINGS.map((stars) => ({ value: String(stars), label: t('{stars} stars', { stars }) })),
           ]}
         />
       </PageHeader>
@@ -51,13 +53,13 @@ export default function ConsultantReviewsPage() {
                 <Card>
                   <CardHeader>
                     <CardTitle>
-                      {average.toFixed(1)} of 5, from {total} {total === 1 ? 'review' : 'reviews'}
+                      {total === 1 ? t('{average} of 5, from {total} review', { average: average.toFixed(1), total }) : t('{average} of 5, from {total} reviews', { average: average.toFixed(1), total })}
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-2">
                     {RATINGS.map((stars) => (
                       <div key={stars} className="flex items-center gap-3 text-sm">
-                        <span className="w-14">{stars} stars</span>
+                        <span className="w-14">{t('{stars} stars', { stars })}</span>
                         <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
                           <div
                             className="h-full bg-yellow-400"
@@ -73,8 +75,8 @@ export default function ConsultantReviewsPage() {
 
               {items.length === 0 ? (
                 <Card>
-                  <EmptyState title={rating ? 'No reviews with this rating' : 'No reviews yet'}>
-                    {!rating && 'Customers can review you after a completed consultation.'}
+                  <EmptyState title={rating ? t('No reviews with this rating') : t('No reviews yet')}>
+                    {!rating && t('Customers can review you after a completed consultation.')}
                   </EmptyState>
                 </Card>
               ) : (
@@ -94,10 +96,11 @@ export default function ConsultantReviewsPage() {
 }
 
 function ReviewCard({ review }: { review: Review }) {
+  const t = useT();
   const [isReplying, setIsReplying] = useState(false);
   const [text, setText] = useState(review.response ?? '');
   const respond = useAction(() => consultantsApi.respondToReview(review.id, text.trim()), {
-    success: 'Reply published',
+    success: t('Reply published'),
     onSuccess: () => setIsReplying(false),
   });
 
@@ -112,7 +115,7 @@ function ReviewCard({ review }: { review: Review }) {
               </p>
               <p className="text-muted-foreground">{formatDate(review.createdAt)}</p>
             </div>
-            <span className="flex" role="img" aria-label={`${review.rating} of 5 stars`}>
+            <span className="flex" role="img" aria-label={t('{rating} of 5 stars', { rating: review.rating })}>
               {RATINGS.map((_, i) => (
                 <Star
                   key={i}
@@ -126,7 +129,7 @@ function ReviewCard({ review }: { review: Review }) {
 
           {isReplying ? (
             <div className="space-y-2">
-              <Label htmlFor={`reply-${review.id}`}>Your reply</Label>
+              <Label htmlFor={`reply-${review.id}`}>{t('Your reply')}</Label>
               <Textarea
                 id={`reply-${review.id}`}
                 rows={3}
@@ -136,10 +139,10 @@ function ReviewCard({ review }: { review: Review }) {
               />
               <div className="flex gap-2">
                 <Button size="sm" disabled={!text.trim() || respond.isPending} onClick={() => respond.mutate(undefined)}>
-                  Publish reply
+                  {t('Publish reply')}
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setIsReplying(false)}>
-                  Back
+                  {t('Back')}
                 </Button>
               </div>
             </div>
@@ -147,12 +150,12 @@ function ReviewCard({ review }: { review: Review }) {
             <>
               {review.response && (
                 <div className="rounded-lg bg-muted p-3">
-                  <p className="font-medium">Your reply</p>
+                  <p className="font-medium">{t('Your reply')}</p>
                   <p className="whitespace-pre-wrap">{review.response}</p>
                 </div>
               )}
               <Button size="sm" variant="outline" onClick={() => setIsReplying(true)}>
-                {review.response ? 'Change reply' : 'Reply'}
+                {review.response ? t('Change reply') : t('Reply')}
               </Button>
             </>
           )}

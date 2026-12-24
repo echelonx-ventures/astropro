@@ -43,6 +43,11 @@ describe('settings that are lists', () => {
     ['only currencies that are off', [{ code: 'INR', isOn: false }]],
   ])('refuses %s', (_, value) => expect(problem('currencies.list', value)).toEqual(expect.any(String)));
 
+  it('takes languages, of which one is on', () => {
+    expect(problem('languages.list', [{ code: 'ta' }, { code: 'hi', isOn: false }])).toBeNull();
+    for (const value of [[{ code: 'xx' }], [{ code: 'hi' }, { code: 'hi' }], [{ code: 'hi', isOn: false }]]) expect(problem('languages.list', value)).toEqual(expect.any(String));
+  });
+
   it('takes currencies', () => {
     expect(problem('currencies.list', [{ code: 'JPY', countries: ['JP'], payoutMinimum: 0.29, referralReward: 0 }, { code: 'INR', isOn: false }])).toBeNull();
   });

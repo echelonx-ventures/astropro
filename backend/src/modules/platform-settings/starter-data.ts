@@ -1,9 +1,10 @@
+import { LANGUAGES } from '../../common/languages';
 import { CURRENCIES } from '../payments/money';
 import type { Column, Item } from './lists';
 
 /**
  * What a new site starts with. This is the only file that names fields
- * or prefers a currency: all others ask PlatformSettingsService. Everything here can be changed per tenant.
+ * or prefers a currency or language: all others ask PlatformSettingsService. Everything here can be changed per tenant.
  */
 export interface Field {
   /** Consultants, bookings and chats refer to it. */
@@ -207,4 +208,21 @@ export const STARTER_CURRENCIES: Currency[] = [
   { code: 'EUR', isOn: true, countries: ['AT', 'BE', 'DE', 'ES', 'FI', 'FR', 'GR', 'IE', 'IT', 'NL', 'PT'] },
   { code: 'GBP', isOn: true, countries: ['GB'] },
   { code: 'INR', isOn: true, countries: ['IN'] },
+];
+
+/** A language that visitors can choose. The first one that is on is the default. */
+export interface Language {
+  code: string;
+  isOn?: boolean;
+}
+
+export const LANGUAGE_COLUMNS: Column[] = [
+  { key: 'code', label: 'Language', type: 'language', isRequired: true, options: LANGUAGES },
+  { key: 'isOn', label: 'Switched on', type: 'boolean', default: true },
+];
+
+/** Hindi comes with the website, but a site switches it on when somebody who speaks it has read the texts. */
+export const STARTER_LANGUAGES: Language[] = [
+  { code: 'en', isOn: true },
+  { code: 'hi', isOn: false },
 ];

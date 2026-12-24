@@ -17,12 +17,14 @@ import type { Appointment, Document } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
 import { formatDate, formatDateTime, formatMoney, humanize, saveFile } from '@/lib/utils/format';
 import { useFields } from '@/lib/hooks/use-fields';
+import { useT } from '@/lib/i18n/use-t';
 
 const PER_PAGE = 10;
 const SHORT_LIST = 5;
 const DAY = 24 * 60 * 60 * 1000;
 
 export default function UserDashboard() {
+  const t = useT();
   const { user, isLoading } = useAuth();
   const router = useRouter();
 
@@ -32,7 +34,7 @@ export default function UserDashboard() {
 
   if (!user) {
     return (
-      <div className="flex min-h-screen items-center justify-center" role="status" aria-label="Loading">
+      <div className="flex min-h-screen items-center justify-center" role="status" aria-label={t('Loading')}>
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
@@ -43,12 +45,12 @@ export default function UserDashboard() {
       <SiteHeader />
 
       <div className="mx-auto max-w-6xl space-y-8 px-4 py-8">
-        <PageHeader title={`Welcome back, ${user.firstName}`} description="Your appointments, payments and documents">
+        <PageHeader title={t('Welcome back, {firstName}', { firstName: user.firstName })} description={t('Your appointments, payments and documents')}>
           <LinkButton href={user.consultant ? '/consultant/dashboard' : '/consultant/onboarding'}>
-            {user.consultant ? 'Consultant area' : 'Become a consultant'}
+            {user.consultant ? t('Consultant area') : t('Become a consultant')}
           </LinkButton>
           <Button asChild>
-            <Link href="/consultants">Browse consultants</Link>
+            <Link href="/consultants">{t('Browse consultants')}</Link>
           </Button>
         </PageHeader>
 
@@ -56,15 +58,15 @@ export default function UserDashboard() {
           <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="appointments">
               <Calendar className="mr-2 hidden h-4 w-4 sm:block" />
-              Appointments
+              {t('Appointments')}
             </TabsTrigger>
             <TabsTrigger value="payments">
               <CreditCard className="mr-2 hidden h-4 w-4 sm:block" />
-              Payments
+              {t('Payments')}
             </TabsTrigger>
             <TabsTrigger value="documents">
               <FileText className="mr-2 hidden h-4 w-4 sm:block" />
-              Documents
+              {t('Documents')}
             </TabsTrigger>
           </TabsList>
           <TabsContent value="appointments" className="mt-6">
@@ -91,6 +93,7 @@ function LinkButton({ href, children }: { href: string; children: ReactNode }) {
 }
 
 function Appointments() {
+  const t = useT();
   const query = useQuery({
     queryKey: ['my-appointments', 'dashboard'],
     queryFn: async () => {
@@ -112,18 +115,15 @@ function Appointments() {
       {({ upcoming, past }) =>
         upcoming.total + past.total === 0 ? (
           <Card>
-            <EmptyState title="No appointments yet">
-              <Link href="/consultants" className="text-primary underline">
-                Find a consultant
-              </Link>{' '}
-              to book your first one.
+            <EmptyState title={t('No appointments yet')}>
+              {t.rich('<1>Find a consultant</1> to book your first one.', [<Link href="/consultants" className="text-primary underline" />])}
             </EmptyState>
           </Card>
         ) : (
           <div className="space-y-6">
-            <AppointmentList title="Upcoming" empty="Nothing coming up." items={upcoming.items} />
-            {past.total > 0 && <AppointmentList title="Past" empty="" items={past.items} />}
-            <LinkButton href="/appointments">View all appointments</LinkButton>
+            <AppointmentList title={t('Upcoming')} empty={t('Nothing coming up.')} items={upcoming.items} />
+            {past.total > 0 && <AppointmentList title={t('Past')} empty="" items={past.items} />}
+            <LinkButton href="/appointments">{t('View all appointments')}</LinkButton>
           </div>
         )
       }
@@ -132,6 +132,7 @@ function Appointments() {
 }
 
 function AppointmentList({ title, empty, items }: { title: string; empty: string; items: Appointment[] }) {
+  const t = useT();
   const { nameOf } = useFields();
   return (
     <Card>
@@ -146,8 +147,7 @@ function AppointmentList({ title, empty, items }: { title: string; empty: string
               <div>
                 <p className="font-medium">{appointment.consultant.displayName}</p>
                 <p className="text-sm text-muted-foreground">
-                  {nameOf(appointment.consultant.domain)}, {formatDateTime(appointment.scheduledAt)},{' '}
-                  {appointment.durationMinutes} min
+                  {t('{domain}, {scheduledAt}, {durationMinutes} min', { domain: nameOf(appointment.consultant.domain), scheduledAt: formatDateTime(appointment.scheduledAt), durationMinutes: appointment.durationMinutes })}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
@@ -156,9 +156,9 @@ function AppointmentList({ title, empty, items }: { title: string; empty: string
                 <Button asChild variant="outline" size="sm">
                   <Link
                     href={`/appointments/${appointment.id}`}
-                    aria-label={`Details of ${appointment.consultant.displayName}, ${formatDateTime(appointment.scheduledAt)}`}
+                    aria-label={t('Details of {displayName}, {scheduledAt}', { displayName: appointment.consultant.displayName, scheduledAt: formatDateTime(appointment.scheduledAt) })}
                   >
-                    Details
+                    {t('Details')}
                   </Link>
                 </Button>
               </div>
@@ -171,6 +171,7 @@ function AppointmentList({ title, empty, items }: { title: string; empty: string
 }
 
 function Payments() {
+  const t = useT();
   const [page, setPage] = useState(1);
   const query = useQuery({
     queryKey: ['my-payments', page],
@@ -183,10 +184,10 @@ function Payments() {
       <DataView query={query}>
         {({ items, totalPages }) =>
           items.length === 0 ? (
-            <EmptyState title="No payments yet">What you pay for consultations appears here.</EmptyState>
+            <EmptyState title={t('No payments yet')}>{t('What you pay for consultations appears here.')}</EmptyState>
           ) : (
             <>
-              <DataTable head={['Date', 'For', 'Paid with', 'Amount', 'Status']}>
+              <DataTable head={[t('Date'), t('For'), t('Paid with'), t('Amount'), t('Status')]}>
                 {items.map((payment) => {
                   const consultant = payment.appointment?.consultant.user;
                   return (
@@ -198,23 +199,23 @@ function Payments() {
                             {consultant.firstName} {consultant.lastName}
                           </Link>
                         ) : (
-                          'Payment'
+                          t('Payment')
                         )}
                         <div className="text-xs text-muted-foreground">
                           {payment.appointment?.bookingReference ?? payment.paymentReference}
                         </div>
                       </td>
-                      <td>{humanize(payment.paymentGateway)}</td>
+                      <td>{t(humanize(payment.paymentGateway))}</td>
                       <td className="whitespace-nowrap">
                         {formatMoney(payment.amount, payment.currency)}
                         {Number(payment.refundedAmount) > 0 && (
                           <div className="text-xs text-muted-foreground">
-                            {formatMoney(payment.refundedAmount, payment.currency)} refunded
+                            {t('{refundedAmount} refunded', { refundedAmount: formatMoney(payment.refundedAmount, payment.currency) })}
                           </div>
                         )}
                       </td>
                       <td>
-                        <StatusBadge status={payment.status} label={payment.status === 'SUCCEEDED' ? 'Paid' : undefined} />
+                        <StatusBadge status={payment.status} label={payment.status === 'SUCCEEDED' ? t('Paid') : undefined} />
                       </td>
                     </tr>
                   );
@@ -230,6 +231,7 @@ function Payments() {
 }
 
 function Documents() {
+  const t = useT();
   const [page, setPage] = useState(1);
   const query = useQuery({
     queryKey: ['my-documents', page],
@@ -246,29 +248,29 @@ function Documents() {
         <DataView query={query}>
           {({ items, totalPages }) =>
             items.length === 0 ? (
-              <EmptyState title="No documents yet">Files you upload or that are shared with you appear here.</EmptyState>
+              <EmptyState title={t('No documents yet')}>{t('Files you upload or that are shared with you appear here.')}</EmptyState>
             ) : (
               <>
-                <DataTable head={['Name', 'Added', 'Size', '']}>
+                <DataTable head={[t('Name'), t('Added'), t('Size'), '']}>
                   {items.map((document) => (
                     <tr key={document.id}>
                       <td className="break-all">
                         {document.name}
                         {!document.isOwner && (
-                          <div className="text-xs text-muted-foreground">Shared by {document.ownerName}</div>
+                          <div className="text-xs text-muted-foreground">{t('Shared by {ownerName}', { ownerName: document.ownerName })}</div>
                         )}
                       </td>
                       <td className="whitespace-nowrap">{formatDate(document.createdAt)}</td>
-                      <td className="whitespace-nowrap">{Math.max(1, Math.round(document.sizeBytes / 1024))} KB</td>
+                      <td className="whitespace-nowrap">{t('{size} KB', { size: Math.max(1, Math.round(document.sizeBytes / 1024)) })}</td>
                       <td className="text-right">
                         <Button
                           variant="outline"
                           size="sm"
-                          aria-label={`Download ${document.name}`}
+                          aria-label={t('Download {name}', { name: document.name })}
                           disabled={!document.canDownload || download.isPending}
                           onClick={() => download.mutate(document)}
                         >
-                          Download
+                          {t('Download')}
                         </Button>
                       </td>
                     </tr>
@@ -280,7 +282,7 @@ function Documents() {
           }
         </DataView>
       </Card>
-      <LinkButton href="/documents">Upload and manage documents</LinkButton>
+      <LinkButton href="/documents">{t('Upload and manage documents')}</LinkButton>
     </div>
   );
 }

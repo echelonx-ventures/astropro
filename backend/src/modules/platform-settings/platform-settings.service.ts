@@ -9,7 +9,8 @@ import { permissionOf } from '../tenants/tenant-access.service';
 import { idsInPath } from '../../database/tenant-sites.service';
 import { platformServiceArea } from '../tenants/permissions';
 import { isOn, Item, listSummary } from './lists';
-import type { Currency, Field } from './starter-data';
+import { MOST_TEXTS, Texts, textsForLog, textsProblem } from './texts';
+import type { Currency, Field, Language } from './starter-data';
 import { countryName } from '../../common/countries';
 import { LEGAL_VERSION } from '../auth/legal-version';
 import { ADMIN_GROUPS, groupOf, LegalPage, SettingDefinition, SettingGroup, settingProblem, SETTINGS, TENANT_GROUPS } from './settings-catalog';
@@ -19,7 +20,7 @@ const CHANGED_CHANNEL = 'settings:changed';
 const RELOAD_MS = 60_000;
 
 /** Areas in which a tenant that decided nothing gets what the platform has. */
-const INHERITED = new Set<SettingGroup['area']>(['rules', 'fields', 'currencies']);
+const INHERITED = new Set<SettingGroup['area']>(['rules', 'fields', 'currencies', 'languages']);
 
 interface Saved {
   values: Map<string, unknown>;
@@ -33,6 +34,7 @@ interface TenantSaved extends Saved {
   /** What it is limited to from above; undefined: not limited. */
   allowedCurrencies?: string[];
   allowedCountries?: string[];
+  allowedLanguages?: string[];
 }
 
 /** Kept with a tenant itself; see CompanyDto. */
@@ -178,6 +180,7 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
       fields: this.fields(),
       currencies: this.currencies(),
       countries: this.countries(),
+      languages: this.languages(),
       sections: (value('pages.sections') as Item[]).filter(isOn),
       menu: (value('pages.menu') as Item[]).filter(isShown),
       footer: (value('pages.footer') as Item[]).filter(isShown),
@@ -263,6 +266,68 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
     throw new BadRequestException(
       country ? `This is not offered in ${countryName(country)} at the moment` : 'Please choose your country in your settings first',
     );
+  }
+
+  /** What visitors can choose now; the first one is the default. */
+  languages(): string[] {
+    const list = (this.valueOrDefault('languages.list') as Language[]).filter(isOn).map(({ code }) => code);
+    const { allowedLanguages } = this.savedOf(this.tenantOfTheMoment());
+    if (!allowedLanguages?.length) return list;
+    const usable = list.filter((code) => allowedLanguages.includes(code));
+    return usable.length ? usable : allowedLanguages;
+  }
+
+  /** What somebody chose, while the site has it. */
+  languageFor(choice: string | null | undefined): string {
+    const languages = this.languages();
+    return choice && languages.includes(choice) ? choice : languages[0];
+  }
+
+  /** The own words of the tenant of the moment, over those of the platform. */
+  async texts(language: string): Promise<Record<string, string>> {
+    const { own, platform } = await this.textsOf(this.tenantOfTheMoment(), language);
+    return { ...platform, ...own };
+  }
+
+  async textsOf(tenantId: string, language: string): Promise<{ own: Record<string, string>; platform: Record<string, string> }> {
+    const rows = await this.prisma.platform.tenantTranslation.findMany({
+      where: { language, tenantId: { in: [tenantId, MAIN_TENANT_ID] } },
+      select: { tenantId: true, key: true, text: true },
+    });
+    const of = (id: string) => Object.fromEntries(rows.filter((row) => row.tenantId === id).map(({ key, text }) => [key, text]));
+    return { own: of(tenantId), platform: tenantId === MAIN_TENANT_ID ? {} : of(MAIN_TENANT_ID) };
+  }
+
+  /** Refuses texts that cannot be right. */
+  checkTexts(texts: unknown): Texts {
+    const problem = textsProblem(texts);
+    if (problem) throw new BadRequestException(problem);
+    return texts as Texts;
+  }
+
+  /** What was there before, as a log may show it. */
+  async savedTextsForLog(db: Prisma.TransactionClient, tenantId: string, texts: Texts): Promise<Record<string, unknown>> {
+    const before: Texts = {};
+    for (const [language, changes] of Object.entries(texts)) {
+      const rows = await db.tenantTranslation.findMany({ where: { tenantId, language, key: { in: Object.keys(changes) } } });
+      before[language] = Object.fromEntries(rows.map(({ key, text }) => [key, text]));
+    }
+    return textsForLog(before);
+  }
+
+  textsToLog(texts: Texts) {
+    return textsForLog(texts);
+  }
+
+  /** The caller has checked who may do that. */
+  async saveTexts(db: Prisma.TransactionClient, tenantId: string, texts: Texts): Promise<void> {
+    for (const [language, changes] of Object.entries(texts)) {
+      const updatedAt = new Date();
+      await db.tenantTranslation.deleteMany({ where: { tenantId, language, key: { in: Object.keys(changes) } } });
+      const data = Object.entries(changes).flatMap(([key, text]) => (text === null ? [] : [{ tenantId, language, key, text: text.trim(), updatedAt }]));
+      await db.tenantTranslation.createMany({ data });
+      if ((await db.tenantTranslation.count({ where: { tenantId, language } })) > MOST_TEXTS) throw new BadRequestException(`At most ${MOST_TEXTS} texts are possible`);
+    }
   }
 
   hasTools(name: string): boolean {
@@ -445,7 +510,7 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
           const mayShare = TENANT_GROUPS.filter(
             (group) => group.forTenants === 'shared' && permissionOf(chain, platformServiceArea(group.id)).level === 'CHANGE',
           );
-          const allowed = (area: 'currencies' | 'countries') => permissionOf(chain, area).limits.allowed as string[] | undefined;
+          const allowed = (area: 'currencies' | 'countries' | 'languages') => permissionOf(chain, area).limits.allowed as string[] | undefined;
           return [
             id,
             {
@@ -453,6 +518,7 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
               mayShare: new Set(mayShare.map((group) => group.id)),
               allowedCurrencies: allowed('currencies'),
               allowedCountries: allowed('countries'),
+              allowedLanguages: allowed('languages'),
             },
           ];
         }),

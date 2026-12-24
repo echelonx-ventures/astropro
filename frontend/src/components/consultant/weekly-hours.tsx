@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { AvailabilityWindow } from '@/lib/api/types';
 import { DAYS, timezones } from '@/lib/weekly-hours';
+import { useT } from '@/lib/i18n/use-t';
 
 /** The hours per weekday. A day can have several, for a lunch break. */
 export function WeeklyHours({
@@ -14,6 +15,7 @@ export function WeeklyHours({
   value: AvailabilityWindow[];
   onChange: (value: AvailabilityWindow[]) => void;
 }) {
+  const t = useT();
   const change = (window: AvailabilityWindow, update: Partial<AvailabilityWindow>) =>
     onChange(value.map((other) => (other === window ? { ...other, ...update } : other)));
 
@@ -23,15 +25,15 @@ export function WeeklyHours({
         const windows = value.filter((window) => window.dayOfWeek === dayOfWeek);
         return (
           <li key={name} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-start">
-            <span className="w-28 pt-2 text-sm font-medium">{name}</span>
+            <span className="w-28 pt-2 text-sm font-medium">{t(name)}</span>
             <div className="flex-1 space-y-2">
-              {windows.length === 0 && <p className="pt-2 text-sm text-muted-foreground">Not available</p>}
+              {windows.length === 0 && <p className="pt-2 text-sm text-muted-foreground">{t('Not available')}</p>}
               {windows.map((window, i) => (
                 <div key={i} className="flex items-center gap-2">
                   <Input
                     type="time"
                     className="min-w-0 flex-1 px-2 sm:w-32 sm:flex-none sm:px-3"
-                    aria-label={`${name} from`}
+                    aria-label={t('{name} from', { name: t(name) })}
                     value={window.startTime}
                     onChange={(event) => change(window, { startTime: event.target.value })}
                   />
@@ -39,7 +41,7 @@ export function WeeklyHours({
                   <Input
                     type="time"
                     className="min-w-0 flex-1 px-2 sm:w-32 sm:flex-none sm:px-3"
-                    aria-label={`${name} to`}
+                    aria-label={t('{name} to', { name: t(name) })}
                     value={window.endTime}
                     onChange={(event) => change(window, { endTime: event.target.value })}
                   />
@@ -47,7 +49,7 @@ export function WeeklyHours({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    aria-label={`Remove these ${name} hours`}
+                    aria-label={t('Remove these {name} hours', { name: t(name) })}
                     onClick={() => onChange(value.filter((other) => other !== window))}
                   >
                     <Trash2 className="h-4 w-4" />
@@ -60,7 +62,7 @@ export function WeeklyHours({
               variant="outline"
               size="sm"
               className="self-start"
-              aria-label={`Add ${name} hours`}
+              aria-label={t('Add {name} hours', { name: t(name) })}
               onClick={() =>
                 onChange([
                   ...value,
@@ -70,7 +72,7 @@ export function WeeklyHours({
                 ])
               }
             >
-              <Plus className="mr-1 h-4 w-4" /> Add
+              <Plus className="mr-1 h-4 w-4" /> {t('Add')}
             </Button>
           </li>
         );

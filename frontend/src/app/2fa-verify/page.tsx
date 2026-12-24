@@ -12,8 +12,10 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { toast } from '@/components/ui/use-toast';
 import { Loader2, Shield, Eye, EyeOff } from 'lucide-react';
+import { useT } from '@/lib/i18n/use-t';
 
 export default function TwoFactorVerifyPage() {
+  const t = useT();
   const router = useRouter();
   const { refreshUser } = useAuth();
   const [code, setCode] = useState('');
@@ -30,7 +32,7 @@ export default function TwoFactorVerifyPage() {
       router.replace(homePathForRole(result.user.role));
     } catch (error: unknown) {
       const err = error as { data?: { message?: string } };
-      toast({ title: 'Error', description: err.data?.message || 'Invalid code', variant: 'destructive' });
+      toast({ title: t('Error'), description: t.message(err.data?.message || 'Invalid code'), variant: 'destructive' });
     } finally {
       setIsLoading(false);
     }
@@ -43,15 +45,15 @@ export default function TwoFactorVerifyPage() {
           <div className="p-3 bg-primary/10 rounded-full w-fit mx-auto mb-4">
             <Shield className="h-8 w-8 text-primary" />
           </div>
-          <CardTitle>Two-Factor Authentication</CardTitle>
+          <CardTitle>{t('Two-Factor Authentication')}</CardTitle>
           <CardDescription>
-            Enter the 6-digit code from your authenticator app, or one of your backup codes
+            {t('Enter the 6-digit code from your authenticator app, or one of your backup codes')}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="code">Verification Code</Label>
+              <Label htmlFor="code">{t('Verification Code')}</Label>
               <div className="relative">
                 <Input
                   id="code"
@@ -74,11 +76,11 @@ export default function TwoFactorVerifyPage() {
             </div>
             <Button type="submit" className="w-full" disabled={isLoading || code.trim().length < 6}>
               {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-              Verify
+              {t('Verify')}
             </Button>
           </form>
           <p className="text-center text-sm text-muted-foreground mt-4">
-            <Link href="/login" className="underline">Back to sign in</Link>
+            <Link href="/login" className="underline">{t('Back to sign in')}</Link>
           </p>
         </CardContent>
       </Card>

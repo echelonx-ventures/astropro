@@ -1012,3 +1012,76 @@ describe('currencies and countries', () => {
     expect((await change(userId, made.id, currencies('JPY'))).status).toBe(403);
   });
 });
+
+describe('languages', () => {
+  const change = (user: string, id: string, changes: object) => call('patch', `/tenants/${id}`, { user }, changes);
+  const languages = (...codes: string[]) => ({ settings: { 'languages.list': codes.map((code) => ({ code })) } });
+  const offered = async (host: string) => (await call('get', '/settings', { host })).body.languages;
+  const texts = (host: string, language: string) => call('get', `/settings/texts/${language}`, { host });
+  const permit = (tenantId: string, data: object) => db.tenantPermission.updateMany({ where: { tenantId, area: 'languages' }, data });
+
+  it('has its own words at its own address only, over those of the platform', async () => {
+    const [made, other] = [await tenant(), await tenant()];
+    const { userId } = await member(made.id);
+    const boss = await person(MAIN_TENANT_ID, 'SUPER_ADMIN');
+    expect(await offered(made.host)).toEqual(['en']);
+    expect((await texts(made.host, 'hi')).status).toBe(404);
+
+    expect((await change(boss, MAIN_TENANT_ID, { texts: { hi: { Send: 'platform', Back: 'platform' } } })).status).toBe(200);
+    for (const { id } of [made, other]) expect((await change(boss, id, languages('hi', 'en'))).status).toBe(200);
+    expect(await offered(made.host)).toEqual(['hi', 'en']);
+    expect((await change(userId, made.id, { texts: { hi: { Send: 'own', 'Page {page}': 'पेज {page}' } } })).status).toBe(200);
+    expect((await texts(made.host, 'hi')).body).toEqual({ Send: 'own', Back: 'platform', 'Page {page}': 'पेज {page}' });
+    expect((await texts(other.host, 'hi')).body).toEqual({ Send: 'platform', Back: 'platform' });
+    expect((await call('get', `/tenants/${made.id}/texts/hi`, { user: userId })).body).toMatchObject({ own: { Send: 'own' }, platform: { Send: 'platform' } });
+
+    // Going back leaves the others alone.
+    expect((await change(userId, made.id, { texts: { hi: { Send: null } } })).status).toBe(200);
+    expect((await texts(made.host, 'hi')).body).toEqual({ Send: 'platform', Back: 'platform', 'Page {page}': 'पेज {page}' });
+    const history = await call('get', `/tenants/${made.id}/history`, { user: userId });
+    expect(history.text).toContain('\\"Send\\": \\"own\\"');
+    expect((await change(userId, made.id, { texts: { hi: { 'Page {page}': 'पेज' } } })).text).toContain('has to keep {page}');
+    await change(boss, MAIN_TENANT_ID, { texts: { hi: { Send: null, Back: null } } });
+  });
+
+  it('keeps languages and texts behind their permission and limit', async () => {
+    const top = await tenant();
+    const made = await tenant(top.path, top.id);
+    const { userId } = await member(made.id);
+    const stranger = await member((await tenant()).id);
+    const boss = await person(MAIN_TENANT_ID, 'SUPER_ADMIN');
+    await permit(top.id, { limits: { allowed: ['hi', 'ta'] } });
+    for (const user of [userId, boss]) expect((await change(user, made.id, languages('hi', 'en'))).text).toContain('Not allowed for this tenant: en');
+    expect((await change(userId, made.id, languages('ta'))).status).toBe(200);
+    expect(await offered(made.host)).toEqual(['ta']);
+    // A limit that comes later counts at once.
+    await permit(top.id, { limits: { allowed: ['hi'] } });
+    await change(boss, made.id, { name: `Renamed ${run}` });
+    expect(await offered(made.host)).toEqual(['hi']);
+
+    const read = async (user: string) => (await call('get', `/tenants/${made.id}/texts/hi`, { user })).status;
+    const write = (user: string) => change(user, made.id, { texts: { hi: { Send: 'x' } } });
+    expect([await read(stranger.userId), (await write(stranger.userId)).status]).toEqual([404, 404]);
+    await permit(made.id, { level: 'VIEW' });
+    expect([await read(userId), (await write(userId)).status]).toEqual([200, 403]);
+    await permit(made.id, { level: 'PROPOSE' });
+    expect((await write(userId)).body).toEqual({ proposed: true });
+    expect(await db.tenantTranslation.count({ where: { tenantId: made.id } })).toBe(0);
+    const [proposal] = (await call('get', `/tenants/${made.id}`, { user: boss })).body.proposals;
+    expect(proposal.texts).toEqual({ hi: { Send: 'x' } });
+    expect((await call('post', `/tenants/${made.id}/proposals/${proposal.id}`, { user: boss }, { approve: true })).status).toBeLessThan(300);
+    expect((await texts(made.host, 'hi')).body).toEqual({ Send: 'x' });
+    await permit(made.id, { level: 'HIDDEN' });
+    expect(await read(userId)).toBe(403);
+  });
+
+  it('keeps the language that somebody chose, and none that nobody chose', async () => {
+    const made = await tenant();
+    const customer = await db.user.create({ data: { tenantId: made.id, email: `${run}-lang@test.invalid`, firstName: 'A', lastName: 'B' } });
+    const me = async () => (await call('get', '/users/me', { host: made.host, user: customer.id })).body.data.locale;
+    const save = async (locale: string) => (await call('patch', '/users/me', { host: made.host, user: customer.id }, { locale })).status;
+    expect(await me()).toBeNull();
+    expect([await save('hindi'), await save('hi')]).toEqual([400, 200]);
+    expect(await me()).toBe('hi');
+  });
+});

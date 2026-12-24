@@ -9,12 +9,14 @@ import { consultantsApi } from '@/lib/api';
 import type { IdentityDocument, KycDocumentType } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
 import { formatDate, humanize } from '@/lib/utils/format';
+import { useT } from '@/lib/i18n/use-t';
 
 const TYPES: KycDocumentType[] = ['PASSPORT', 'NATIONAL_ID', 'DRIVING_LICENSE', 'PROFESSIONAL_LICENSE'];
 const MAX_BYTES = 10 * 1024 * 1024;
 
 /** The papers sent with an application, and a form to send another. */
 export function IdentityDocuments({ documents }: { documents: IdentityDocument[] }) {
+  const t = useT();
   const [type, setType] = useState<KycDocumentType>('PASSPORT');
   const [number, setNumber] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -22,7 +24,7 @@ export function IdentityDocuments({ documents }: { documents: IdentityDocument[]
   const isTooLarge = file !== null && file.size > MAX_BYTES;
 
   const send = useAction(() => consultantsApi.submitIdentityDocument(file!, type, number.trim()), {
-    success: 'Document sent',
+    success: t('Document sent'),
     onSuccess: () => {
       setNumber('');
       setFile(null);
@@ -37,11 +39,11 @@ export function IdentityDocuments({ documents }: { documents: IdentityDocument[]
           {documents.map((document) => (
             <li key={document.id} className="flex items-start justify-between gap-4 p-3 text-sm">
               <div>
-                <p className="font-medium">{humanize(document.documentType)}</p>
-                <p className="text-muted-foreground">Sent {formatDate(document.createdAt)}</p>
+                <p className="font-medium">{t(humanize(document.documentType))}</p>
+                <p className="text-muted-foreground">{t('Sent {createdAt}', { createdAt: formatDate(document.createdAt) })}</p>
                 {document.reviewNotes && <p className="mt-1">{document.reviewNotes}</p>}
               </div>
-              <StatusBadge status={document.status} label={document.status === 'PENDING' ? 'In review' : undefined} />
+              <StatusBadge status={document.status} label={document.status === 'PENDING' ? t('In review') : undefined} />
             </li>
           ))}
         </ul>
@@ -57,7 +59,7 @@ export function IdentityDocuments({ documents }: { documents: IdentityDocument[]
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="document-type">Document</Label>
+            <Label htmlFor="document-type">{t('Document')}</Label>
             <select
               id="document-type"
               value={type}
@@ -66,13 +68,13 @@ export function IdentityDocuments({ documents }: { documents: IdentityDocument[]
             >
               {TYPES.map((value) => (
                 <option key={value} value={value}>
-                  {humanize(value)}
+                  {t(humanize(value))}
                 </option>
               ))}
             </select>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="document-number">Document number</Label>
+            <Label htmlFor="document-number">{t('Document number')}</Label>
             <Input
               id="document-number"
               value={number}
@@ -83,19 +85,19 @@ export function IdentityDocuments({ documents }: { documents: IdentityDocument[]
           </div>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="document-file">File (PDF, JPG or PNG, up to 10 MB)</Label>
+          <Label htmlFor="document-file">{t('File (PDF, JPG or PNG, up to 10 MB)')}</Label>
           <Input
             id="document-file"
             type="file"
             accept="application/pdf,image/jpeg,image/png"
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
           />
-          {isTooLarge && <p className="text-sm text-destructive">This file is larger than 10 MB.</p>}
+          {isTooLarge && <p className="text-sm text-destructive">{t('This file is larger than 10 MB.')}</p>}
         </div>
         <Button type="submit" disabled={!file || isTooLarge || !number.trim() || send.isPending}>
-          {send.isPending ? 'Sending…' : 'Send document'}
+          {send.isPending ? t('Sending…') : t('Send document')}
         </Button>
-        <p className="text-xs text-muted-foreground">Documents are stored encrypted and only seen by our review team.</p>
+        <p className="text-xs text-muted-foreground">{t('Documents are stored encrypted and only seen by our review team.')}</p>
       </form>
     </div>
   );

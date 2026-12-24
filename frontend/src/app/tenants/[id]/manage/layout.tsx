@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useParams, usePathname, useRouter } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -16,6 +16,7 @@ import { useAction } from '@/lib/hooks/use-action';
 import { ManagedTenant } from '@/lib/hooks/use-staff';
 import { cn } from '@/lib/utils/cn';
 import { errorMessage } from '@/lib/utils/format';
+import { usePagePath } from '@/lib/hooks/use-page-path';
 
 /** The staff pages, for the customers and the money of one tenant. */
 export default function ManageTenantLayout({ children }: { children: ReactNode }) {
@@ -111,7 +112,7 @@ function ReasonForm({ tenant }: { tenant: Tenant }) {
 }
 
 function Pages({ tenant, children }: { tenant: Tenant; children: ReactNode }) {
-  const pathname = usePathname();
+  const pathname = usePagePath();
   const router = useRouter();
   // Its own store: what was loaded for one tenant never shows up in another.
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } }));

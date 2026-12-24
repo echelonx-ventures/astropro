@@ -12,10 +12,12 @@ import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Loader2, Send, MessageSquare } from 'lucide-react';
-import { format } from 'date-fns';
+import { formatDateTime } from '@/lib/utils/format';
 import { useAction } from '@/lib/hooks/use-action';
+import { useT } from '@/lib/i18n/use-t';
 
 export default function MessagesPage() {
+  const t = useT();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -60,7 +62,7 @@ export default function MessagesPage() {
     if (c.consultant?.user)
       return `${c.consultant.user.firstName} ${c.consultant.user.lastName}`.trim() ||
         c.consultant.user.email;
-    return 'Conversation';
+    return t('Conversation');
   };
 
   const initials = (c: Conversation): string => {
@@ -77,11 +79,11 @@ export default function MessagesPage() {
     <>
     <SiteHeader />
     <div className="mx-auto max-w-6xl px-4 py-8">
-      <h1 className="text-2xl font-bold sm:text-3xl mb-6">Messages</h1>
+      <h1 className="text-2xl font-bold sm:text-3xl mb-6">{t('Messages')}</h1>
       <div className="grid grid-cols-1 md:grid-cols-[300px,1fr] gap-4 h-[70vh]">
         <Card className="overflow-hidden flex flex-col">
           <CardHeader>
-            <CardTitle>Conversations</CardTitle>
+            <CardTitle>{t('Conversations')}</CardTitle>
           </CardHeader>
           <CardContent className="flex-1 overflow-y-auto p-2 space-y-1">
             {loading ? (
@@ -90,7 +92,7 @@ export default function MessagesPage() {
               </div>
             ) : conversations.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-8">
-                No conversations yet. Start one from a consultant&apos;s profile.
+                {t("No conversations yet. Start one from a consultant's profile.")}
               </p>
             ) : (
               conversations.map((c) => (
@@ -107,7 +109,7 @@ export default function MessagesPage() {
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium truncate">{otherPartyName(c)}</p>
                     <p className="text-xs text-muted-foreground truncate">
-                      {format(new Date(c.lastMessageAt), 'MMM d, h:mm a')}
+                      {formatDateTime(c.lastMessageAt)}
                     </p>
                   </div>
                 </button>
@@ -130,7 +132,7 @@ export default function MessagesPage() {
                     </div>
                   ) : messages.length === 0 ? (
                     <p className="text-sm text-muted-foreground text-center py-8">
-                      No messages yet. Say hello!
+                      {t('No messages yet. Say hello!')}
                     </p>
                   ) : (
                     <div className="space-y-3">
@@ -151,7 +153,7 @@ export default function MessagesPage() {
                                 : 'text-muted-foreground'
                             }`}
                           >
-                            {format(new Date(m.createdAt), 'MMM d, h:mm a')}
+                            {formatDateTime(m.createdAt)}
                           </p>
                         </div>
                       ))}
@@ -163,7 +165,7 @@ export default function MessagesPage() {
                   <Input
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
-                    placeholder="Type a message..."
+                    placeholder={t('Type a message...')}
                     maxLength={2000}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey) {
@@ -172,7 +174,7 @@ export default function MessagesPage() {
                       }
                     }}
                   />
-                  <Button aria-label="Send" onClick={handleSend} disabled={!draft.trim() || sending}>
+                  <Button aria-label={t('Send')} onClick={handleSend} disabled={!draft.trim() || sending}>
                     {sending ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
@@ -185,7 +187,7 @@ export default function MessagesPage() {
           ) : (
             <CardContent className="flex flex-col items-center justify-center h-full text-muted-foreground">
               <MessageSquare className="h-10 w-10 mb-2" />
-              <p>Select a conversation</p>
+              <p>{t('Select a conversation')}</p>
             </CardContent>
           )}
         </Card>

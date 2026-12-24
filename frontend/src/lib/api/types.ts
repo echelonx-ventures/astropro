@@ -659,7 +659,7 @@ export interface Column {
   key: string;
   label: string;
   hint?: string;
-  type: 'text' | 'long' | 'lines' | 'choice' | 'boolean' | 'color' | 'image' | 'link' | 'code' | 'slug' | 'number' | 'currency' | 'countries';
+  type: 'text' | 'long' | 'lines' | 'choice' | 'boolean' | 'color' | 'image' | 'link' | 'code' | 'slug' | 'number' | 'currency' | 'language' | 'countries';
   max?: number;
   isRequired?: boolean;
   options?: string[];
@@ -692,7 +692,7 @@ export interface SettingGroup {
   /** Has to be entered at the service. */
   address?: { label: string; urls: string[] };
   canTest?: boolean;
-  area?: 'brand' | 'pages' | 'fields' | 'currencies' | 'legal' | 'rules';
+  area?: 'brand' | 'pages' | 'fields' | 'currencies' | 'languages' | 'legal' | 'rules';
   presets?: Array<{ name: string; values: Record<string, SettingValue> }>;
   settings: Setting[];
 }

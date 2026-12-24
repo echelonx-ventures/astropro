@@ -40,15 +40,18 @@ import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { formatMoney } from '@/lib/utils/format';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
+import { mark } from '@/lib/i18n/translate';
+import { useT } from '@/lib/i18n/use-t';
 
 const SORT_OPTIONS = [
-  { value: 'ratingAvg-desc', label: 'Highest rated' },
-  { value: 'price-asc', label: 'Price: low to high' },
-  { value: 'price-desc', label: 'Price: high to low' },
-  { value: 'experience-desc', label: 'Most experienced' },
+  { value: 'ratingAvg-desc', label: mark('Highest rated') },
+  { value: 'price-asc', label: mark('Price: low to high') },
+  { value: 'price-desc', label: mark('Price: high to low') },
+  { value: 'experience-desc', label: mark('Most experienced') },
 ] as const;
 
 export default function ConsultantsDirectory() {
+  const t = useT();
   const [consultants, setConsultants] = useState<Consultant[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [total, setTotal] = useState(0);
@@ -116,9 +119,9 @@ export default function ConsultantsDirectory() {
       <main className="mx-auto flex max-w-6xl flex-1 px-4 py-8 w-full">
         <div className="w-full">
           <div className="mb-8">
-            <h1 className="text-3xl font-bold">Find your consultant</h1>
+            <h1 className="text-3xl font-bold">{t('Find your consultant')}</h1>
             <p className="text-muted-foreground mt-2">
-              Everyone here was reviewed before being listed.
+              {t('Everyone here was reviewed before being listed.')}
             </p>
           </div>
 
@@ -130,8 +133,8 @@ export default function ConsultantsDirectory() {
                     <div className="relative">
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                       <Input
-                        aria-label="Search consultants"
-                        placeholder="Search consultants..."
+                        aria-label={t('Search consultants')}
+                        placeholder={t('Search consultants...')}
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         className="pl-10"
@@ -144,16 +147,16 @@ export default function ConsultantsDirectory() {
                   <div className="space-y-6">
                     {fields.length > 1 && (
                       <div>
-                        <Label htmlFor="filter-domain" className="font-medium mb-2 block">Field</Label>
+                        <Label htmlFor="filter-domain" className="font-medium mb-2 block">{t('Field')}</Label>
                         <Select
                           value={filters.domain ?? 'ALL'}
                           onValueChange={(value) => handleFilterChange('domain', value === 'ALL' ? undefined : value)}
                         >
                           <SelectTrigger id="filter-domain">
-                            <SelectValue placeholder="All fields" />
+                            <SelectValue placeholder={t('All fields')} />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="ALL">All fields</SelectItem>
+                            <SelectItem value="ALL">{t('All fields')}</SelectItem>
                             {fields.map(({ id, name }) => (
                               <SelectItem key={id} value={id}>
                                 {name}
@@ -165,16 +168,16 @@ export default function ConsultantsDirectory() {
                     )}
 
                     <div>
-                      <Label htmlFor="filter-rating" className="font-medium mb-2 block">Minimum Rating</Label>
+                      <Label htmlFor="filter-rating" className="font-medium mb-2 block">{t('Minimum Rating')}</Label>
                       <Select
                         value={filters.minRating?.toString() || 'any'}
                         onValueChange={(value) => handleFilterChange('minRating', value === 'any' ? undefined : parseFloat(value))}
                       >
                         <SelectTrigger id="filter-rating">
-                          <SelectValue placeholder="Any rating" />
+                          <SelectValue placeholder={t('Any rating')} />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="any">Any rating</SelectItem>
+                          <SelectItem value="any">{t('Any rating')}</SelectItem>
                           <SelectItem value="4.5">4.5+</SelectItem>
                           <SelectItem value="4">4.0+</SelectItem>
                           <SelectItem value="3.5">3.5+</SelectItem>
@@ -185,16 +188,16 @@ export default function ConsultantsDirectory() {
 
                     {currencies.length > 1 && (
                       <div>
-                        <Label htmlFor="filter-currency" className="font-medium mb-2 block">Prices in</Label>
+                        <Label htmlFor="filter-currency" className="font-medium mb-2 block">{t('Prices in')}</Label>
                         <Select
                           value={filters.currency ?? 'any'}
                           onValueChange={(value) => setFilters((prev) => ({ ...prev, currency: value === 'any' ? undefined : value, maxPrice: undefined, page: 1 }))}
                         >
                           <SelectTrigger id="filter-currency">
-                            <SelectValue placeholder="All currencies" />
+                            <SelectValue placeholder={t('All currencies')} />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="any">All currencies</SelectItem>
+                            <SelectItem value="any">{t('All currencies')}</SelectItem>
                             {currencies.map(({ code }) => (
                               <SelectItem key={code} value={code}>
                                 {currencyName(code)}
@@ -214,46 +217,46 @@ export default function ConsultantsDirectory() {
                       }}
                     >
                       <Label htmlFor="filter-price" className="font-medium mb-2 block">
-                        Max price per session{(filters.currency ?? ownCurrency) && `, in ${filters.currency ?? ownCurrency}`}
+                        {(filters.currency ?? ownCurrency) ? t('Max price per session, in {currency}', { currency: filters.currency ?? ownCurrency }) : t('Max price per session')}
                       </Label>
                       <div className="flex gap-2">
-                        <Input key={`${filters.currency} ${filters.maxPrice}`} id="filter-price" name="maxPrice" type="number" min={0} step="any" placeholder="Any price" defaultValue={filters.maxPrice ?? ''} />
+                        <Input key={`${filters.currency} ${filters.maxPrice}`} id="filter-price" name="maxPrice" type="number" min={0} step="any" placeholder={t('Any price')} defaultValue={filters.maxPrice ?? ''} />
                         <Button type="submit" variant="outline">
-                          Apply<span className="sr-only"> maximum price</span>
+                          {t.rich('Apply<1> maximum price</1>', [<span className="sr-only" />])}
                         </Button>
                       </div>
                     </form>
 
                     <div>
-                      <Label htmlFor="filter-availability" className="font-medium mb-2 block">Availability</Label>
+                      <Label htmlFor="filter-availability" className="font-medium mb-2 block">{t('Availability')}</Label>
                       <Select
                         value={filters.available?.toString() || 'any'}
                         onValueChange={(value) => handleFilterChange('available', value === 'true' ? true : value === 'false' ? false : undefined)}
                       >
                         <SelectTrigger id="filter-availability">
-                          <SelectValue placeholder="All" />
+                          <SelectValue placeholder={t('All')} />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="any">All</SelectItem>
-                          <SelectItem value="true">Taking bookings</SelectItem>
-                          <SelectItem value="false">Not taking bookings</SelectItem>
+                          <SelectItem value="any">{t('All')}</SelectItem>
+                          <SelectItem value="true">{t('Taking bookings')}</SelectItem>
+                          <SelectItem value="false">{t('Not taking bookings')}</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
 
                     <div>
-                      <Label htmlFor="filter-sort" className="font-medium mb-2 block">Sort By</Label>
+                      <Label htmlFor="filter-sort" className="font-medium mb-2 block">{t('Sort By')}</Label>
                       <Select
                         value={`${filters.sortBy}-${filters.sortOrder}`}
                         onValueChange={handleSortChange}
                       >
                         <SelectTrigger id="filter-sort">
-                          <SelectValue placeholder="Sort by" />
+                          <SelectValue placeholder={t('Sort by')} />
                         </SelectTrigger>
                         <SelectContent>
                           {SORT_OPTIONS.map((option) => (
                             <SelectItem key={option.value} value={option.value}>
-                              {option.label}
+                              {t(option.label)}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -281,9 +284,9 @@ export default function ConsultantsDirectory() {
               ) : loadFailed ? (
                 <Card className="py-12 text-center">
                   <CardContent>
-                    <h3 className="text-lg font-semibold mb-2">Could not load consultants</h3>
+                    <h3 className="text-lg font-semibold mb-2">{t('Could not load consultants')}</h3>
                     <Button variant="outline" onClick={fetchConsultants}>
-                      Try again
+                      {t('Try again')}
                     </Button>
                   </CardContent>
                 </Card>
@@ -291,15 +294,15 @@ export default function ConsultantsDirectory() {
                 <Card className="py-12 text-center">
                   <CardContent>
                     <Search className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-                    <h3 className="text-lg font-semibold mb-2">No consultants found</h3>
+                    <h3 className="text-lg font-semibold mb-2">{t('No consultants found')}</h3>
                     <p className="text-muted-foreground mb-4">
-                      Try adjusting your filters or search terms
+                      {t('Try adjusting your filters or search terms')}
                     </p>
                     <Button variant="outline" onClick={() => {
                       setSearchQuery('');
                       setFilters({ page: 1, limit: 12, sortBy: 'ratingAvg', sortOrder: 'desc' });
                     }}>
-                      Clear Filters
+                      {t('Clear Filters')}
                     </Button>
                   </CardContent>
                 </Card>
@@ -323,17 +326,17 @@ export default function ConsultantsDirectory() {
                                   <FieldBadge id={consultant.domain} />
                                 </div>
                                 <p className="text-sm text-muted-foreground line-clamp-2 mb-2">
-                                  {consultant.tagline || consultant.bio || 'No description available'}
+                                  {consultant.tagline || consultant.bio || t('No description available')}
                                 </p>
                                 <div className="flex flex-wrap gap-1 mb-3">
                                   {consultant.specialties.slice(0, 3).map((specialty) => (
                                     <Badge key={specialty} variant="secondary" className="text-xs">
-                                      {specialty}
+                                      {t(specialty)}
                                     </Badge>
                                   ))}
                                   {consultant.specialties.length > 3 && (
                                     <Badge variant="outline" className="text-xs">
-                                      +{consultant.specialties.length - 3} more
+                                      {t('+{count} more', { count: consultant.specialties.length - 3 })}
                                     </Badge>
                                   )}
                                 </div>
@@ -350,22 +353,22 @@ export default function ConsultantsDirectory() {
                           <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t p-4">
                             <div className="flex items-baseline gap-1">
                               <span className="font-semibold text-lg">{formatMoney(consultant.consultationFee, consultant.currency)}</span>
-                              <span className="text-muted-foreground">/ {consultant.appointmentDurationMinutes} min</span>
+                              <span className="text-muted-foreground">{t('/ {appointmentDurationMinutes} min', { appointmentDurationMinutes: consultant.appointmentDurationMinutes })}</span>
                             </div>
                             <div className="flex items-center gap-2">
                               {consultant.verificationStatus === 'VERIFIED' && (
                                 <Badge variant="success" className="text-xs">
-                                  Verified
+                                  {t('Verified')}
                                 </Badge>
                               )}
                               {consultant.verificationStatus === 'PENDING' && (
                                 <Badge variant="warning" className="text-xs">
-                                  Pending
+                                  {t('Pending')}
                                 </Badge>
                               )}
                               {consultant.isAvailable && (
                                 <Badge variant="success" className="text-xs">
-                                  Available
+                                  {t('Available')}
                                 </Badge>
                               )}
                             </div>
@@ -380,19 +383,19 @@ export default function ConsultantsDirectory() {
                       <Button
                         variant="outline"
                         size="sm"
-                        aria-label="Previous page"
+                        aria-label={t('Previous page')}
                         onClick={() => goToPage(page - 1)}
                         disabled={page === 1}
                       >
                         <ChevronLeft className="h-4 w-4" />
                       </Button>
                       <span className="px-4 text-sm">
-                        Page {page} of {totalPages} ({total} consultants)
+                        {t('Page {page} of {totalPages} ({total} consultants)', { page, totalPages, total })}
                       </span>
                       <Button
                         variant="outline"
                         size="sm"
-                        aria-label="Next page"
+                        aria-label={t('Next page')}
                         onClick={() => goToPage(page + 1)}
                         disabled={page === totalPages}
                       >

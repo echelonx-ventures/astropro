@@ -20,8 +20,10 @@ import { useAction } from '@/lib/hooks/use-action';
 import { notificationLink } from '@/lib/notification-link';
 import { cn } from '@/lib/utils/cn';
 import { formatDateTime } from '@/lib/utils/format';
+import { useT } from '@/lib/i18n/use-t';
 
 export function NotificationBell() {
+  const t = useT();
   const { user } = useAuth();
   const { recent, unread } = useNotifications();
   const router = useRouter();
@@ -35,7 +37,7 @@ export function NotificationBell() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative" aria-label={`Notifications, ${unread} unread`}>
+        <Button variant="ghost" size="icon" className="relative" aria-label={t('Notifications, {unread} unread', { unread })}>
           <Bell className="h-5 w-5" />
           {unread > 0 && (
             <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-xs font-medium text-destructive-foreground">
@@ -45,25 +47,25 @@ export function NotificationBell() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" collisionPadding={16} className="w-80 max-w-[calc(100vw-2rem)]">
-        <DropdownMenuLabel>Notifications</DropdownMenuLabel>
+        <DropdownMenuLabel>{t('Notifications')}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <div className="max-h-96 overflow-y-auto">
-          {recent.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">Nothing yet.</p>}
+          {recent.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">{t('Nothing yet.')}</p>}
           {recent.map((notification) => (
             <DropdownMenuItem
               key={notification.id}
               className={cn('flex-col items-start gap-1', !notification.isRead && 'bg-primary/5')}
               onSelect={() => open(notification)}
             >
-              <span className={cn('text-sm', !notification.isRead && 'font-semibold')}>{notification.title}</span>
-              <span className="line-clamp-2 text-xs text-muted-foreground">{notification.body}</span>
+              <span className={cn('text-sm', !notification.isRead && 'font-semibold')}>{t.message(notification.title)}</span>
+              <span className="line-clamp-2 text-xs text-muted-foreground">{t.message(notification.body)}</span>
               <span className="text-xs text-muted-foreground">{formatDateTime(notification.createdAt)}</span>
             </DropdownMenuItem>
           ))}
         </div>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild className="justify-center">
-          <Link href="/notifications">View all notifications</Link>
+          <Link href="/notifications">{t('View all notifications')}</Link>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

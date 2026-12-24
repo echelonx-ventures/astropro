@@ -194,7 +194,7 @@ export class AnalyticsProcessor extends TenantWorker<{ events: AnalyticsEvent[] 
         os_version: 'Unknown',
         device_model: 'Unknown',
         carrier: 'Unknown',
-        language: event.context?.locale || 'en',
+        language: event.context?.locale,
         api_properties: {},
       }));
 

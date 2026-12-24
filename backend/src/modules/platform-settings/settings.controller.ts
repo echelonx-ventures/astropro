@@ -53,6 +53,15 @@ export class SettingsController {
     return this.settings.legalText(page as LegalPage);
   }
 
+  @Get('settings/texts/:language')
+  @Public()
+  @SkipThrottle()
+  @ApiOperation({ summary: 'Texts in the words of this site, over those that come with the website' })
+  texts(@Param('language') language: string) {
+    if (!this.settings.languages().includes(language)) throw new NotFoundException('This language is not offered here');
+    return this.settings.texts(language);
+  }
+
   @Get('settings/pages/:slug')
   @Public()
   @SkipThrottle()

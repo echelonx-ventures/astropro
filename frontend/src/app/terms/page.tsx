@@ -1,11 +1,15 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { EmailLink, getCompany, LegalPage } from '@/components/layout/legal-page';
+import { getT } from '@/lib/server/language';
 
-export const metadata: Metadata = {
-  title: 'Terms of Service',
-  description: 'The rules for using the platform, booking consultants and offering consultations.',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return {
+    title: t('Terms of Service'),
+    description: t('The rules for using the platform, booking consultants and offering consultations.'),
+  };
+}
 
 export default async function TermsPage() {
   const { site, legalName, law, topics, hasAstrology } = await getCompany();

@@ -8,9 +8,9 @@ export interface Column {
   /**
    * lines: a text for each line. link: a page of this site or an address elsewhere.
    * code: made from the name once and then never changed, because data refers to it.
-   * slug: part of a web address. currency, countries: official codes; none can be in two entries.
+   * slug: part of a web address. currency, language, countries: official codes; none can be in two entries.
    */
-  type: 'text' | 'long' | 'lines' | 'choice' | 'boolean' | 'color' | 'image' | 'link' | 'code' | 'slug' | 'number' | 'currency' | 'countries';
+  type: 'text' | 'long' | 'lines' | 'choice' | 'boolean' | 'color' | 'image' | 'link' | 'code' | 'slug' | 'number' | 'currency' | 'language' | 'countries';
   isRequired?: boolean;
   options?: string[];
   /** For numbers. */
@@ -33,7 +33,7 @@ const MAX_ITEMS = 50;
 const MAX_LINES = 50;
 /** The API takes requests of up to 100 KB. */
 const MAX_BYTES = 90_000;
-const UNIQUE = new Set<Column['type']>(['code', 'slug', 'currency', 'countries']);
+const UNIQUE = new Set<Column['type']>(['code', 'slug', 'currency', 'language', 'countries']);
 const LONGEST: Partial<Record<Column['type'], number>> = { long: 20_000, link: 500 };
 
 function columnProblem(column: Column, value: unknown): string | null {
@@ -57,7 +57,8 @@ function columnProblem(column: Column, value: unknown): string | null {
   }
   const longest = LONGEST[type] ?? 300;
   if (typeof value !== 'string' || !value.trim() || value.length > longest) return `${label} must be text of up to ${longest} characters`;
-  if (type === 'choice' || type === 'currency') return options!.includes(value) ? null : `${label} ${type === 'currency' ? `cannot be ${value}` : `must be one of: ${options!.join(', ')}`}`;
+  if (type === 'currency' || type === 'language') return options!.includes(value) ? null : `${label} cannot be ${value}`;
+  if (type === 'choice') return options!.includes(value) ? null : `${label} must be one of: ${options!.join(', ')}`;
   if (type === 'color') return COLOR.test(value) ? null : `${label} must be a colour such as #1d4ed8`;
   if (type === 'image') return IMAGE.test(value) ? null : `${label} has to be uploaded`;
   if (type === 'link') return LINK.test(value) ? null : `${label} must be a page such as /pricing, or an address that starts with https://`;

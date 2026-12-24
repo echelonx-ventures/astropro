@@ -15,12 +15,15 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Loader2 } from 'lucide-react';
+import { useT } from '@/lib/i18n/use-t';
+import { humanize } from '@/lib/utils/format';
 
 type ChartStyle = 'north' | 'south' | 'western';
 
 const PLANET_ORDER = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn', 'Uranus', 'Neptune', 'Pluto'];
 
 export default function AstrologyPage() {
+  const t = useT();
   const { user } = useAuth();
   const isStaff = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'; // Only they can change it.
   const [style, setStyle] = useState<ChartStyle>('north');
@@ -60,7 +63,7 @@ export default function AstrologyPage() {
       setWestern(w);
       setBazi(b);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to compute charts');
+      setError(t.message(e instanceof Error ? e.message : 'Failed to compute charts'));
     } finally {
       setLoading(false);
     }
@@ -79,7 +82,7 @@ export default function AstrologyPage() {
       const reading = await astrologyApi.tarotDraw('three-card', seed, tarotQuestion || undefined);
       setTarot(reading);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Tarot draw failed');
+      setError(t.message(e instanceof Error ? e.message : 'Tarot draw failed'));
     } finally {
       setLoading(false);
     }
@@ -107,10 +110,10 @@ export default function AstrologyPage() {
         canvas.width = w;
         canvas.height = h;
         const ctx = canvas.getContext('2d');
-        if (!ctx) return fail('Canvas is not supported in this browser');
+        if (!ctx) return fail(t('Canvas is not supported in this browser'));
         ctx.drawImage(source, 0, 0, w, h);
         canvas.toBlob(
-          (blob) => (blob ? done(blob) : fail('Could not convert the file to an image')),
+          (blob) => (blob ? done(blob) : fail(t('Could not convert the file to an image'))),
           'image/jpeg',
           0.9,
         );
@@ -125,7 +128,7 @@ export default function AstrologyPage() {
         }
         const img = new Image();
         img.onload = () => draw(img, img.naturalWidth, img.naturalHeight);
-        img.onerror = () => fail('Could not read the image file');
+        img.onerror = () => fail(t('Could not read the image file'));
         img.src = objectUrl;
         return;
       }
@@ -138,12 +141,12 @@ export default function AstrologyPage() {
           video.currentTime = Math.min(0.1, video.duration / 2 || 0);
         };
         video.onseeked = () => draw(video, video.videoWidth, video.videoHeight);
-        video.onerror = () => fail('Could not read the video file');
+        video.onerror = () => fail(t('Could not read the video file'));
         video.src = objectUrl;
         return;
       }
 
-      fail('Unsupported file type. Choose an image or a video.');
+      fail(t('Unsupported file type. Choose an image or a video.'));
     });
 
   const analyzeFile = async (file: File) => {
@@ -159,7 +162,7 @@ export default function AstrologyPage() {
           .join(', '),
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Face photo reading failed');
+      setError(t.message(e instanceof Error ? e.message : 'Face photo reading failed'));
     } finally {
       setLoading(false);
     }
@@ -178,7 +181,7 @@ export default function AstrologyPage() {
           .join(', '),
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Palm photo reading failed');
+      setError(t.message(e instanceof Error ? e.message : 'Palm photo reading failed'));
     } finally {
       setLoading(false);
     }
@@ -198,7 +201,7 @@ export default function AstrologyPage() {
         }
       }, 0);
     } catch {
-      setError('Camera access was denied or is not available.');
+      setError(t('Camera access was denied or is not available.'));
     }
   };
 
@@ -211,7 +214,7 @@ export default function AstrologyPage() {
   const captureFrame = async () => {
     const video = videoRef.current;
     if (!video || !video.videoWidth) {
-      setError('Camera is not ready yet');
+      setError(t('Camera is not ready yet'));
       return;
     }
     const canvas = document.createElement('canvas');
@@ -233,7 +236,7 @@ export default function AstrologyPage() {
   const capturePalmFrame = async () => {
     const video = videoRef.current;
     if (!video || !video.videoWidth) {
-      setError('Camera is not ready yet');
+      setError(t('Camera is not ready yet'));
       return;
     }
     const canvas = document.createElement('canvas');
@@ -268,7 +271,7 @@ export default function AstrologyPage() {
       });
       setFace(reading);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Face reading failed');
+      setError(t.message(e instanceof Error ? e.message : 'Face reading failed'));
     } finally {
       setLoading(false);
     }
@@ -290,7 +293,7 @@ export default function AstrologyPage() {
       });
       setPalm(reading);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Palm reading failed');
+      setError(t.message(e instanceof Error ? e.message : 'Palm reading failed'));
     } finally {
       setLoading(false);
     }
@@ -327,21 +330,21 @@ export default function AstrologyPage() {
     <SiteHeader />
     <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
       <header className="mb-6">
-        <h1 className="text-2xl font-bold sm:text-3xl">Astrology</h1>
+        <h1 className="text-2xl font-bold sm:text-3xl">{t('Astrology')}</h1>
         <p className="text-sm text-muted-foreground">
-          Free Vedic, Western and Chinese (BaZi) charts, tarot, face and palm readings.
+          {t('Free Vedic, Western and Chinese (BaZi) charts, tarot, face and palm readings.')}
         </p>
       </header>
 
       <Card className="mb-6">
         <CardHeader>
-          <CardTitle>Birth Details</CardTitle>
+          <CardTitle>{t('Birth Details')}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
             {(['year', 'month', 'day', 'hour', 'minute'] as const).map((field) => (
               <div key={field}>
-                <Label htmlFor={field} className="capitalize">{field}</Label>
+                <Label htmlFor={field}>{t(humanize(field))}</Label>
                 <Input
                   id={field}
                   type="number"
@@ -352,7 +355,7 @@ export default function AstrologyPage() {
             ))}
             <Button onClick={compute} disabled={loading}>
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Compute
+              {t('Compute')}
             </Button>
           </div>
           {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
@@ -361,12 +364,12 @@ export default function AstrologyPage() {
 
       <Tabs defaultValue="charts" className="space-y-4">
         <TabsList className="h-auto flex-wrap justify-start">
-          <TabsTrigger value="charts">Charts</TabsTrigger>
-          <TabsTrigger value="bazi">BaZi (Chinese)</TabsTrigger>
-          <TabsTrigger value="tarot">Tarot</TabsTrigger>
-          <TabsTrigger value="face">Face Reading</TabsTrigger>
-          <TabsTrigger value="palm">Palm Reading</TabsTrigger>
-          {isStaff && <TabsTrigger value="config">Settings</TabsTrigger>}
+          <TabsTrigger value="charts">{t('Charts')}</TabsTrigger>
+          <TabsTrigger value="bazi">{t('BaZi (Chinese)')}</TabsTrigger>
+          <TabsTrigger value="tarot">{t('Tarot')}</TabsTrigger>
+          <TabsTrigger value="face">{t('Face Reading')}</TabsTrigger>
+          <TabsTrigger value="palm">{t('Palm Reading')}</TabsTrigger>
+          {isStaff && <TabsTrigger value="config">{t('Settings')}</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="charts" className="space-y-4">
@@ -378,7 +381,7 @@ export default function AstrologyPage() {
                 size="sm"
                 onClick={() => setStyle(s)}
               >
-                {s === 'north' ? 'North Indian' : s === 'south' ? 'South Indian' : 'Western Wheel'}
+                {s === 'north' ? t('North Indian') : s === 'south' ? t('South Indian') : t('Western Wheel')}
               </Button>
             ))}
           </div>
@@ -388,7 +391,7 @@ export default function AstrologyPage() {
               input={birth}
               ascendantSign={ascSign}
               houses={housesBySign(western)}
-              title="North Indian (D1)"
+              title={t('North Indian (D1)')}
             />
           )}
           {western && style === 'south' && (
@@ -396,7 +399,7 @@ export default function AstrologyPage() {
               input={birth}
               ascendantSign={ascSign}
               houses={housesBySign(western)}
-              title="South Indian (Rashi)"
+              title={t('South Indian (Rashi)')}
             />
           )}
           {western && style === 'western' && (
@@ -407,19 +410,19 @@ export default function AstrologyPage() {
             <div className="grid gap-3 sm:grid-cols-3">
               <Card>
                 <CardContent className="pt-4">
-                  <div className="text-xs text-muted-foreground">Sun Sign (tropical)</div>
+                  <div className="text-xs text-muted-foreground">{t('Sun Sign (tropical)')}</div>
                   <div className="text-lg font-semibold">{western.sunSign}</div>
                 </CardContent>
               </Card>
               <Card>
                 <CardContent className="pt-4">
-                  <div className="text-xs text-muted-foreground">Moon Sign (tropical)</div>
+                  <div className="text-xs text-muted-foreground">{t('Moon Sign (tropical)')}</div>
                   <div className="text-lg font-semibold">{western.moonSign}</div>
                 </CardContent>
               </Card>
               <Card>
                 <CardContent className="pt-4">
-                  <div className="text-xs text-muted-foreground">Ascendant</div>
+                  <div className="text-xs text-muted-foreground">{t('Ascendant')}</div>
                   <div className="text-lg font-semibold">{western.ascendantSign}</div>
                 </CardContent>
               </Card>
@@ -434,7 +437,7 @@ export default function AstrologyPage() {
                 {(['year', 'month', 'day', 'hour'] as const).map((p) => (
                   <Card key={p}>
                     <CardContent className="pt-4 text-center">
-                      <div className="text-xs uppercase text-muted-foreground">{p} pillar</div>
+                      <div className="text-xs uppercase text-muted-foreground">{t('{name} pillar', { name: t(humanize(p)) })}</div>
                       <div className="mt-1 text-xl font-bold">
                         {bazi[p].stem} {bazi[p].branch}
                       </div>
@@ -447,9 +450,9 @@ export default function AstrologyPage() {
               <Card>
                 <CardContent className="pt-4">
                   <div className="text-sm">
-                    <span className="font-semibold">Day Master:</span> {bazi.dayMaster.stem} ({bazi.dayMaster.element}, {bazi.dayMaster.polarity})
+                    <span className="font-semibold">{t('Day Master:')}</span> {bazi.dayMaster.stem} ({bazi.dayMaster.element}, {bazi.dayMaster.polarity})
                     {' · '}
-                    <span className="font-semibold">Zodiac:</span> {bazi.zodiacAnimal}
+                    <span className="font-semibold">{t('Zodiac:')}</span> {bazi.zodiacAnimal}
                   </div>
                 </CardContent>
               </Card>
@@ -460,13 +463,13 @@ export default function AstrologyPage() {
         <TabsContent value="tarot" className="space-y-4">
           <div className="flex gap-2">
             <Input
-              placeholder="Ask a question (optional)"
+              placeholder={t('Ask a question (optional)')}
               value={tarotQuestion}
               onChange={(e) => setTarotQuestion(e.target.value)}
             />
             <Button onClick={drawTarot} disabled={loading}>
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Draw
+              {t('Draw')}
             </Button>
           </div>
           {tarot && (
@@ -505,33 +508,33 @@ export default function AstrologyPage() {
               />
               <span className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-4 text-sm font-medium hover:bg-accent">
                 {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Upload image or video
+                {t('Upload image or video')}
               </span>
             </label>
             {cameraActive ? (
               <Button onClick={captureFrame} disabled={loading}>
-                Capture frame
+                {t('Capture frame')}
               </Button>
             ) : (
               <Button variant="outline" onClick={startCamera}>
-                Use camera
+                {t('Use camera')}
               </Button>
             )}
             {cameraActive && (
               <Button variant="outline" onClick={stopCamera}>
-                Stop camera
+                {t('Stop camera')}
               </Button>
             )}
             <Button onClick={readFace} disabled={loading}>
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Read Face (sample features)
+              {t('Read Face (sample features)')}
             </Button>
           </div>
           {cameraActive && (
             <video ref={videoRef} autoPlay playsInline muted className="max-h-72 w-full rounded-md border" />
           )}
           {faceExtracted && (
-            <p className="text-xs text-muted-foreground">Detected features — {faceExtracted}</p>
+            <p className="text-xs text-muted-foreground">{t('Detected features — {faceExtracted}', { faceExtracted })}</p>
           )}
           {face && (
             <Card>
@@ -552,10 +555,10 @@ export default function AstrologyPage() {
                   ))}
                 </div>
                 <div className="text-xs">
-                  <span className="font-semibold">Strengths:</span> {face.strengths.join(' ')}
+                  <span className="font-semibold">{t('Strengths:')}</span> {face.strengths.join(' ')}
                 </div>
                 <div className="text-xs">
-                  <span className="font-semibold">Cautions:</span> {face.cautions.join(' ')}
+                  <span className="font-semibold">{t('Cautions:')}</span> {face.cautions.join(' ')}
                 </div>
               </CardContent>
             </Card>
@@ -577,33 +580,33 @@ export default function AstrologyPage() {
               />
               <span className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-4 text-sm font-medium hover:bg-accent">
                 {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Upload palm image or video
+                {t('Upload palm image or video')}
               </span>
             </label>
             {cameraActive ? (
               <Button onClick={capturePalmFrame} disabled={loading}>
-                Capture frame
+                {t('Capture frame')}
               </Button>
             ) : (
               <Button variant="outline" onClick={startCamera}>
-                Use camera
+                {t('Use camera')}
               </Button>
             )}
             {cameraActive && (
               <Button variant="outline" onClick={stopCamera}>
-                Stop camera
+                {t('Stop camera')}
               </Button>
             )}
             <Button onClick={readPalm} disabled={loading}>
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Read Palm (sample features)
+              {t('Read Palm (sample features)')}
             </Button>
           </div>
           {cameraActive && (
             <video ref={videoRef} autoPlay playsInline muted className="max-h-72 w-full rounded-md border" />
           )}
           {palmExtracted && (
-            <p className="text-xs text-muted-foreground">Detected features — {palmExtracted}</p>
+            <p className="text-xs text-muted-foreground">{t('Detected features — {palmExtracted}', { palmExtracted })}</p>
           )}
           {palm && (
             <Card>
@@ -624,10 +627,10 @@ export default function AstrologyPage() {
                   ))}
                 </div>
                 <div className="text-xs">
-                  <span className="font-semibold">Strengths:</span> {palm.strengths.join(' ')}
+                  <span className="font-semibold">{t('Strengths:')}</span> {palm.strengths.join(' ')}
                 </div>
                 <div className="text-xs">
-                  <span className="font-semibold">Cautions:</span> {palm.cautions.join(' ')}
+                  <span className="font-semibold">{t('Cautions:')}</span> {palm.cautions.join(' ')}
                 </div>
               </CardContent>
             </Card>

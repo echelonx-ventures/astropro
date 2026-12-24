@@ -102,6 +102,7 @@ export class UsersService {
       role: user.role,
       status: user.status,
       timezone: user.timezone,
+      /** null: not chosen yet. */
       locale: user.locale,
       currency: this.platformSettings.currencyCodes().includes(user.currency) ? user.currency : this.platformSettings.defaultCurrency(user.country),
       country: user.country,

@@ -24,3 +24,9 @@ it('names fields only in the starter data', () => {
 it('prefers a currency only in the starter data', () => {
   expect(filesWith(/['"`](USD|EUR|GBP|INR)['"`]|_usd\b/i)).toEqual(['modules/platform-settings/starter-data.ts']);
 });
+
+/** Nor its own languages. English is only what the texts in the code are written in. */
+it('prefers a language only in the starter data', () => {
+  expect(filesWith(/(locale|language)\w*['"]?\s*(:|=|\|\||\?\?)\s*['"`][a-z]{2}(-[A-Z]{2})?['"`]/)).toEqual([]);
+  expect(readFileSync(join(__dirname, '../prisma/schema.prisma'), 'utf8')).not.toMatch(/locale.*@default/);
+});

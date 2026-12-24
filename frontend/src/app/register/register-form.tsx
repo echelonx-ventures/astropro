@@ -8,6 +8,7 @@ import { CountrySelect, countryProblem } from '@/components/country-select';
 import { guessCountry } from '@/lib/guess-country';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { homePathForRole, safeCallbackUrl } from '@/lib/constants/roles';
+import { useT } from '@/lib/i18n/use-t';
 
 const inputClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-base sm:text-sm';
 
@@ -15,12 +16,13 @@ const inputClass = 'h-10 w-full rounded-md border border-input bg-background px-
 const PASSWORD_RULE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/;
 
 export function RegisterForm() {
+  const t = useT();
   const router = useRouter();
   const callbackUrl = safeCallbackUrl(useSearchParams().get('callbackUrl'));
   const { register } = useAuth();
   const served = useSiteSettings()?.countries ?? [];
   const [country, setCountry] = useState('');
-  const problem = country ? countryProblem(country, served) : null;
+  const problem = country ? countryProblem(country, served, t) : null;
 
   // Only the browser knows it.
   useEffect(() => setCountry(guessCountry()), []);
@@ -35,7 +37,7 @@ export function RegisterForm() {
     setError(null);
 
     if (!PASSWORD_RULE.test(text('password'))) {
-      setError('Use at least 8 characters with an uppercase letter, a lowercase letter, a number and one of @$!%*?&.');
+      setError(t('Use at least 8 characters with an uppercase letter, a lowercase letter, a number and one of @$!%*?&.'));
       return;
     }
 
@@ -47,6 +49,7 @@ export function RegisterForm() {
         email: text('email').trim(),
         password: text('password'),
         country: text('country') || undefined,
+        locale: t.language,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         consentTerms: form.has('consentTerms'),
         consentPrivacy: form.has('consentPrivacy'),
@@ -54,7 +57,7 @@ export function RegisterForm() {
       router.replace(callbackUrl ?? homePathForRole('USER'));
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Registration failed');
+      setError(t.message(err instanceof Error ? err.message : 'Registration failed'));
     } finally {
       setLoading(false);
     }
@@ -73,26 +76,26 @@ export function RegisterForm() {
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-2">
             <label htmlFor="firstName" className="text-sm font-medium">
-              First name
+              {t('First name')}
             </label>
             <input id="firstName" name="firstName" type="text" autoComplete="given-name" required className={inputClass} />
           </div>
           <div className="space-y-2">
             <label htmlFor="lastName" className="text-sm font-medium">
-              Last name
+              {t('Last name')}
             </label>
             <input id="lastName" name="lastName" type="text" autoComplete="family-name" required className={inputClass} />
           </div>
         </div>
         <div className="space-y-2">
           <label htmlFor="email" className="text-sm font-medium">
-            Email
+            {t('Email')}
           </label>
           <input id="email" name="email" type="email" autoComplete="email" required className={inputClass} />
         </div>
         <div className="space-y-2">
           <label htmlFor="password" className="text-sm font-medium">
-            Password
+            {t('Password')}
           </label>
           <input
             id="password"
@@ -105,12 +108,12 @@ export function RegisterForm() {
             className={inputClass}
           />
           <p id="password-help" className="text-xs text-muted-foreground">
-            At least 8 characters, with upper and lower case letters, a number and one of @$!%*?&amp;
+            {t('At least 8 characters, with upper and lower case letters, a number and one of @$!%*?&')}
           </p>
         </div>
         <div className="space-y-2">
           <label htmlFor="country" className="text-sm font-medium">
-            Country
+            {t('Country')}
           </label>
           <CountrySelect
             id="country"
@@ -124,25 +127,19 @@ export function RegisterForm() {
             aria-describedby="country-help"
           />
           <p id="country-help" role="status" className="text-sm">
-            {problem && `${problem} You can still create an account.`}
+            {problem && t('{problem} You can still create an account.', { problem })}
           </p>
         </div>
         <label className="flex items-start gap-2 text-sm">
           <input name="consentTerms" type="checkbox" required className="mt-1" />
           <span>
-            I am at least 18 years old and accept the{' '}
-            <Link href="/terms" target="_blank" className="underline">
-              Terms of Service
-            </Link>
+            {t.rich('I am at least 18 years old and accept the <1>Terms of Service</1>', [<Link href="/terms" target="_blank" className="underline" />])}
           </span>
         </label>
         <label className="flex items-start gap-2 text-sm">
           <input name="consentPrivacy" type="checkbox" required className="mt-1" />
           <span>
-            I accept the{' '}
-            <Link href="/privacy" target="_blank" className="underline">
-              Privacy Policy
-            </Link>
+            {t.rich('I accept the <1>Privacy Policy</1>', [<Link href="/privacy" target="_blank" className="underline" />])}
           </span>
         </label>
         <button
@@ -150,18 +147,14 @@ export function RegisterForm() {
           disabled={loading}
           className="h-10 w-full rounded-md bg-primary text-sm font-medium text-primary-foreground disabled:opacity-50"
         >
-          {loading ? 'Creating account…' : 'Create account'}
+          {loading ? t('Creating account…') : t('Create account')}
         </button>
       </form>
 
       <p className="text-center text-sm text-muted-foreground">
-        Already have an account?{' '}
-        <Link
+        {t.rich('Already have an account? <1>Sign in</1>', [<Link
           href={callbackUrl ? `/login?callbackUrl=${encodeURIComponent(callbackUrl)}` : '/login'}
-          className="underline"
-        >
-          Sign in
-        </Link>
+          className="underline" />])}
       </p>
     </>
   );

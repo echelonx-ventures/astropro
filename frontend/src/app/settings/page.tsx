@@ -33,6 +33,7 @@ import { Loader2, User as UserIcon, Shield, Key, Bell, Trash2, Save, Eye, EyeOff
 import { cn } from '@/lib/utils/cn';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
+import { useT } from '@/lib/i18n/use-t';
 
 const SELECT = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm';
 
@@ -45,6 +46,7 @@ interface FormErrors {
 }
 
 export default function SettingsPage() {
+  const t = useT();
   const { user, isLoading: authLoading, refreshUser } = useAuth();
   const site = useSiteSettings();
   const googleSignIn = site?.googleSignIn;
@@ -79,11 +81,11 @@ export default function SettingsPage() {
     if (error) {
       const description =
         error === 'oauth_in_use'
-          ? 'That Google account is already connected to another user'
-          : 'Google was not connected. Please try again.';
-      toast({ title: 'Error', description, variant: 'destructive' });
+          ? t('That Google account is already connected to another user')
+          : t('Google was not connected. Please try again.');
+      toast({ title: t('Error'), description, variant: 'destructive' });
     } else {
-      toast({ title: 'Success', description: 'Google is connected. You can now sign in with it.' });
+      toast({ title: t('Success'), description: t('Google is connected. You can now sign in with it.') });
     }
     window.history.replaceState(null, '', '/settings');
   }, []);
@@ -100,18 +102,18 @@ export default function SettingsPage() {
 
   const validateProfile = () => {
     const newErrors: FormErrors = {};
-    if (!firstName.trim()) newErrors.firstName = 'First name is required';
-    if (!lastName.trim()) newErrors.lastName = 'Last name is required';
+    if (!firstName.trim()) newErrors.firstName = t('First name is required');
+    if (!lastName.trim()) newErrors.lastName = t('Last name is required');
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
   const validateSecurity = () => {
     const newErrors: FormErrors = {};
-    if (!currentPassword) newErrors.currentPassword = 'Current password is required';
+    if (!currentPassword) newErrors.currentPassword = t('Current password is required');
     const problem = newPassword && passwordProblem(newPassword);
     if (problem) newErrors.newPassword = problem;
-    if (newPassword !== confirmPassword) newErrors.confirmPassword = 'Passwords do not match';
+    if (newPassword !== confirmPassword) newErrors.confirmPassword = t('Passwords do not match');
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -122,11 +124,11 @@ export default function SettingsPage() {
       setIsSaving(true);
       await authApi.updateProfile({ firstName, lastName, timezone, currency, country: country || undefined });
       await refreshUser();
-      toast({ title: 'Success', description: 'Profile updated successfully' });
+      toast({ title: t('Success'), description: t('Profile updated successfully') });
     } catch (error) {
       toast({
-        title: 'Error',
-        description: error instanceof Error ? error.message : 'Failed to update profile',
+        title: t('Error'),
+        description: t.message(error instanceof Error ? error.message : 'Failed to update profile'),
         variant: 'destructive',
       });
     } finally {
@@ -137,20 +139,20 @@ export default function SettingsPage() {
   const handleSecuritySave = async () => {
     if (!validateSecurity()) return;
     if (!newPassword) {
-      toast({ title: 'Error', description: 'Enter a new password to change it', variant: 'destructive' });
+      toast({ title: t('Error'), description: t('Enter a new password to change it'), variant: 'destructive' });
       return;
     }
     try {
       setIsSaving(true);
       await authApi.changePassword(currentPassword, newPassword);
-      toast({ title: 'Success', description: 'Password changed. Your other devices were signed out.' });
+      toast({ title: t('Success'), description: t('Password changed. Your other devices were signed out.') });
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
     } catch (error) {
       toast({
-        title: 'Error',
-        description: error instanceof Error ? error.message : 'Failed to change password',
+        title: t('Error'),
+        description: t.message(error instanceof Error ? error.message : 'Failed to change password'),
         variant: 'destructive',
       });
     } finally {
@@ -166,7 +168,7 @@ export default function SettingsPage() {
         await authApi.disableTwoFactor(twoFactorCode);
         await refreshUser();
         setBackupCodes(null);
-        toast({ title: 'Success', description: 'Two-factor authentication is off' });
+        toast({ title: t('Success'), description: t('Two-factor authentication is off') });
       } else {
         const result = await authApi.regenerateBackupCodes(twoFactorCode);
         setBackupCodes(result.backupCodes);
@@ -175,8 +177,8 @@ export default function SettingsPage() {
       setTwoFactorCode('');
     } catch (error) {
       toast({
-        title: 'Error',
-        description: error instanceof Error ? error.message : 'Something went wrong',
+        title: t('Error'),
+        description: t.message(error instanceof Error ? error.message : 'Something went wrong'),
         variant: 'destructive',
       });
     } finally {
@@ -199,30 +201,30 @@ export default function SettingsPage() {
       <main className="mx-auto max-w-4xl flex-1 px-4 py-8 w-full">
         <div className="w-full">
           <div className="mb-8">
-            <h1 className="text-3xl font-bold">Settings</h1>
-            <p className="text-muted-foreground mt-2">Manage your account preferences and security</p>
+            <h1 className="text-3xl font-bold">{t('Settings')}</h1>
+            <p className="text-muted-foreground mt-2">{t('Manage your account preferences and security')}</p>
           </div>
 
           <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as 'profile' | 'security' | 'notifications' | 'danger')} className="w-full">
             <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-4">
-              <TabsTrigger value="profile"><UserIcon className="mr-2 h-4 w-4" />Profile</TabsTrigger>
-              <TabsTrigger value="security"><Shield className="mr-2 h-4 w-4" />Security</TabsTrigger>
-              <TabsTrigger value="notifications"><Bell className="mr-2 h-4 w-4" />Notifications</TabsTrigger>
-              <TabsTrigger value="danger"><Trash2 className="mr-2 h-4 w-4" />Danger Zone</TabsTrigger>
+              <TabsTrigger value="profile"><UserIcon className="mr-2 h-4 w-4" />{t('Profile')}</TabsTrigger>
+              <TabsTrigger value="security"><Shield className="mr-2 h-4 w-4" />{t('Security')}</TabsTrigger>
+              <TabsTrigger value="notifications"><Bell className="mr-2 h-4 w-4" />{t('Notifications')}</TabsTrigger>
+              <TabsTrigger value="danger"><Trash2 className="mr-2 h-4 w-4" />{t('Danger Zone')}</TabsTrigger>
             </TabsList>
 
             <TabsContent value="profile" className="mt-6 space-y-6">
               <Card>
                 <CardHeader>
-                  <CardTitle>Profile Information</CardTitle>
-                  <CardDescription>Update your personal information</CardDescription>
+                  <CardTitle>{t('Profile Information')}</CardTitle>
+                  <CardDescription>{t('Update your personal information')}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-6">
                   <AvatarPicker />
                   <Separator />
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
-                      <Label htmlFor="firstName">First Name</Label>
+                      <Label htmlFor="firstName">{t('First Name')}</Label>
                       <Input
                         id="firstName"
                         value={firstName}
@@ -232,7 +234,7 @@ export default function SettingsPage() {
                       {errors.firstName && <p className="text-sm text-destructive">{errors.firstName}</p>}
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="lastName">Last Name</Label>
+                      <Label htmlFor="lastName">{t('Last Name')}</Label>
                       <Input
                         id="lastName"
                         value={lastName}
@@ -243,35 +245,35 @@ export default function SettingsPage() {
                     </div>
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="email">Email</Label>
+                    <Label htmlFor="email">{t('Email')}</Label>
                     <Input id="email" type="email" value={user.email} disabled />
-                    <p className="text-xs text-muted-foreground">Email cannot be changed</p>
+                    <p className="text-xs text-muted-foreground">{t('Email cannot be changed')}</p>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
-                      <Label htmlFor="country">Country</Label>
+                      <Label htmlFor="country">{t('Country')}</Label>
                       <CountrySelect id="country" autoComplete="country" className={SELECT} served={site?.countries ?? []} value={country} onChange={(e) => setCountry(e.target.value)} />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="timezone">Timezone</Label>
+                      <Label htmlFor="timezone">{t('Timezone')}</Label>
                       <TimezoneSelect id="timezone" value={timezone} onChange={setTimezone} />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="currency">Currency</Label>
+                      <Label htmlFor="currency">{t('Currency')}</Label>
                       <select id="currency" className={SELECT} value={currency} onChange={(e) => setCurrency(e.target.value)}>
                         {site?.currencies.map(({ code }) => (
                           <option key={code} value={code}>
-                            {currencyName(code)}
+                            {currencyName(code, t.language)}
                           </option>
                         ))}
                       </select>
-                      <p className="text-xs text-muted-foreground">Used to filter prices. You pay in the currency of the consultant.</p>
+                      <p className="text-xs text-muted-foreground">{t('Used to filter prices. You pay in the currency of the consultant.')}</p>
                     </div>
                   </div>
                   <div className="flex justify-end pt-4 border-t">
                     <Button onClick={handleProfileSave} disabled={isSaving}>
                       <Save className="h-4 w-4 mr-2" />
-                      {isSaving ? 'Saving...' : 'Save Changes'}
+                      {isSaving ? t('Saving...') : t('Save Changes')}
                     </Button>
                   </div>
                 </CardContent>
@@ -281,12 +283,12 @@ export default function SettingsPage() {
             <TabsContent value="security" className="mt-6 space-y-6">
               <Card>
                 <CardHeader>
-                  <CardTitle>Change Password</CardTitle>
-                  <CardDescription>Update your password for security</CardDescription>
+                  <CardTitle>{t('Change Password')}</CardTitle>
+                  <CardDescription>{t('Update your password for security')}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-6">
                   <div className="space-y-2">
-                    <Label htmlFor="currentPassword">Current Password</Label>
+                    <Label htmlFor="currentPassword">{t('Current Password')}</Label>
                     <div className="relative">
                       <Input
                         id="currentPassword"
@@ -295,14 +297,14 @@ export default function SettingsPage() {
                         onChange={(e) => { setCurrentPassword(e.target.value); if (errors.currentPassword) setErrors({...errors, currentPassword: undefined}); }}
                         className={errors.currentPassword ? 'border-destructive focus:ring-destructive' : ''}
                       />
-                      <button type="button" aria-label={showCurrentPassword ? 'Hide the current password' : 'Show the current password'} onClick={() => setShowCurrentPassword(!showCurrentPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                      <button type="button" aria-label={showCurrentPassword ? t('Hide the current password') : t('Show the current password')} onClick={() => setShowCurrentPassword(!showCurrentPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
                         {showCurrentPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
                     </div>
                     {errors.currentPassword && <p className="text-sm text-destructive">{errors.currentPassword}</p>}
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="newPassword">New Password</Label>
+                    <Label htmlFor="newPassword">{t('New Password')}</Label>
                     <div className="relative">
                       <Input
                         id="newPassword"
@@ -311,14 +313,14 @@ export default function SettingsPage() {
                         onChange={(e) => { setNewPassword(e.target.value); if (errors.newPassword) setErrors({...errors, newPassword: undefined}); }}
                         className={errors.newPassword ? 'border-destructive focus:ring-destructive' : ''}
                       />
-                      <button type="button" aria-label={showNewPassword ? 'Hide the new password' : 'Show the new password'} onClick={() => setShowNewPassword(!showNewPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                      <button type="button" aria-label={showNewPassword ? t('Hide the new password') : t('Show the new password')} onClick={() => setShowNewPassword(!showNewPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
                         {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
                     </div>
                     {errors.newPassword && <p className="text-sm text-destructive">{errors.newPassword}</p>}
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="confirmPassword">Confirm New Password</Label>
+                    <Label htmlFor="confirmPassword">{t('Confirm New Password')}</Label>
                     <div className="relative">
                       <Input
                         id="confirmPassword"
@@ -327,7 +329,7 @@ export default function SettingsPage() {
                         onChange={(e) => { setConfirmPassword(e.target.value); if (errors.confirmPassword) setErrors({...errors, confirmPassword: undefined}); }}
                         className={errors.confirmPassword ? 'border-destructive focus:ring-destructive' : ''}
                       />
-                      <button type="button" aria-label={showConfirmPassword ? 'Hide the repeated password' : 'Show the repeated password'} onClick={() => setShowConfirmPassword(!showConfirmPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                      <button type="button" aria-label={showConfirmPassword ? t('Hide the repeated password') : t('Show the repeated password')} onClick={() => setShowConfirmPassword(!showConfirmPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
                         {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
                     </div>
@@ -336,7 +338,7 @@ export default function SettingsPage() {
                   <div className="flex justify-end pt-4 border-t">
                     <Button onClick={handleSecuritySave} disabled={isSaving || !newPassword}>
                       <Key className="h-4 w-4 mr-2" />
-                      {isSaving ? 'Saving...' : 'Change Password'}
+                      {isSaving ? t('Saving...') : t('Change Password')}
                     </Button>
                   </div>
                 </CardContent>
@@ -344,33 +346,33 @@ export default function SettingsPage() {
 
               <Card>
                 <CardHeader>
-                  <CardTitle>Two-Factor Authentication</CardTitle>
-                  <CardDescription>Add an extra layer of security to your account</CardDescription>
+                  <CardTitle>{t('Two-Factor Authentication')}</CardTitle>
+                  <CardDescription>{t('Add an extra layer of security to your account')}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="font-medium">Authenticator App</p>
-                      <p className="text-sm text-muted-foreground">Use Google Authenticator, Authy, or similar</p>
+                      <p className="font-medium">{t('Authenticator App')}</p>
+                      <p className="text-sm text-muted-foreground">{t('Use Google Authenticator, Authy, or similar')}</p>
                     </div>
                     {user.twoFactorEnabled ? (
-                      <Button variant="outline" onClick={() => setTwoFactorAction('disable')}>Disable</Button>
+                      <Button variant="outline" onClick={() => setTwoFactorAction('disable')}>{t('Disable')}</Button>
                     ) : (
-                      <Button asChild><Link href="/2fa-setup">Enable</Link></Button>
+                      <Button asChild><Link href="/2fa-setup">{t('Enable')}</Link></Button>
                     )}
                   </div>
                   {user.twoFactorEnabled && (
                     <div className="pt-4 border-t space-y-4">
                       <div className="flex items-center justify-between">
-                        <p className="text-sm text-muted-foreground">2FA is enabled</p>
-                        <Button variant="outline" size="sm" onClick={() => setTwoFactorAction('codes')}>New Backup Codes</Button>
+                        <p className="text-sm text-muted-foreground">{t('2FA is enabled')}</p>
+                        <Button variant="outline" size="sm" onClick={() => setTwoFactorAction('codes')}>{t('New Backup Codes')}</Button>
                       </div>
                       {twoFactorAction && (
                         <form onSubmit={handleTwoFactorAction} className="space-y-2">
                           <Label htmlFor="twoFactorCode">
                             {twoFactorAction === 'disable'
-                              ? 'To turn two-factor off, enter a code from your app or a backup code'
-                              : 'To replace your backup codes, enter a code from your app'}
+                              ? t('To turn two-factor off, enter a code from your app or a backup code')
+                              : t('To replace your backup codes, enter a code from your app')}
                           </Label>
                           <div className="flex gap-2">
                             <Input
@@ -381,7 +383,7 @@ export default function SettingsPage() {
                               maxLength={16}
                               autoFocus
                             />
-                            <Button type="submit" disabled={isSaving || twoFactorCode.trim().length < 6}>Confirm</Button>
+                            <Button type="submit" disabled={isSaving || twoFactorCode.trim().length < 6}>{t('Confirm')}</Button>
                           </div>
                         </form>
                       )}
@@ -394,8 +396,8 @@ export default function SettingsPage() {
               {/* Connected Accounts */}
               <Card>
                 <CardHeader>
-                  <CardTitle>Connected Accounts</CardTitle>
-                  <CardDescription>Link external accounts for easier sign-in</CardDescription>
+                  <CardTitle>{t('Connected Accounts')}</CardTitle>
+                  <CardDescription>{t('Link external accounts for easier sign-in')}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
@@ -409,8 +411,8 @@ export default function SettingsPage() {
                         </svg>
                       </div>
                       <div>
-                        <p className="font-medium">Google</p>
-                        <p className="text-sm text-muted-foreground">Sign in with your Google account</p>
+                        <p className="font-medium">{t('Google')}</p>
+                        <p className="text-sm text-muted-foreground">{t('Sign in with your Google account')}</p>
                       </div>
                     </div>
                     <Button
@@ -418,19 +420,19 @@ export default function SettingsPage() {
                       disabled={!googleSignIn}
                       onClick={() => window.location.href = `${API_URL}/auth/oauth/google?link=1`}
                     >
-                      Connect
+                      {t('Connect')}
                     </Button>
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    More providers coming soon (Apple, Microsoft, GitHub)
+                    {t('More providers coming soon (Apple, Microsoft, GitHub)')}
                   </p>
                 </CardContent>
               </Card>
 
               <Card className="border-destructive">
                 <CardHeader>
-                  <CardTitle className="text-destructive">Active Sessions</CardTitle>
-                  <CardDescription>Manage your active login sessions</CardDescription>
+                  <CardTitle className="text-destructive">{t('Active Sessions')}</CardTitle>
+                  <CardDescription>{t('Manage your active login sessions')}</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-3">
@@ -438,14 +440,14 @@ export default function SettingsPage() {
                       <div className="flex items-center gap-3">
                         <div className="p-2 bg-primary/10 rounded-lg"><Key className="h-4 w-4 text-primary" /></div>
                         <div>
-                          <p className="font-medium">Current Session</p>
-                          <p className="text-sm text-muted-foreground">This device • Active now</p>
+                          <p className="font-medium">{t('Current Session')}</p>
+                          <p className="text-sm text-muted-foreground">{t('This device • Active now')}</p>
                         </div>
                       </div>
-                      <Badge variant="success">Current</Badge>
+                      <Badge variant="success">{t('Current')}</Badge>
                     </div>
                     <p className="text-sm text-muted-foreground text-center">
-                      Session management coming soon
+                      {t('Session management coming soon')}
                     </p>
                   </div>
                 </CardContent>
@@ -455,17 +457,17 @@ export default function SettingsPage() {
             <TabsContent value="notifications" className="mt-6 space-y-6">
               <Card>
                 <CardHeader>
-                  <CardTitle>Notification Preferences</CardTitle>
-                  <CardDescription>Choose how you want to be notified</CardDescription>
+                  <CardTitle>{t('Notification Preferences')}</CardTitle>
+                  <CardDescription>{t('Choose how you want to be notified')}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-6">
                   <div className="space-y-4">
                     {[
-                      { title: 'Appointment Reminders', desc: 'Get reminded before your appointments', channels: ['email', 'push'] },
-                      { title: 'Booking Confirmations', desc: 'Confirmations when appointments are booked', channels: ['email', 'push'] },
-                      { title: 'Payment Receipts', desc: 'Receipts for successful payments', channels: ['email'] },
-                      { title: 'New Messages', desc: 'Notifications for new chat messages', channels: ['email', 'push', 'sms'] },
-                      { title: 'Marketing Updates', desc: 'Product updates and promotions', channels: ['email'] },
+                      { title: t('Appointment Reminders'), desc: t('Get reminded before your appointments'), channels: ['email', 'push'] },
+                      { title: t('Booking Confirmations'), desc: t('Confirmations when appointments are booked'), channels: ['email', 'push'] },
+                      { title: t('Payment Receipts'), desc: t('Receipts for successful payments'), channels: ['email'] },
+                      { title: t('New Messages'), desc: t('Notifications for new chat messages'), channels: ['email', 'push', 'sms'] },
+                      { title: t('Marketing Updates'), desc: t('Product updates and promotions'), channels: ['email'] },
                     ].map((item) => (
                       <div key={item.title} className="flex items-center justify-between p-4 bg-muted/50 rounded-lg">
                         <div>
@@ -481,7 +483,7 @@ export default function SettingsPage() {
                     ))}
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    Notification preference management coming soon
+                    {t('Notification preference management coming soon')}
                   </p>
                 </CardContent>
               </Card>

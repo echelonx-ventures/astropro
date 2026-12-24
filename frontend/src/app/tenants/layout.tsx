@@ -5,6 +5,7 @@ import { LayoutDashboard, Loader2, Network } from 'lucide-react';
 import { DashboardShell } from '@/components/layout/dashboard-shell';
 import { useAuth } from '@/components/providers/auth-provider';
 import { homePathForRole } from '@/lib/constants/roles';
+import { SourceLanguage } from '@/lib/i18n/use-t';
 
 export default function TenantsLayout({ children }: { children: ReactNode }) {
   const { user } = useAuth();
@@ -16,15 +17,17 @@ export default function TenantsLayout({ children }: { children: ReactNode }) {
     );
   }
   return (
-    <DashboardShell
-      title="Tenants"
-      home={homePathForRole(user.role)}
-      navigation={[
-        { name: 'Dashboard', href: homePathForRole(user.role), icon: LayoutDashboard },
-        { name: 'Tenants', href: '/tenants', icon: Network },
-      ]}
-    >
-      <main>{children}</main>
-    </DashboardShell>
+    <SourceLanguage>
+      <DashboardShell
+        title="Tenants"
+        home={homePathForRole(user.role)}
+        navigation={[
+          { name: 'Dashboard', href: homePathForRole(user.role), icon: LayoutDashboard },
+          { name: 'Tenants', href: '/tenants', icon: Network },
+        ]}
+      >
+        <main>{children}</main>
+      </DashboardShell>
+    </SourceLanguage>
   );
 }

@@ -1,13 +1,17 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { VerifyEmail } from './verify-email';
+import { getT } from '@/lib/server/language';
 
-export const metadata: Metadata = {
-  title: 'Confirm your email address',
-  robots: { index: false },
-  // The address of this page contains the secret from the email.
-  referrer: 'no-referrer',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return {
+    title: t('Confirm your email address'),
+    robots: { index: false },
+    // The address of this page contains the secret from the email.
+    referrer: 'no-referrer',
+  };
+}
 
 export default function VerifyEmailPage() {
   return (

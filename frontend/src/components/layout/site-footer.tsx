@@ -2,26 +2,28 @@
 
 import Link from 'next/link';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
+import { useT } from '@/lib/i18n/use-t';
 
 export function FooterLinks() {
+  const t = useT();
   return (
-    <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-4 gap-y-1">
+    <nav aria-label={t('Footer')} className="flex flex-wrap justify-center gap-x-4 gap-y-1">
       {useSiteSettings()?.footer.map(({ name, link }) => (
         <Link key={`${name} ${link}`} href={link} className="hover:underline">
           {name}
         </Link>
       ))}
       <Link href="/contact" className="hover:underline">
-        Contact
+        {t('Contact')}
       </Link>
       <Link href="/terms" className="hover:underline">
-        Terms
+        {t('Terms')}
       </Link>
       <Link href="/privacy" className="hover:underline">
-        Privacy
+        {t('Privacy')}
       </Link>
       <Link href="/refunds" className="hover:underline">
-        Cancellations and refunds
+        {t('Cancellations and refunds')}
       </Link>
     </nav>
   );

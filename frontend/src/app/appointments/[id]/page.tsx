@@ -47,15 +47,18 @@ import { Input } from '@/components/ui/input';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { Rating } from '@/components/rating';
-import { formatMoney } from '@/lib/utils/format';
+import { formatDateTime, formatLongDateTime, formatMoney, formatTime } from '@/lib/utils/format';
+import { mark } from '@/lib/i18n/translate';
+import { useT } from '@/lib/i18n/use-t';
 
 const GATEWAY_LABELS: Record<PaymentGateway, string> = {
-  STRIPE: 'Card (Stripe)',
-  RAZORPAY: 'UPI, card or net banking (Razorpay)',
-  PAYPAL: 'PayPal',
+  STRIPE: mark('Card (Stripe)'),
+  RAZORPAY: mark('UPI, card or net banking (Razorpay)'),
+  PAYPAL: mark('PayPal'),
 };
 
 export default function AppointmentDetail() {
+  const t = useT();
   const params = useParams();
   const router = useRouter();
   const { user } = useAuth();
@@ -92,7 +95,7 @@ export default function AppointmentDetail() {
     if (!paymentId) return;
     window.history.replaceState(null, '', window.location.pathname);
     if (query.has('cancelled')) {
-      toast({ title: 'Payment cancelled', description: 'You have not been charged. You can try again until the booking expires.' });
+      toast({ title: t('Payment cancelled'), description: t('You have not been charged. You can try again until the booking expires.') });
     } else {
       checkPayment(paymentId);
     }
@@ -105,8 +108,8 @@ export default function AppointmentDetail() {
     } catch (error) {
       console.error('Failed to fetch appointment:', error);
       toast({
-        title: 'Error',
-        description: 'Failed to load appointment details',
+        title: t('Error'),
+        description: t('Failed to load appointment details'),
         variant: 'destructive',
       });
       router.push('/appointments');
@@ -123,14 +126,14 @@ export default function AppointmentDetail() {
       setCancelling(true);
       const { refund } = await appointmentsApi.cancel(appointmentId, cancelReason, true);
       toast({
-        title: 'Appointment cancelled',
+        title: t('Appointment cancelled'),
         description:
           refund === 'REFUNDED'
-            ? 'Your payment has been refunded. It can take a few days to appear in your account.'
+            ? t('Your payment has been refunded. It can take a few days to appear in your account.')
             : refund === 'PROCESSING'
-              ? 'Your refund is on its way. We will notify you when it is done.'
+              ? t('Your refund is on its way. We will notify you when it is done.')
               : appointment?.paymentStatus === 'SUCCEEDED'
-                ? 'It was too late for a refund under the cancellation policy.'
+                ? t('It was too late for a refund under the cancellation policy.')
                 : undefined,
       });
       setShowCancelDialog(false);
@@ -139,8 +142,8 @@ export default function AppointmentDetail() {
     } catch (error: unknown) {
       const err = error as { data?: { message?: string } };
       toast({
-        title: 'Error',
-        description: err.data?.message || 'Failed to cancel appointment',
+        title: t('Error'),
+        description: t.message(err.data?.message || 'Failed to cancel appointment'),
         variant: 'destructive',
       });
     } finally {
@@ -163,7 +166,7 @@ export default function AppointmentDetail() {
       );
       setOpenSlots(slots.filter((slot) => slot.available));
     } catch {
-      toast({ title: 'Error', description: 'Failed to load available times', variant: 'destructive' });
+      toast({ title: t('Error'), description: t('Failed to load available times'), variant: 'destructive' });
     }
   };
 
@@ -173,8 +176,8 @@ export default function AppointmentDetail() {
       setRescheduling(true);
       await appointmentsApi.reschedule(appointmentId, newTime, Intl.DateTimeFormat().resolvedOptions().timeZone, rescheduleReason);
       toast({
-        title: 'Success',
-        description: 'Appointment rescheduled successfully',
+        title: t('Success'),
+        description: t('Appointment rescheduled successfully'),
       });
       setShowRescheduleDialog(false);
       setNewDate('');
@@ -184,8 +187,8 @@ export default function AppointmentDetail() {
     } catch (error: unknown) {
       const err = error as { data?: { message?: string } };
       toast({
-        title: 'Error',
-        description: err.data?.message || 'Failed to reschedule appointment',
+        title: t('Error'),
+        description: t.message(err.data?.message || 'Failed to reschedule appointment'),
         variant: 'destructive',
       });
     } finally {
@@ -202,7 +205,7 @@ export default function AppointmentDetail() {
       setSelectedGateway(available[0] ?? null);
     } catch {
       setShowPaymentDialog(false);
-      toast({ title: 'Error', description: 'Payment methods could not be loaded. Please try again.', variant: 'destructive' });
+      toast({ title: t('Error'), description: t('Payment methods could not be loaded. Please try again.'), variant: 'destructive' });
     }
   };
 
@@ -219,14 +222,14 @@ export default function AppointmentDetail() {
       setShowPaymentDialog(false);
       const paid = await openRazorpay(checkout.razorpay!, {
         site: site?.name,
-        description: `Consultation with ${appointment.consultant.displayName}`,
+        description: t('Consultation with {displayName}', { displayName: appointment.consultant.displayName }),
         email: user?.email,
       });
       if (paid) await checkPayment(checkout.paymentId);
     } catch (error: unknown) {
       toast({
-        title: 'Payment not started',
-        description: error instanceof Error ? error.message : 'Please try again.',
+        title: t('Payment not started'),
+        description: t.message(error instanceof Error ? error.message : 'Please try again.'),
         variant: 'destructive',
       });
       // It may turn out to be paid already, for example in another tab.
@@ -245,18 +248,18 @@ export default function AppointmentDetail() {
         result = await paymentsApi.confirm(paymentId);
       }
       if (result.status === 'SUCCEEDED') {
-        toast({ title: 'Payment received', description: 'Your appointment is confirmed.' });
+        toast({ title: t('Payment received'), description: t('Your appointment is confirmed.') });
       } else if (result.status === 'REFUNDED') {
-        toast({ title: 'Payment refunded', description: 'This payment was not needed, so we sent the money back.' });
+        toast({ title: t('Payment refunded'), description: t('This payment was not needed, so we sent the money back.') });
       } else if (result.status === 'FAILED') {
-        toast({ title: 'Payment failed', description: result.failureReason ?? 'You have not been charged.', variant: 'destructive' });
+        toast({ title: t('Payment failed'), description: result.failureReason ?? t('You have not been charged.'), variant: 'destructive' });
       } else {
-        toast({ title: 'Payment is being processed', description: 'We will notify you as soon as it is confirmed.' });
+        toast({ title: t('Payment is being processed'), description: t('We will notify you as soon as it is confirmed.') });
       }
     } catch (error: unknown) {
       toast({
-        title: 'We could not check your payment yet',
-        description: error instanceof Error ? error.message : 'Please reload this page in a minute.',
+        title: t('We could not check your payment yet'),
+        description: t.message(error instanceof Error ? error.message : 'Please reload this page in a minute.'),
         variant: 'destructive',
       });
     } finally {
@@ -275,7 +278,7 @@ export default function AppointmentDetail() {
         title: reviewTitle.trim() || undefined,
         comment: reviewComment.trim() || undefined,
       });
-      toast({ title: 'Success', description: 'Review submitted. Thank you!' });
+      toast({ title: t('Success'), description: t('Review submitted. Thank you!') });
       setShowReviewDialog(false);
       setReviewRating(5);
       setReviewTitle('');
@@ -283,8 +286,8 @@ export default function AppointmentDetail() {
     } catch (error: unknown) {
       const err = error as { data?: { message?: string } };
       toast({
-        title: 'Error',
-        description: err.data?.message || 'Failed to submit review',
+        title: t('Error'),
+        description: t.message(err.data?.message || 'Failed to submit review'),
         variant: 'destructive',
       });
     } finally {
@@ -295,33 +298,33 @@ export default function AppointmentDetail() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'PENDING':
-        return <Badge variant="warning">Pending</Badge>;
+        return <Badge variant="warning">{t('Pending')}</Badge>;
       case 'CONFIRMED':
-        return <Badge variant="success">Confirmed</Badge>;
+        return <Badge variant="success">{t('Confirmed')}</Badge>;
       case 'COMPLETED':
-        return <Badge variant="default">Completed</Badge>;
+        return <Badge variant="default">{t('Completed')}</Badge>;
       case 'CANCELLED':
-        return <Badge variant="destructive">Cancelled</Badge>;
+        return <Badge variant="destructive">{t('Cancelled')}</Badge>;
       case 'NO_SHOW':
-        return <Badge variant="destructive">No Show</Badge>;
+        return <Badge variant="destructive">{t('No show')}</Badge>;
       case 'RESCHEDULED':
-        return <Badge variant="warning">Rescheduled</Badge>;
+        return <Badge variant="warning">{t('Rescheduled')}</Badge>;
       default:
         return <Badge variant="outline">{status}</Badge>;
     }
   };
 
   const getPaymentStatusBadge = ({ paymentStatus: status, price }: Appointment) => {
-    if (price === 0) return <Badge variant="outline">Free</Badge>;
+    if (price === 0) return <Badge variant="outline">{t('Free')}</Badge>;
     switch (status) {
       case 'SUCCEEDED':
-        return <Badge variant="success">Paid</Badge>;
+        return <Badge variant="success">{t('Paid')}</Badge>;
       case 'PENDING':
-        return <Badge variant="warning">Not Paid</Badge>;
+        return <Badge variant="warning">{t('Not Paid')}</Badge>;
       case 'FAILED':
-        return <Badge variant="destructive">Failed</Badge>;
+        return <Badge variant="destructive">{t('Failed')}</Badge>;
       case 'REFUNDED':
-        return <Badge variant="destructive">Refunded</Badge>;
+        return <Badge variant="destructive">{t('Refunded')}</Badge>;
       default:
         return <Badge variant="outline">{status}</Badge>;
     }
@@ -347,9 +350,9 @@ export default function AppointmentDetail() {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <div className="text-center">
-          <h2 className="text-xl font-semibold mb-2">Appointment not found</h2>
+          <h2 className="text-xl font-semibold mb-2">{t('Appointment not found')}</h2>
           <Button asChild>
-            <Link href="/appointments">Back to Appointments</Link>
+            <Link href="/appointments">{t('Back to Appointments')}</Link>
           </Button>
         </div>
       </div>
@@ -364,14 +367,14 @@ export default function AppointmentDetail() {
         <div className="w-full">
           <Link href="/appointments" className="mb-4 inline-flex items-center gap-2 text-sm text-muted-foreground hover:underline">
             <ArrowLeft className="h-4 w-4" />
-            Back to Appointments
+            {t('Back to Appointments')}
           </Link>
           <div className="mb-8">
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
               <div>
                 <h1 className="text-3xl font-bold">{appointment.consultant.displayName}</h1>
                 <p className="text-muted-foreground mt-1">
-                  {format(new Date(appointment.scheduledAt), 'EEEE, MMMM d, yyyy')} at {format(new Date(appointment.scheduledAt), 'h:mm a')}
+                  {formatLongDateTime(appointment.scheduledAt)}
                 </p>
               </div>
               <div className="flex items-center gap-3">
@@ -385,34 +388,34 @@ export default function AppointmentDetail() {
             <div className="min-w-0 lg:col-span-2 space-y-6">
                   <Card>
                     <CardHeader>
-                      <CardTitle>Appointment Details</CardTitle>
+                      <CardTitle>{t('Appointment Details')}</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-4">
                       <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1">
-                          <p className="text-sm text-muted-foreground">Date & Time</p>
+                          <p className="text-sm text-muted-foreground">{t('Date & Time')}</p>
                           <p className="font-medium">
-                            {format(new Date(appointment.scheduledAt), 'EEEE, MMMM d, yyyy')} at {format(new Date(appointment.scheduledAt), 'h:mm a')}
+                            {formatLongDateTime(appointment.scheduledAt)}
                           </p>
                         </div>
                         <div className="space-y-1">
-                          <p className="text-sm text-muted-foreground">Duration</p>
-                          <p className="font-medium">{appointment.durationMinutes} minutes</p>
+                          <p className="text-sm text-muted-foreground">{t('Duration')}</p>
+                          <p className="font-medium">{t('{durationMinutes} minutes', { durationMinutes: appointment.durationMinutes })}</p>
                         </div>
                         <div className="space-y-1">
-                          <p className="text-sm text-muted-foreground">Timezone</p>
+                          <p className="text-sm text-muted-foreground">{t('Timezone')}</p>
                           {/* The times on this page are shown in it, wherever the booking was made. */}
-                          <p className="font-medium">{Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, ' ')}, as on this device</p>
+                          <p className="font-medium">{t('{timezone}, as on this device', { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, ' ') })}</p>
                         </div>
                         <div className="space-y-1">
-                          <p className="text-sm text-muted-foreground">Price</p>
+                          <p className="text-sm text-muted-foreground">{t('Price')}</p>
                           <p className="font-medium text-lg text-primary">{formatMoney(appointment.price, appointment.currency)}</p>
                         </div>
                       </div>
 
                       {appointment.notes && (
                         <div className="space-y-1 pt-4 border-t">
-                          <p className="text-sm text-muted-foreground">Notes</p>
+                          <p className="text-sm text-muted-foreground">{t('Notes')}</p>
                           <p className="whitespace-pre-wrap">{appointment.notes}</p>
                         </div>
                       )}
@@ -421,7 +424,7 @@ export default function AppointmentDetail() {
 
                   <Card>
                     <CardHeader>
-                      <CardTitle>Consultant Information</CardTitle>
+                      <CardTitle>{t('Consultant Information')}</CardTitle>
                     </CardHeader>
                     <CardContent>
                       <div className="flex items-start gap-4">
@@ -438,11 +441,11 @@ export default function AppointmentDetail() {
                             {appointment.consultant.verificationStatus === 'VERIFIED' && (
                               <Badge variant="success" className="flex items-center gap-1">
                                 <Shield className="h-3 w-3" />
-                                Verified
+                                {t('Verified')}
                               </Badge>
                             )}
                           </div>
-                          <p className="text-muted-foreground mb-2">{appointment.consultant.bio || 'No description available'}</p>
+                          <p className="text-muted-foreground mb-2">{appointment.consultant.bio || t('No description available')}</p>
                           <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
                             <Rating average={appointment.consultant.ratingAvg} count={appointment.consultant.ratingCount} />
                             <div className="flex items-center gap-1">
@@ -450,7 +453,7 @@ export default function AppointmentDetail() {
                               <span>{appointment.consultant.timezone}</span>
                             </div>
                             <div className="flex items-center gap-1">
-                              <span>{formatMoney(appointment.consultant.consultationFee, appointment.consultant.currency)} / {appointment.consultant.appointmentDurationMinutes} min session</span>
+                              <span>{t('{consultationFee} / {appointmentDurationMinutes} min session', { consultationFee: formatMoney(appointment.consultant.consultationFee, appointment.consultant.currency), appointmentDurationMinutes: appointment.consultant.appointmentDurationMinutes })}</span>
                             </div>
                           </div>
                         </div>
@@ -459,16 +462,16 @@ export default function AppointmentDetail() {
                   </Card>
                   <Card>
                     <CardHeader>
-                      <CardTitle>Documents</CardTitle>
+                      <CardTitle>{t('Documents')}</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-4">
                       <p className="text-muted-foreground">
-                        Something {appointment.consultant.displayName} should read first? Upload it, then choose Share.
+                        {t('Something {displayName} should read first? Upload it, then choose Share.', { displayName: appointment.consultant.displayName })}
                       </p>
                       <Button asChild variant="outline">
                         <Link href="/documents">
                           <FileText className="h-4 w-4 mr-2" />
-                          Upload and share documents
+                          {t('Upload and share documents')}
                         </Link>
                       </Button>
                     </CardContent>
@@ -478,7 +481,7 @@ export default function AppointmentDetail() {
             <div className="space-y-6">
               <Card>
                 <CardHeader>
-                  <CardTitle>Actions</CardTitle>
+                  <CardTitle>{t('Actions')}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {needsPayment && (
@@ -488,14 +491,12 @@ export default function AppointmentDetail() {
                       disabled={paying}
                     >
                       <CreditCard className="h-4 w-4 mr-2" />
-                      {paying ? 'Processing...' : `Pay ${formatMoney(appointment.price, appointment.currency)}`}
+                      {paying ? t('Processing...') : t('Pay {price}', { price: formatMoney(appointment.price, appointment.currency) })}
                     </Button>
                   )}
                   {needsPayment && appointment.paymentDueAt && (
                     <p className="text-sm text-muted-foreground">
-                      Pay by{' '}
-                      {new Date(appointment.paymentDueAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.
-                      After that, the time is released for others.
+                      {t('Pay by {date}. After that, the time is released for others.', { date: formatDateTime(appointment.paymentDueAt) })}
                     </p>
                   )}
 
@@ -507,7 +508,7 @@ export default function AppointmentDetail() {
                       disabled={rescheduling}
                     >
                       <Calendar className="h-4 w-4 mr-2" />
-                      Reschedule
+                      {t('Reschedule')}
                     </Button>
                   )}
 
@@ -519,14 +520,14 @@ export default function AppointmentDetail() {
                       disabled={cancelling}
                     >
                       <XCircle className="h-4 w-4 mr-2" />
-                      Cancel Appointment
+                      {t('Cancel Appointment')}
                     </Button>
                   )}
 
                   {appointment.status === 'CONFIRMED' && !needsPayment && (
                     <Button variant="outline" className="w-full" onClick={() => openVideoRoom(appointment.id)}>
                       <MessageSquare className="h-4 w-4 mr-2" />
-                      Join Video Call
+                      {t('Join Video Call')}
                     </Button>
                   )}
 
@@ -537,7 +538,7 @@ export default function AppointmentDetail() {
                       onClick={() => setShowReviewDialog(true)}
                     >
                       <Star className="h-4 w-4 mr-2" />
-                      Leave Review
+                      {t('Leave Review')}
                     </Button>
                   )}
                 </CardContent>
@@ -545,7 +546,7 @@ export default function AppointmentDetail() {
 
               <Card>
                 <CardHeader>
-                  <CardTitle>Appointment Timeline</CardTitle>
+                  <CardTitle>{t('Appointment Timeline')}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="space-y-4">
@@ -555,8 +556,8 @@ export default function AppointmentDetail() {
                         <div className="w-0.5 h-12 bg-muted" />
                       </div>
                       <div>
-                        <p className="text-sm text-muted-foreground">Created</p>
-                        <p className="font-medium">{format(new Date(appointment.createdAt), 'MMM d, yyyy h:mm a')}</p>
+                        <p className="text-sm text-muted-foreground">{t('Created')}</p>
+                        <p className="font-medium">{formatDateTime(appointment.createdAt)}</p>
                       </div>
                     </div>
 
@@ -567,8 +568,8 @@ export default function AppointmentDetail() {
                           <div className="w-0.5 h-12 bg-muted" />
                         </div>
                         <div>
-                          <p className="text-sm text-muted-foreground">Confirmed</p>
-                          <p className="font-medium">{format(new Date(appointment.updatedAt), 'MMM d, yyyy h:mm a')}</p>
+                          <p className="text-sm text-muted-foreground">{t('Confirmed')}</p>
+                          <p className="font-medium">{formatDateTime(appointment.updatedAt)}</p>
                         </div>
                       </div>
                     )}
@@ -579,8 +580,8 @@ export default function AppointmentDetail() {
                           <div className="w-2 h-2 rounded-full bg-green-500 mt-1" />
                         </div>
                         <div>
-                          <p className="text-sm text-muted-foreground">Completed</p>
-                          <p className="font-medium">{format(new Date(appointment.scheduledAt), 'MMM d, yyyy h:mm a')}</p>
+                          <p className="text-sm text-muted-foreground">{t('Completed')}</p>
+                          <p className="font-medium">{formatDateTime(appointment.scheduledAt)}</p>
                         </div>
                       </div>
                     )}
@@ -591,8 +592,8 @@ export default function AppointmentDetail() {
                           <div className="w-2 h-2 rounded-full bg-destructive mt-1" />
                         </div>
                         <div>
-                          <p className="text-sm text-muted-foreground">Cancelled</p>
-                          <p className="font-medium">{format(new Date(appointment.updatedAt), 'MMM d, yyyy h:mm a')}</p>
+                          <p className="text-sm text-muted-foreground">{t('Cancelled')}</p>
+                          <p className="font-medium">{formatDateTime(appointment.updatedAt)}</p>
                         </div>
                       </div>
                     )}
@@ -608,27 +609,27 @@ export default function AppointmentDetail() {
         <Dialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
           <DialogContent className="max-w-md">
             <DialogHeader>
-              <DialogTitle>Cancel Appointment</DialogTitle>
+              <DialogTitle>{t('Cancel Appointment')}</DialogTitle>
               <DialogDescription>
-                Are you sure you want to cancel this appointment? This action cannot be undone.
+                {t('Are you sure you want to cancel this appointment? This action cannot be undone.')}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
               {refundDue !== null && (
                 <p className="text-sm text-muted-foreground">
                   {refundDue
-                    ? 'You will get a full refund.'
-                    : 'The deadline for a refund has passed, so you will not get your money back.'}{' '}
+                    ? t('You will get a full refund.')
+                    : t('The deadline for a refund has passed, so you will not get your money back.')}{' '}
                   <Link href="/refunds" target="_blank" className="underline">
-                    Refund policy
+                    {t('Refund policy')}
                   </Link>
                 </p>
               )}
               <div className="space-y-2">
-                <Label htmlFor="cancelReason">Reason for cancellation</Label>
+                <Label htmlFor="cancelReason">{t('Reason for cancellation')}</Label>
                 <Textarea
                   id="cancelReason"
-                  placeholder="Please provide a reason..."
+                  placeholder={t('Please provide a reason...')}
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}
                   rows={3}
@@ -638,10 +639,10 @@ export default function AppointmentDetail() {
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowCancelDialog(false)}>
-                Keep Appointment
+                {t('Keep Appointment')}
               </Button>
               <Button variant="destructive" onClick={handleCancel} disabled={cancelling || !cancelReason.trim()}>
-                {cancelling ? 'Cancelling...' : 'Cancel Appointment'}
+                {cancelling ? t('Cancelling...') : t('Cancel Appointment')}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -652,17 +653,16 @@ export default function AppointmentDetail() {
         <Dialog open={showRescheduleDialog} onOpenChange={setShowRescheduleDialog}>
           <DialogContent className="max-w-md">
             <DialogHeader>
-              <DialogTitle>Reschedule Appointment</DialogTitle>
+              <DialogTitle>{t('Reschedule Appointment')}</DialogTitle>
             </DialogHeader>
             <div className="space-y-4 py-4">
               {refundDue === false && (
                 <p className="text-sm text-muted-foreground">
-                  The deadline for a refund has passed. You can still move the appointment, but you will not get your
-                  money back if you cancel it later.
+                  {t('The deadline for a refund has passed. You can still move the appointment, but you will not get your money back if you cancel it later.')}
                 </p>
               )}
               <div className="space-y-2">
-                <Label htmlFor="newDate">New Date</Label>
+                <Label htmlFor="newDate">{t('New Date')}</Label>
                 <Input
                   id="newDate"
                   type="date"
@@ -673,27 +673,27 @@ export default function AppointmentDetail() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="newTime">New Time</Label>
+                <Label htmlFor="newTime">{t('New Time')}</Label>
                 <Select value={newTime} onValueChange={setNewTime} disabled={!openSlots?.length}>
                   <SelectTrigger id="newTime">
                     <SelectValue
-                      placeholder={!newDate ? 'Choose a date first' : openSlots?.length === 0 ? 'No free times that day' : 'Select a time'}
+                      placeholder={!newDate ? t('Choose a date first') : openSlots?.length === 0 ? t('No free times that day') : t('Select a time')}
                     />
                   </SelectTrigger>
                   <SelectContent>
                     {openSlots?.map((slot) => (
                       <SelectItem key={slot.start} value={slot.start}>
-                        {format(new Date(slot.start), 'h:mm a')}
+                        {formatTime(slot.start)}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="rescheduleReason">Reason for rescheduling</Label>
+                <Label htmlFor="rescheduleReason">{t('Reason for rescheduling')}</Label>
                 <Textarea
                   id="rescheduleReason"
-                  placeholder="Please provide a reason..."
+                  placeholder={t('Please provide a reason...')}
                   value={rescheduleReason}
                   onChange={(e) => setRescheduleReason(e.target.value)}
                   rows={3}
@@ -703,10 +703,10 @@ export default function AppointmentDetail() {
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowRescheduleDialog(false)}>
-                Cancel
+                {t('Cancel')}
               </Button>
               <Button onClick={handleReschedule} disabled={rescheduling || !newDate || !newTime || !rescheduleReason.trim()}>
-                {rescheduling ? 'Rescheduling...' : 'Confirm Reschedule'}
+                {rescheduling ? t('Rescheduling...') : t('Confirm Reschedule')}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -717,27 +717,27 @@ export default function AppointmentDetail() {
         <Dialog open={showPaymentDialog} onOpenChange={setShowPaymentDialog}>
           <DialogContent className="max-w-md">
             <DialogHeader>
-              <DialogTitle>Payment</DialogTitle>
+              <DialogTitle>{t('Payment')}</DialogTitle>
             </DialogHeader>
             <div className="space-y-4 py-4">
               <div className="space-y-2">
-                <Label>Amount</Label>
+                <Label>{t('Amount')}</Label>
                 <p className="text-2xl font-bold text-primary">{formatMoney(appointment.price, appointment.currency)}</p>
               </div>
               <div className="space-y-2">
-                <Label>Payment Method</Label>
+                <Label>{t('Payment Method')}</Label>
                 {!gateways ? (
                   <Loader2 className="h-5 w-5 animate-spin" />
                 ) : gateways.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Online payment is not available at the moment.</p>
+                  <p className="text-sm text-muted-foreground">{t('Online payment is not available at the moment.')}</p>
                 ) : (
                   <Select value={selectedGateway ?? undefined} onValueChange={(v) => setSelectedGateway(v as PaymentGateway)}>
                     <SelectTrigger>
-                      <SelectValue placeholder="Select payment method" />
+                      <SelectValue placeholder={t('Select payment method')} />
                     </SelectTrigger>
                     <SelectContent>
                       {gateways.map((gateway) => (
-                        <SelectItem key={gateway} value={gateway}>{GATEWAY_LABELS[gateway]}</SelectItem>
+                        <SelectItem key={gateway} value={gateway}>{t(GATEWAY_LABELS[gateway])}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -746,10 +746,10 @@ export default function AppointmentDetail() {
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowPaymentDialog(false)}>
-                Cancel
+                {t('Cancel')}
               </Button>
               <Button onClick={handlePayment} disabled={paying || !selectedGateway}>
-                {paying ? 'Processing...' : 'Proceed to Payment'}
+                {paying ? t('Processing...') : t('Proceed to Payment')}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -760,14 +760,14 @@ export default function AppointmentDetail() {
         <Dialog open={showReviewDialog} onOpenChange={setShowReviewDialog}>
           <DialogContent className="max-w-md">
             <DialogHeader>
-              <DialogTitle>Leave a Review</DialogTitle>
+              <DialogTitle>{t('Leave a Review')}</DialogTitle>
               <DialogDescription>
-                Share your experience with {appointment.consultant?.displayName || 'the consultant'}.
+                {t('Share your experience with {name}.', { name: appointment.consultant?.displayName || t('the consultant') })}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
               <div className="space-y-2">
-                <Label>Rating</Label>
+                <Label>{t('Rating')}</Label>
                 <div className="flex gap-1">
                   {[1, 2, 3, 4, 5].map((star) => (
                     <button
@@ -775,7 +775,7 @@ export default function AppointmentDetail() {
                       type="button"
                       onClick={() => setReviewRating(star)}
                       className="p-1"
-                      aria-label={`${star} star${star > 1 ? 's' : ''}`}
+                      aria-label={t('{star} of 5 stars', { star })}
                     >
                       <Star
                         className={`h-7 w-7 ${
@@ -789,32 +789,32 @@ export default function AppointmentDetail() {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="review-title">Title (optional)</Label>
+                <Label htmlFor="review-title">{t('Title (optional)')}</Label>
                 <Input
                   id="review-title"
                   value={reviewTitle}
                   onChange={(e) => setReviewTitle(e.target.value)}
                   maxLength={120}
-                  placeholder="Sum up your experience"
+                  placeholder={t('Sum up your experience')}
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="review-comment">Comment (optional)</Label>
+                <Label htmlFor="review-comment">{t('Comment (optional)')}</Label>
                 <Textarea
                   id="review-comment"
                   value={reviewComment}
                   onChange={(e) => setReviewComment(e.target.value)}
                   maxLength={2000}
-                  placeholder="What went well? What could be better?"
+                  placeholder={t('What went well? What could be better?')}
                 />
               </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowReviewDialog(false)}>
-                Cancel
+                {t('Cancel')}
               </Button>
               <Button onClick={handleReview} disabled={submittingReview}>
-                {submittingReview ? 'Submitting...' : 'Submit Review'}
+                {submittingReview ? t('Submitting...') : t('Submit Review')}
               </Button>
             </DialogFooter>
           </DialogContent>

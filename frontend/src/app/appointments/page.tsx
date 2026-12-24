@@ -27,7 +27,6 @@ import {
 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { format, formatDistanceToNow } from 'date-fns';
 import { useRouter } from 'next/navigation';
 import { toast } from '@/components/ui/use-toast';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
@@ -36,10 +35,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { refundIfCancelled } from '@/lib/refund';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
-import { formatMoney } from '@/lib/utils/format';
+import { formatDateTime, formatMoney } from '@/lib/utils/format';
 import { useFields } from '@/lib/hooks/use-fields';
+import { useT } from '@/lib/i18n/use-t';
 
 export default function AppointmentsPage() {
+  const t = useT();
   const { nameOf } = useFields();
   const { user, isLoading: authLoading } = useAuth();
   const router = useRouter();
@@ -87,8 +88,8 @@ export default function AppointmentsPage() {
     } catch (error) {
       console.error('Failed to fetch appointments:', error);
       toast({
-        title: 'Error',
-        description: 'Failed to load appointments',
+        title: t('Error'),
+        description: t('Failed to load appointments'),
         variant: 'destructive',
       });
     } finally {
@@ -101,8 +102,8 @@ export default function AppointmentsPage() {
       setCancellingId(appointmentId);
       await appointmentsApi.cancel(appointmentId, cancelReason, true);
       toast({
-        title: 'Success',
-        description: 'Appointment cancelled successfully',
+        title: t('Success'),
+        description: t('Appointment cancelled successfully'),
       });
       setShowCancelDialog(false);
       setCancelReason('');
@@ -110,8 +111,8 @@ export default function AppointmentsPage() {
     } catch (error: unknown) {
       const err = error as { data?: { message?: string } };
       toast({
-        title: 'Error',
-        description: err.data?.message || 'Failed to cancel appointment',
+        title: t('Error'),
+        description: t.message(err.data?.message || 'Failed to cancel appointment'),
         variant: 'destructive',
       });
     } finally {
@@ -122,17 +123,17 @@ export default function AppointmentsPage() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'PENDING':
-        return <Badge variant="warning">Pending</Badge>;
+        return <Badge variant="warning">{t('Pending')}</Badge>;
       case 'CONFIRMED':
-        return <Badge variant="success">Confirmed</Badge>;
+        return <Badge variant="success">{t('Confirmed')}</Badge>;
       case 'COMPLETED':
-        return <Badge variant="default">Completed</Badge>;
+        return <Badge variant="default">{t('Completed')}</Badge>;
       case 'CANCELLED':
-        return <Badge variant="destructive">Cancelled</Badge>;
+        return <Badge variant="destructive">{t('Cancelled')}</Badge>;
       case 'NO_SHOW':
-        return <Badge variant="destructive">No Show</Badge>;
+        return <Badge variant="destructive">{t('No show')}</Badge>;
       case 'RESCHEDULED':
-        return <Badge variant="warning">Rescheduled</Badge>;
+        return <Badge variant="warning">{t('Rescheduled')}</Badge>;
       default:
         return <Badge variant="outline">{status}</Badge>;
     }
@@ -162,9 +163,9 @@ export default function AppointmentsPage() {
       <main className="mx-auto max-w-6xl flex-1 px-4 py-8 w-full">
         <div className="w-full">
           <div className="mb-8">
-            <h1 className="text-3xl font-bold">My Appointments</h1>
+            <h1 className="text-3xl font-bold">{t('My Appointments')}</h1>
             <p className="text-muted-foreground mt-2">
-              Manage your upcoming and past consultations
+              {t('Manage your upcoming and past consultations')}
             </p>
           </div>
 
@@ -175,11 +176,11 @@ export default function AppointmentsPage() {
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="upcoming">
                 <Calendar className="mr-2 h-4 w-4" />
-                Upcoming
+                {t('Upcoming')}
               </TabsTrigger>
               <TabsTrigger value="past">
                 <CheckCircle className="mr-2 h-4 w-4" />
-                Past
+                {t('Past')}
               </TabsTrigger>
             </TabsList>
             <TabsContent value={activeTab} className="mt-6">
@@ -205,20 +206,20 @@ export default function AppointmentsPage() {
                 {activeTab === 'upcoming' ? (
                   <>
                     <Calendar className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-                    <h3 className="text-lg font-semibold mb-2">No upcoming appointments</h3>
+                    <h3 className="text-lg font-semibold mb-2">{t('No upcoming appointments')}</h3>
                     <p className="text-muted-foreground mb-4">
-                      Book a consultation with an expert consultant
+                      {t('Book a consultation with an expert consultant')}
                     </p>
                     <Button asChild>
-                      <Link href="/consultants">Browse Consultants</Link>
+                      <Link href="/consultants">{t('Browse Consultants')}</Link>
                     </Button>
                   </>
                 ) : (
                   <>
                     <CheckCircle className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-                    <h3 className="text-lg font-semibold mb-2">No past appointments</h3>
+                    <h3 className="text-lg font-semibold mb-2">{t('No past appointments')}</h3>
                     <p className="text-muted-foreground mb-4">
-                      Your completed consultations will appear here
+                      {t('Your completed consultations will appear here')}
                     </p>
                   </>
                 )}
@@ -249,11 +250,11 @@ export default function AppointmentsPage() {
                         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">
                           <div className="flex items-center gap-2 text-sm">
                             <Calendar className="h-4 w-4 text-muted-foreground" />
-                            <span>{format(new Date(appointment.scheduledAt), 'MMM d, yyyy h:mm a')}</span>
+                            <span>{formatDateTime(appointment.scheduledAt)}</span>
                           </div>
                           <div className="flex items-center gap-2 text-sm">
                             <Clock className="h-4 w-4 text-muted-foreground" />
-                            <span>{appointment.durationMinutes} min</span>
+                            <span>{t('{durationMinutes} min', { durationMinutes: appointment.durationMinutes })}</span>
                           </div>
                           <div className="flex items-center gap-2">
                             <span className="font-medium text-lg">{formatMoney(appointment.price, appointment.currency)}</span>
@@ -261,7 +262,7 @@ export default function AppointmentsPage() {
                           <div className="flex gap-2">
                             <Button variant="outline" size="sm" onClick={() => router.push(`/appointments/${appointment.id}`)}>
                               <ArrowRight className="h-4 w-4 mr-1" />
-                              Details
+                              {t('Details')}
                             </Button>
                             {canCancel(appointment.status) && (
                               <Button
@@ -273,7 +274,7 @@ export default function AppointmentsPage() {
                                 }}
                               >
                                 <XCircle className="h-4 w-4 mr-1" />
-                                Cancel
+                                {t('Cancel')}
                               </Button>
                             )}
                           </div>
@@ -295,19 +296,19 @@ export default function AppointmentsPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    aria-label="Previous page"
+                    aria-label={t('Previous page')}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                     disabled={page === 1}
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </Button>
                   <span className="px-4 text-sm">
-                    Page {page} of {totalPages} ({total} appointments)
+                    {t('Page {page} of {totalPages} ({total} appointments)', { page, totalPages, total })}
                   </span>
                   <Button
                     variant="outline"
                     size="sm"
-                    aria-label="Next page"
+                    aria-label={t('Next page')}
                     onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                     disabled={page === totalPages}
                   >
@@ -326,27 +327,27 @@ export default function AppointmentsPage() {
         <Dialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
           <DialogContent className="max-w-md">
             <DialogHeader>
-              <DialogTitle>Cancel Appointment</DialogTitle>
+              <DialogTitle>{t('Cancel Appointment')}</DialogTitle>
               <DialogDescription>
-                Are you sure you want to cancel this appointment? This action cannot be undone.
+                {t('Are you sure you want to cancel this appointment? This action cannot be undone.')}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
               {refundDue !== null && (
                 <p className="text-sm text-muted-foreground">
                   {refundDue
-                    ? 'You will get a full refund.'
-                    : 'The deadline for a refund has passed, so you will not get your money back.'}{' '}
+                    ? t('You will get a full refund.')
+                    : t('The deadline for a refund has passed, so you will not get your money back.')}{' '}
                   <Link href="/refunds" target="_blank" className="underline">
-                    Refund policy
+                    {t('Refund policy')}
                   </Link>
                 </p>
               )}
               <div className="space-y-2">
-                <Label htmlFor="cancelReason">Reason for cancellation</Label>
+                <Label htmlFor="cancelReason">{t('Reason for cancellation')}</Label>
                 <Textarea
                   id="cancelReason"
-                  placeholder="Please provide a reason..."
+                  placeholder={t('Please provide a reason...')}
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}
                   rows={3}
@@ -356,10 +357,10 @@ export default function AppointmentsPage() {
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowCancelDialog(false)}>
-                Keep Appointment
+                {t('Keep Appointment')}
               </Button>
               <Button variant="destructive" onClick={() => handleCancel(cancellingId!)} disabled={cancellingId === null || !cancelReason.trim()}>
-                Cancel Appointment
+                {t('Cancel Appointment')}
               </Button>
             </DialogFooter>
           </DialogContent>

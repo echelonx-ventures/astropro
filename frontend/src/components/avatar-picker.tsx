@@ -6,6 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/use-toast';
 import { authApi } from '@/lib/api';
+import { useT } from '@/lib/i18n/use-t';
 
 const SIZE = 512;
 
@@ -36,6 +37,7 @@ async function toSquareJpeg(file: File): Promise<Blob> {
 }
 
 export function AvatarPicker() {
+  const t = useT();
   const { user, refreshUser } = useAuth();
   const input = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
@@ -46,11 +48,11 @@ export function AvatarPicker() {
     try {
       await change();
       await refreshUser();
-      toast({ title: 'Success', description: done });
+      toast({ title: t('Success'), description: done });
     } catch (error: unknown) {
       toast({
-        title: 'Error',
-        description: error instanceof Error ? error.message : 'Something went wrong',
+        title: t('Error'),
+        description: t.message(error instanceof Error ? error.message : 'Something went wrong'),
         variant: 'destructive',
       });
     } finally {
@@ -67,31 +69,31 @@ export function AvatarPicker() {
         </AvatarFallback>
       </Avatar>
       <div className="space-y-2">
-        <p className="text-sm text-muted-foreground">Profile picture. Everyone can see it.</p>
+        <p className="text-sm text-muted-foreground">{t('Profile picture. Everyone can see it.')}</p>
         <div className="flex flex-wrap gap-2">
           <input
             ref={input}
             type="file"
             accept="image/*"
             className="hidden"
-            aria-label="Choose a profile picture"
+            aria-label={t('Choose a profile picture')}
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = ''; // So that the same file can be chosen again.
-              if (file) save(async () => authApi.uploadAvatar(await toSquareJpeg(file)), 'Your picture was changed');
+              if (file) save(async () => authApi.uploadAvatar(await toSquareJpeg(file)), t('Your picture was changed'));
             }}
           />
           <Button variant="outline" size="sm" disabled={saving} onClick={() => input.current?.click()}>
-            {saving ? 'Saving...' : 'Change picture'}
+            {saving ? t('Saving...') : t('Change picture')}
           </Button>
           {user.avatarUrl && (
             <Button
               variant="ghost"
               size="sm"
               disabled={saving}
-              onClick={() => save(() => authApi.removeAvatar(), 'Your picture was removed')}
+              onClick={() => save(() => authApi.removeAvatar(), t('Your picture was removed'))}
             >
-              Remove
+              {t('Remove')}
             </Button>
           )}
         </div>

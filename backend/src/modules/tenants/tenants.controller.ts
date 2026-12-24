@@ -198,6 +198,12 @@ export class TenantsController {
     return this.tenants.listSettings(user, id);
   }
 
+  @Get(':id/texts/:language')
+  @ApiOperation({ summary: 'Its own texts in one language; PATCH the tenant with "texts" to change them' })
+  texts(@CurrentUser() user: Actor, @Id() id: string, @Param('language') language: string) {
+    return this.tenants.listTexts(user, id, language);
+  }
+
   @Post(':id/pictures')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_AVATAR_BYTES, files: 1 } }))

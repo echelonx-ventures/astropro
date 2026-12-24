@@ -11,23 +11,26 @@ import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { consultantsApi } from '@/lib/api';
 import { homePathForRole } from '@/lib/constants/roles';
+import { mark } from '@/lib/i18n/translate';
+import { useT } from '@/lib/i18n/use-t';
 
 const STATUS_TEXT = {
-  PENDING: 'We are reviewing your application. You will get a message as soon as it is decided.',
-  REJECTED: 'Your application was not approved. Correct it below and send it again.',
-  VERIFIED: 'You are approved. Customers can find and book you.',
+  PENDING: mark('We are reviewing your application. You will get a message as soon as it is decided.'),
+  REJECTED: mark('Your application was not approved. Correct it below and send it again.'),
+  VERIFIED: mark('You are approved. Customers can find and book you.'),
 };
 
 export default function ConsultantOnboardingPage() {
+  const t = useT();
   const { user, refreshUser } = useAuth();
   const query = useQuery({ queryKey: ['consultant', 'application'], queryFn: consultantsApi.getApplication });
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-4 py-8">
       <Link href={homePathForRole(user?.role)} className="text-sm text-muted-foreground hover:underline">
-        ← Back to your dashboard
+        {t('← Back to your dashboard')}
       </Link>
-      <PageHeader title="Become a consultant" description="Tell us about your work. We check every application by hand." />
+      <PageHeader title={t('Become a consultant')} description={t('Tell us about your work. We check every application by hand.')} />
 
       <DataView query={query}>
         {(application) => (
@@ -36,22 +39,22 @@ export default function ConsultantOnboardingPage() {
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center justify-between gap-4">
-                    Your application
+                    {t('Your application')}
                     <StatusBadge
                       status={application.verificationStatus}
-                      label={{ PENDING: 'In review', REJECTED: 'Not approved', VERIFIED: 'Approved' }[application.verificationStatus]}
+                      label={{ PENDING: t('In review'), REJECTED: t('Not approved'), VERIFIED: t('Approved') }[application.verificationStatus]}
                     />
                   </CardTitle>
-                  <CardDescription>{STATUS_TEXT[application.verificationStatus]}</CardDescription>
+                  <CardDescription>{t(STATUS_TEXT[application.verificationStatus])}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   {application.verificationStatus === 'REJECTED' && application.rejectionReason && (
                     <p className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm">
-                      <span className="font-medium">Reason:</span> {application.rejectionReason}
+                      <span className="font-medium">{t('Reason:')}</span> {application.rejectionReason}
                     </p>
                   )}
                   <Link href="/consultant/dashboard" className={buttonVariants({ variant: 'outline' })}>
-                    Go to the consultant area
+                    {t('Go to the consultant area')}
                   </Link>
                 </CardContent>
               </Card>
@@ -70,9 +73,9 @@ export default function ConsultantOnboardingPage() {
             {application && application.verificationStatus !== 'VERIFIED' && (
               <Card>
                 <CardHeader>
-                  <CardTitle>Identity and licence</CardTitle>
+                  <CardTitle>{t('Identity and licence')}</CardTitle>
                   <CardDescription>
-                    Send a photo ID, and your professional licence if your work needs one. We cannot approve you without them.
+                    {t('Send a photo ID, and your professional licence if your work needs one. We cannot approve you without them.')}
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
