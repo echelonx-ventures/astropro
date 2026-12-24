@@ -27,13 +27,6 @@ enum UserStatus {
   DELETED
 }
 
-enum ConsultantDomain {
-  LEGAL
-  ASTROLOGY
-  MEDICAL
-  EDUCATION
-}
-
 enum VerificationStatus {
   PENDING
   VERIFIED
@@ -432,7 +425,7 @@ model Consultant {
   id                         String             @id @default(uuid())
   tenantId                   String             @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
   userId                     String             @unique @map("user_id")
-  domain                     ConsultantDomain
+  domain                     String
   bio                        String?
   tagline                    String?
   yearsOfExperience          Int                @default(0) @map("years_of_experience")
@@ -554,7 +547,7 @@ model Appointment {
   bookingReference        String            @unique @map("booking_reference")
   consultantId            String            @map("consultant_id")
   userId                  String            @map("user_id")
-  domain                  ConsultantDomain
+  domain                  String
   status                  AppointmentStatus @default(PENDING)
   scheduledAt             DateTime          @map("scheduled_at")
   scheduledAtUserTz       DateTime          @map("scheduled_at_user_tz")
@@ -775,7 +768,7 @@ model AiChatSession {
   id           String            @id @default(uuid())
   tenantId     String            @default(dbgenerated("current_tenant_id()")) @map("tenant_id")
   userId       String            @map("user_id")
-  domain       ConsultantDomain
+  domain       String
   title        String?
   status       ChatSessionStatus @default(ACTIVE)
   messageCount Int               @default(0) @map("message_count")
@@ -812,7 +805,7 @@ model AiChatMessage {
 model PromptTemplate {
   id           String           @id @default(uuid())
   name         String           @unique
-  domain       ConsultantDomain
+  domain       String
   systemPrompt String           @map("system_prompt")
   variables    Json             @default("[]")
   version      Int              @default(1)

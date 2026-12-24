@@ -8,12 +8,17 @@ import { RedisService } from '../../redis/redis.service';
 import { permissionOf } from '../tenants/tenant-access.service';
 import { idsInPath } from '../../database/tenant-sites.service';
 import { platformServiceArea } from '../tenants/permissions';
+import { Item, listSummary } from './lists';
+import type { Field } from './starter-data';
 import { LEGAL_VERSION } from '../auth/legal-version';
 import { ADMIN_GROUPS, groupOf, LegalPage, SettingDefinition, SettingGroup, settingProblem, SETTINGS, TENANT_GROUPS } from './settings-catalog';
 
 const CHANGED_CHANNEL = 'settings:changed';
 /** In case a message from Redis got lost. */
 const RELOAD_MS = 60_000;
+
+/** Areas in which a tenant that decided nothing gets what the platform has. */
+const INHERITED = new Set<SettingGroup['area']>(['rules', 'fields']);
 
 interface Saved {
   values: Map<string, unknown>;
@@ -130,7 +135,7 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
     if (!setting || tenantId === MAIN_TENANT_ID) return this.platform.values.get(key);
     const { area } = groupOf(setting);
     const own = area && this.savedOf(tenantId).values.get(key);
-    return own ?? (area && area !== 'rules' ? undefined : this.platform.values.get(key));
+    return own ?? (area && !INHERITED.has(area) ? undefined : this.platform.values.get(key));
   }
 
   private tenantOfTheMoment() {
@@ -148,7 +153,8 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
   site() {
     const { name, company } = this.identityOf(this.tenantOfTheMoment());
     const { legalName, address, phone, contactEmail, law, complaintsOfficer } = company;
-    const value = (key: string) => this.valueOf(key) ?? SETTINGS.get(key)!.default ?? null;
+    const value = (key: string) => this.valueOrDefault(key);
+    const isShown = ({ link }: { link?: unknown }) => typeof link !== 'string' || this.hasPage(link);
     return {
       name,
       color: value('brand.color') as string | null,
@@ -156,8 +162,62 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
       logoHasName: value('brand.logo_has_name') as boolean,
       headline: value('brand.headline') as string,
       intro: value('brand.intro') as string,
+      design: {
+        font: value('design.font') as string,
+        headingFont: value('design.heading_font') as string,
+        corners: value('design.corners') as string,
+        mode: value('design.mode') as string,
+        homeLayout: value('design.home_layout') as string,
+        picture: value('design.picture') as string | null,
+      },
+      fields: this.fields(),
+      sections: (value('pages.sections') as Item[]).filter(({ isOn }) => isOn !== false),
+      menu: (value('pages.menu') as Item[]).filter(isShown),
+      footer: (value('pages.footer') as Item[]).filter(isShown),
       company: { legalName, address, phone, contactEmail, law, complaintsOfficer },
     };
+  }
+
+  private valueOrDefault(key: string): unknown {
+    return this.valueOf(key) ?? SETTINGS.get(key)!.default ?? null;
+  }
+
+  /** The fields that the tenant of the moment offers, in its order. */
+  fields(): Field[] {
+    return (this.valueOrDefault('fields.list') as Field[]).filter(({ isOn }) => isOn !== false);
+  }
+
+  fieldIds(): string[] {
+    return this.fields().map(({ id }) => id);
+  }
+
+  /** Refuses a field that is switched off, or does not have this function. */
+  requireField(id: string, use?: 'booking' | 'aiChat'): Field {
+    const field = this.fields().find((item) => item.id === id);
+    if (!field || (use && field[use] === false)) throw new BadRequestException('This is not offered here at the moment');
+    return field;
+  }
+
+  /** Also for one that is switched off by now; a removed one keeps its code. */
+  fieldName(id: string): string {
+    return (this.valueOrDefault('fields.list') as Field[]).find((item) => item.id === id)?.name ?? id;
+  }
+
+  hasTools(name: string): boolean {
+    return this.fields().some(({ tools }) => tools === name);
+  }
+
+  /** An own page of the tenant of the moment, if it is shown. */
+  page(slug: string): { title: string; text: string } | null {
+    const page = (this.valueOrDefault('pages.own') as Item[]).find((item) => item.slug === slug && item.isOn !== false);
+    return page ? { title: page.title as string, text: page.text as string } : null;
+  }
+
+  /** Whether a link of a menu leads somewhere. */
+  private hasPage(link: string): boolean {
+    if (/^\/astrology([/?#]|$)/.test(link)) return this.hasTools('astrology');
+    const own = /^\/pages\/([^/?#]+)/.exec(link);
+    return !own || this.page(own[1]) !== null;
   }
 
   /** The own text of a legal page, or null for the standard one, with the version that people accept. */
@@ -195,7 +255,7 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
     return groups.map((group) => ({
       ...group,
       settings: group.settings.map((setting) =>
-        this.describeSetting(setting, saved, !isMain && group.area === 'rules' ? this.platformValue(setting) : this.presetOf(setting)),
+        this.describeSetting(setting, saved, !isMain && INHERITED.has(group.area!) ? this.platformValue(setting) : this.presetOf(setting)),
       ),
     }));
   }
@@ -284,6 +344,7 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
   toLog({ type }: SettingDefinition, value: unknown): unknown {
     if (value === null) return value;
     if (type === 'secret') return '(secret)';
+    if (type === 'list') return listSummary(value);
     return type === 'long' ? `(${(value as string).length} characters)` : value;
   }
 

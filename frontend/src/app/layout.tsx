@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Inter } from 'next/font/google';
+import { Inter, Lora, Merriweather, Nunito, Poppins } from 'next/font/google';
 import { ThemeProvider } from '@/components/providers/theme-provider';
 import { QueryProvider } from '@/components/providers/query-provider';
 import { SiteGate } from '@/components/providers/site-gate';
@@ -13,6 +13,12 @@ import { getSite } from '@/lib/server/site';
 import '@/styles/globals.css';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
+// A site can choose these (lib/site-css.ts). A browser loads only those that a page uses.
+const poppins = Poppins({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-poppins', preload: false });
+const nunito = Nunito({ subsets: ['latin'], variable: '--font-nunito', preload: false });
+const lora = Lora({ subsets: ['latin'], variable: '--font-lora', preload: false });
+const merriweather = Merriweather({ subsets: ['latin'], weight: ['400', '700'], variable: '--font-merriweather', preload: false });
+const fonts = [inter, poppins, nunito, lora, merriweather].map(({ variable }) => variable).join(' ');
 
 export async function generateMetadata(): Promise<Metadata> {
   const site = await getSite();
@@ -40,13 +46,14 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const site = await getSite();
+  const mode = site?.design.mode;
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className={`${inter.variable} font-sans antialiased`}>
+    <html lang="en" className={fonts} suppressHydrationWarning>
+      <body className="font-sans antialiased">
         <a href="#main-content" className="skip-link">
           Skip to main content
         </a>
-        <ThemeProvider>
+        <ThemeProvider forcedTheme={mode === 'light' || mode === 'dark' ? mode : undefined}>
           <QueryProvider>
             <SiteGate initial={site}>
               <AuthProvider>

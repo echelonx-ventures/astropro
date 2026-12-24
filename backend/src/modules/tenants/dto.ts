@@ -27,6 +27,8 @@ export class CreateTenantDto {
   @IsOptional() @IsUUID() parentId?: string;
   @Trim() @IsString() @Length(2, 100) name: string;
   @Lower() @IsString() @Matches(SLUG, { message: SLUG_MESSAGE }) slug: string;
+  /** The name of a preset (starter-data.ts); without one it follows the platform. */
+  @IsOptional() @IsString() @MaxLength(50) preset?: string;
 }
 
 export class CompanyDto {

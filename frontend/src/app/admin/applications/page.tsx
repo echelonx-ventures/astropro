@@ -14,8 +14,10 @@ import type { PendingConsultant } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
 import { useStaff } from '@/lib/hooks/use-staff';
 import { formatDate, formatMoney, humanize } from '@/lib/utils/format';
+import { useFields } from '@/lib/hooks/use-fields';
 
 export default function ApplicationsPage() {
+  const { nameOf } = useFields();
   const mayDecide = useStaff().mayChange('consultants');
   const [page, setPage] = useState(1);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -68,7 +70,7 @@ export default function ApplicationsPage() {
                   </CardHeader>
                   <CardContent className="space-y-4 text-sm">
                     <div className="flex flex-wrap gap-2">
-                      <Badge>{humanize(consultant.domain)}</Badge>
+                      <Badge>{nameOf(consultant.domain)}</Badge>
                       {consultant.specialties.map((name) => (
                         <Badge key={name} variant="outline">
                           {name}

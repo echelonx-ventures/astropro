@@ -10,9 +10,10 @@ import { Label } from '@/components/ui/label';
 import { tenantsApi } from '@/lib/api';
 import { API_URL } from '@/lib/api-url';
 import type { Company, Tenant, TenantChanges } from '@/lib/api/tenants';
+import type { Item } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
 import { asTree, countryName, isAtLeast } from '@/lib/tenants';
-import { formatDate } from '@/lib/utils/format';
+import { formatDate, humanize } from '@/lib/utils/format';
 
 const FIELDS: Array<{ key: keyof Company; label: string; type?: string; max: number }> = [
   { key: 'legalName', label: 'Legal name', max: 200 },
@@ -171,6 +172,21 @@ const describe = ({ name, company, countries }: TenantChanges): Array<[string, s
   ...(countries ? [['Countries', countries.map(countryName).join(', ') || 'None'] as [string, string]] : []),
 ];
 
+/** Everything in it, as the person who approves is responsible for it. */
+function ProposedList({ items }: { items: Item[] }) {
+  return (
+    <ol className="space-y-2">
+      {items.map((item, index) => (
+        <li key={index}>
+          {Object.entries(item)
+            .map(([key, value]) => `${humanize(key)}: ${Array.isArray(value) ? value.join('; ') : value === true ? 'yes' : value === false ? 'no' : value}`)
+            .join('\n')}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function ProposedImage({ path }: { path: string }) {
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={API_URL + path} alt="The proposed picture" className="h-10 w-auto max-w-40 object-contain" />;
@@ -196,7 +212,7 @@ export function Proposals({ tenant }: { tenant: Tenant }) {
               <div key={label} className="flex gap-2">
                 <dt className="text-muted-foreground">{label}:</dt>
                 <dd className="max-h-60 min-w-0 overflow-y-auto whitespace-pre-wrap break-words">
-                  {value === null ? 'Back to the standard' : type === 'image' ? <ProposedImage path={String(value)} /> : typeof value === 'boolean' ? (value ? 'On' : 'Off') : value}
+                  {value === null ? 'Back to the standard' : type === 'image' ? <ProposedImage path={String(value)} /> : Array.isArray(value) ? <ProposedList items={value} /> : typeof value === 'boolean' ? (value ? 'On' : 'Off') : value}
                 </dd>
               </div>
             ))}

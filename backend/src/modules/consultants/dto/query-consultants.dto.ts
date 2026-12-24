@@ -23,7 +23,7 @@ export class QueryConsultantsDto {
   @Max(100)
   limit?: number = 20;
 
-  @ApiPropertyOptional({ description: 'Filter by domain', enum: ['LEGAL', 'ASTROLOGY', 'MEDICAL', 'EDUCATION'] })
+  @ApiPropertyOptional({ description: 'Filter by field' })
   @IsOptional()
   @IsString()
   @MaxLength(32)

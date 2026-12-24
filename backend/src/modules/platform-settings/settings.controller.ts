@@ -39,6 +39,7 @@ export class SettingsController {
       googleSignIn: Boolean(this.config.get('oauth.googleClientId') && this.config.get('oauth.googleClientSecret')),
       aiChat:
         Boolean(this.config.get('ai.openrouterApiKey') || this.config.get('ai.openaiApiKey')) &&
+        this.settings.fields().some((field) => field.aiChat !== false) &&
         (await this.settings.getBoolean('feature.enable_ai_chat', true)),
     };
   }
@@ -50,6 +51,16 @@ export class SettingsController {
   legal(@Param('page') page: string) {
     if (!LEGAL_PAGES.includes(page as LegalPage)) throw new NotFoundException();
     return this.settings.legalText(page as LegalPage);
+  }
+
+  @Get('settings/pages/:slug')
+  @Public()
+  @SkipThrottle()
+  @ApiOperation({ summary: 'A page that this site has written itself' })
+  page(@Param('slug') slug: string) {
+    const page = this.settings.page(slug);
+    if (!page) throw new NotFoundException('There is no such page');
+    return page;
   }
 
   @Get('admin/settings')

@@ -9,11 +9,13 @@ import { isAtLeast } from '@/lib/tenants';
 
 const NOTES: Record<ConfigurationArea, string> = {
   brand: 'What visitors see first. Changes show within some seconds.',
+  pages: 'What visitors find on this site. Changes show within some seconds.',
+  fields: 'Without a list of its own, a tenant has the fields of the platform. Consultants of a field that is off are not shown and cannot be booked.',
   legal: 'Every version is kept, and each customer’s consent says which one they accepted.',
   rules: 'What is not changed here follows the platform. Changes apply to new bookings and payments.',
 };
 
-/** The brand, legal texts or rules of one tenant. */
+/** One part of what a tenant decides about itself. */
 export function Configuration({ tenant, area }: { tenant: Tenant; area: ConfigurationArea }) {
   const query = useQuery({ queryKey: ['tenant-settings', tenant.id], queryFn: () => tenantsApi.settings(tenant.id) });
   const { level, limits } = tenant.can[area];
@@ -23,6 +25,7 @@ export function Configuration({ tenant, area }: { tenant: Tenant; area: Configur
       <p className="max-w-2xl text-sm text-muted-foreground">
         {NOTES[area]}
         {typeof limits.maxCommission === 'number' && ` The commission can be at most ${limits.maxCommission} percent.`}
+        {typeof limits.maxFields === 'number' && ` At most ${limits.maxFields} fields can be switched on.`}
       </p>
       <DataView query={query}>
         {(groups) =>
@@ -36,7 +39,7 @@ export function Configuration({ tenant, area }: { tenant: Tenant; area: Configur
                 saveLabel={isProposal ? 'Send for approval' : 'Save'}
                 savedText={isProposal ? 'Sent for approval' : `${group.title} saved`}
                 onSave={(settings) => tenantsApi.update(tenant.id, { settings })}
-                onUpload={(file) => tenantsApi.uploadLogo(tenant.id, file)}
+                onUpload={(file) => tenantsApi.addPicture(tenant.id, file)}
               />
             ))
         }

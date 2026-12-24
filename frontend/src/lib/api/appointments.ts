@@ -9,6 +9,8 @@ export const appointmentsApi = {
     scheduledAt: string;
     timezone: string;
     notes?: string;
+    /** To the questions of the field, in their order. */
+    answers?: string[];
   }): Promise<Appointment> {
     return toAppointment(await api.post('/appointments', data));
   },

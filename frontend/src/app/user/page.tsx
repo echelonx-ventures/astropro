@@ -16,6 +16,7 @@ import { appointmentsApi, documentsApi, paymentsApi } from '@/lib/api';
 import type { Appointment, Document } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
 import { formatDate, formatDateTime, formatMoney, humanize, saveFile } from '@/lib/utils/format';
+import { useFields } from '@/lib/hooks/use-fields';
 
 const PER_PAGE = 10;
 const SHORT_LIST = 5;
@@ -131,6 +132,7 @@ function Appointments() {
 }
 
 function AppointmentList({ title, empty, items }: { title: string; empty: string; items: Appointment[] }) {
+  const { nameOf } = useFields();
   return (
     <Card>
       <CardHeader>
@@ -144,7 +146,7 @@ function AppointmentList({ title, empty, items }: { title: string; empty: string
               <div>
                 <p className="font-medium">{appointment.consultant.displayName}</p>
                 <p className="text-sm text-muted-foreground">
-                  {humanize(appointment.consultant.domain)}, {formatDateTime(appointment.scheduledAt)},{' '}
+                  {nameOf(appointment.consultant.domain)}, {formatDateTime(appointment.scheduledAt)},{' '}
                   {appointment.durationMinutes} min
                 </p>
               </div>

@@ -251,6 +251,45 @@ describe('PlatformSettingsService', () => {
       expect(legal.map(({ text }) => text)).toEqual(['First', null]);
     });
 
+    it('has fields that follow the platform until a tenant has its own', async () => {
+      const { service, save } = await open();
+      const ids = (id: string) => at(id, () => service.fieldIds());
+      expect(await ids('a')).toHaveLength(4);
+      await save(MAIN, { 'fields.list': [{ id: 'TAX', name: 'Tax', booking: false }, { id: 'PETS', name: 'Pets', isOn: false }] });
+      expect([ids('a'), ids(MAIN)]).toEqual([['TAX'], ['TAX']]);
+      await save('a', { 'fields.list': [{ id: 'YOGA', name: 'Yoga', aiChat: false }] });
+      expect([ids('a'), ids('b')]).toEqual([['YOGA'], ['TAX']]);
+
+      expect(at('a', () => service.requireField('YOGA', 'booking')).name).toBe('Yoga');
+      for (const [id, field, use] of [['a', 'YOGA', 'aiChat'], ['a', 'TAX', undefined], ['b', 'TAX', 'booking'], ['b', 'PETS', undefined]] as const) {
+        expect(() => at(id, () => service.requireField(field, use))).toThrow('not offered');
+      }
+      expect(at('b', () => service.fieldName('PETS'))).toBe('Pets');
+    });
+
+    it('leaves out of the menus what is not there', async () => {
+      const { service, save } = await open();
+      const menu = (id: string) => at(id, () => service.site().menu.map(({ name }) => name));
+      expect(menu('a')).toContain('Astrology');
+      const own = { title: 'Story', slug: 'story', text: 'Hi' };
+      await save('a', { 'fields.list': [{ id: 'TAX', name: 'Tax' }], 'pages.menu': [{ name: 'Stars', link: '/astrology' }, { name: 'Story', link: '/pages/story' }, { name: 'Prices', link: '/pricing' }] });
+      expect(menu('a')).toEqual(['Prices']);
+      await save('a', { 'pages.own': [own] });
+      expect(menu('a')).toEqual(['Story', 'Prices']);
+      expect(at('a', () => service.page('story'))).toEqual({ title: 'Story', text: 'Hi' });
+      expect(at('b', () => service.page('story'))).toBeNull();
+      await save('a', { 'pages.own': [{ ...own, isOn: false }] });
+      expect(at('a', () => service.page('story'))).toBeNull();
+    });
+
+    it('never shows the pages or design of the platform at a tenant', async () => {
+      const { service, save } = await open();
+      await save(MAIN, { 'pages.sections': [{ kind: 'text', title: 'Ours' }], 'design.font': 'Lora' });
+      expect(at(MAIN, () => service.site())).toMatchObject({ sections: [{ title: 'Ours' }], design: { font: 'Lora' } });
+      expect(at('a', () => service.site()).design.font).toBe('Inter');
+      expect(JSON.stringify(at('a', () => service.site()).sections)).not.toContain('Ours');
+    });
+
     it('refuses what is no colour, and pictures that were not uploaded', async () => {
       const { service } = await open();
       for (const wrong of [{ 'brand.color': 'red' }, { 'brand.logo': 'https://elsewhere.test/a.png' }, { 'brand.logo': '/users/avatars/../x.png' }, { 'legal.terms': 'x'.repeat(30_001) }, { [KEY]: 'sk_x' }]) {

@@ -804,3 +804,105 @@ describe('brand, legal texts and rules', () => {
     expect(states).toEqual(['CANCELLED', 'PENDING']);
   });
 });
+
+describe('fields, pages and menus', () => {
+  const change = (user: string, id: string, settings: object) => call('patch', `/tenants/${id}`, { user }, { settings });
+  const consultant = async (tenantId: string, domain: string) => {
+    const userId = await person(tenantId, 'CONSULTANT');
+    return (await db.consultant.create({ data: { tenantId, userId, domain, hourlyRate: 10, consultationFee: 0, verificationStatus: 'VERIFIED' } })).id;
+  };
+  const tax = { id: 'TAX', name: 'Tax', questions: ['Which year?'], needsLicence: true };
+
+  it('offers a field that nobody programmed, from the list to the booking', async () => {
+    const [made, other] = [await tenant(), await tenant()];
+    const owner = await member(made.id);
+    expect((await change(owner.userId, made.id, { 'fields.list': [tax] })).status).toBe(200);
+    const expert = await consultant(made.id, 'TAX');
+    const lawyer = await consultant(made.id, 'LEGAL');
+    const customer = await person(made.id);
+
+    const list = async (host: string, query = '') => (await call('get', `/consultants${query}`, { host })).text;
+    expect(await list(made.host)).toContain(expert);
+    expect(await list(made.host)).not.toContain(lawyer);
+    expect(await list(made.host, '?domain=LEGAL')).not.toContain(lawyer);
+    expect((await call('get', `/consultants/${lawyer}`, { host: made.host })).status).toBe(404);
+    expect((await call('get', `/consultants/${expert}`, { host: made.host })).status).toBe(200);
+
+    const scheduledAt = new Date(Date.now() + 72 * HOUR);
+    scheduledAt.setUTCHours(10, 0, 0, 0);
+    await db.consultantAvailability.createMany({
+      data: [expert, lawyer].flatMap((consultantId) =>
+        Array.from({ length: 7 }, (_, dayOfWeek) => ({ tenantId: made.id, consultantId, dayOfWeek, startTime: new Date('1970-01-01T00:00:00Z'), endTime: new Date('1970-01-01T23:30:00Z') })),
+      ),
+    });
+    const book = (consultantId: string, more: object = {}) => call('post', '/appointments', { host: made.host, user: customer }, { consultantId, scheduledAt, ...more });
+    expect((await book(lawyer)).text).toContain('not offered here');
+    expect((await book(expert)).text).toContain('Please answer this: Which year?');
+    const booked = await book(expert, { answers: ['2025'] });
+    expect([booked.status, booked.text]).toEqual([201, expect.any(String)]);
+    expect(await db.appointment.findFirst({ where: { consultantId: expert } })).toMatchObject({ domain: 'TAX', notes: 'Which year?\n2025' });
+
+    // Applying asks for the licence, and only for fields that are there.
+    const application = { bio: 'x'.repeat(60), yearsOfExperience: 3, consultationFee: 10, currency: 'USD' };
+    const apply = (host: string, tenantUser: string, more: object) => call('post', '/consultants', { host, user: tenantUser }, { ...application, ...more });
+    const applicant = await person(made.id);
+    expect((await apply(made.host, applicant, { domain: 'LEGAL' })).text).toContain('not offered here');
+    expect((await apply(made.host, applicant, { domain: 'TAX' })).text).toContain('licence number');
+    expect((await apply(made.host, applicant, { domain: 'TAX', licenseNumber: '1' })).status).toBe(201);
+    expect((await apply(other.host, await person(other.id), { domain: 'TAX', licenseNumber: '1' })).text).toContain('not offered here');
+
+    // Switched off, it is gone for visitors, and the booking stays.
+    await change(owner.userId, made.id, { 'fields.list': [{ ...tax, isOn: false }] });
+    expect(await list(made.host)).not.toContain(expert);
+    expect((await book(expert, { answers: ['2025'] })).text).toContain('not offered here');
+    expect((await call('get', '/appointments', { host: made.host, user: customer })).text).toContain('TAX');
+  });
+
+  it('has the astrology tools only where a field uses them', async () => {
+    const made = await tenant();
+    const owner = await member(made.id);
+    expect((await call('get', '/astrology/tarot-deck', { host: made.host })).status).toBe(200);
+    await change(owner.userId, made.id, { 'fields.list': [tax] });
+    expect((await call('get', '/astrology/tarot-deck', { host: made.host })).status).toBe(404);
+  });
+
+  it('shows own pages at the own address only', async () => {
+    const [made, other] = [await tenant(), await tenant()];
+    const owner = await member(made.id);
+    await change(owner.userId, made.id, { 'pages.own': [{ title: 'Story', slug: 'story', text: 'Once' }], 'pages.menu': [{ name: 'Our story', link: '/pages/story' }] });
+    expect((await call('get', '/settings/pages/story', { host: made.host })).text).toContain('Once');
+    expect((await call('get', '/settings/pages/story', { host: other.host })).status).toBe(404);
+    expect((await call('get', '/settings', { host: made.host })).text).toContain('Our story');
+    expect((await call('get', '/settings', { host: other.host })).text).not.toContain('Our story');
+  });
+
+  it('keeps pages, fields and pictures behind their permissions', async () => {
+    const top = await tenant();
+    const made = await tenant(top.path, top.id);
+    const { userId } = await member(made.id);
+    const permit = (tenantId: string, area: string, data: object) => db.tenantPermission.updateMany({ where: { tenantId, area }, data });
+    const fields = (count: number) => ({ 'fields.list': Array.from({ length: count }, (_, i) => ({ id: `F${i}`, name: 'x' })) });
+    await permit(top.id, 'fields', { limits: { maxFields: 2 } });
+    expect((await change(userId, made.id, fields(3))).text).toContain('At most 2 fields');
+    expect((await change(userId, made.id, fields(2))).status).toBe(200);
+    await permit(made.id, 'fields', { level: 'VIEW' });
+    expect((await change(userId, made.id, fields(1))).status).toBe(403);
+    await permit(made.id, 'pages', { level: 'HIDDEN' });
+    expect((await change(userId, made.id, { 'pages.menu': [] })).status).toBe(403);
+
+    const upload = () => call('post', `/tenants/${made.id}/pictures`, { user: userId }).attach('file', Buffer.from('89504e470d0a1a0a00', 'hex'), 'a.png');
+    expect((await upload()).text).toMatch(/users\/avatars\/[a-f0-9]{32}\.png/);
+    await permit(made.id, 'brand', { level: 'VIEW' });
+    expect((await upload()).status).toBe(403);
+  });
+
+  it('starts a new tenant from a preset', async () => {
+    const boss = await person(MAIN_TENANT_ID, 'SUPER_ADMIN');
+    const names = JSON.parse((await call('get', '/tenants/presets', { user: boss })).text);
+    const create = (preset: string) => call('post', '/tenants', { user: boss }, { name: 'Preset', slug: `p-${randomUUID().slice(0, 8)}`, preset });
+    const { id } = JSON.parse((await create(names[0])).text);
+    const [saved] = await db.tenantSetting.findMany({ where: { tenantId: id, key: 'fields.list' } });
+    expect(saved.value).toHaveLength(1);
+    expect((await create('Nothing')).status).toBe(400);
+  });
+});

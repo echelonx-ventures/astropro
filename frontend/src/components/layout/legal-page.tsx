@@ -20,11 +20,14 @@ export function PublicPage({ title, children }: { title: string; children: React
 }
 
 /** The company behind this site. What is not filled in yet stands out, instead of leaving a gap. */
-export async function getCompany(): Promise<Required<Company> & { site: string }> {
+export async function getCompany(): Promise<Required<Company> & { site: string; topics: string; hasAstrology: boolean }> {
   const site = await getSite();
   const { legalName, address, phone, contactEmail, law, complaintsOfficer } = site?.company ?? {};
   return {
     site: site?.name || '[name]',
+    /** "legal and medical", for the standard texts. */
+    topics: new Intl.ListFormat('en', { type: 'conjunction' }).format((site?.fields ?? []).map(({ name }) => name.toLowerCase())),
+    hasAstrology: Boolean(site?.fields.some(({ tools }) => tools === 'astrology')),
     legalName: legalName || '[registered business name]',
     address: address || '[registered address]',
     contactEmail: contactEmail || '[contact email]',

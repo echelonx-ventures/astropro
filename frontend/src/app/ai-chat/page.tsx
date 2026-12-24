@@ -24,18 +24,19 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from '@/components/ui/use-toast';
 import { aiApi } from '@/lib/api';
-import type { AiSession, CreateSessionDto } from '@/lib/api/types';
+import type { AiSession } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
+import { useFields } from '@/lib/hooks/use-fields';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { cn } from '@/lib/utils/cn';
-import { errorMessage, humanize } from '@/lib/utils/format';
+import { errorMessage } from '@/lib/utils/format';
 
-const DOMAINS = ['LEGAL', 'ASTROLOGY', 'MEDICAL', 'EDUCATION'] as const;
 const PER_PAGE = 20;
 
 export default function AIChatPage() {
   const { user } = useAuth();
   const settings = useSiteSettings();
+  const { nameOf } = useFields();
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<AiSession | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -76,7 +77,7 @@ export default function AIChatPage() {
                 {({ items, pages }) =>
                   items.length === 0 ? (
                     <EmptyState title="No chats yet">
-                      <p className="mb-4">Ask a legal, astrology, medical or education question.</p>
+                      <p className="mb-4">Ask your first question.</p>
                       <Button onClick={() => setIsCreating(true)}>Start a chat</Button>
                     </EmptyState>
                   ) : (
@@ -95,7 +96,7 @@ export default function AIChatPage() {
                             >
                               <span className="block truncate font-medium">{session.title || 'New chat'}</span>
                               <span className="block text-xs text-muted-foreground">
-                                {humanize(session.domain)},{' '}
+                                {nameOf(session.domain)},{' '}
                                 {formatDistanceToNow(new Date(session.updatedAt), { addSuffix: true })}
                               </span>
                             </button>
@@ -169,6 +170,7 @@ function Chat({
   onAnswered: () => void;
   onDelete: () => void;
 }) {
+  const { nameOf } = useFields();
   const [draft, setDraft] = useState('');
   /** The question that is waiting for its answer. */
   const [asked, setAsked] = useState<string | null>(null);
@@ -209,7 +211,7 @@ function Chat({
         </Button>
         <div className="min-w-0 flex-1">
           <h2 className="truncate font-semibold">{session.title || 'New chat'}</h2>
-          <p className="text-sm text-muted-foreground">{humanize(session.domain)}</p>
+          <p className="text-sm text-muted-foreground">{nameOf(session.domain)}</p>
         </div>
         <Button variant="ghost" size="icon" aria-label="Delete this chat" onClick={onDelete}>
           <Trash2 className="h-4 w-4" />
@@ -276,10 +278,13 @@ function Chat({
 }
 
 function NewChat({ onClose, onCreated }: { onClose: () => void; onCreated: (session: AiSession) => void }) {
-  const [domain, setDomain] = useState<CreateSessionDto['domain'] | ''>('');
+  const { fields: all } = useFields();
+  const fields = all.filter((field) => field.aiChat !== false);
+  const [chosen, setDomain] = useState('');
+  const domain = chosen || (fields.length === 1 ? fields[0].id : '');
   const [title, setTitle] = useState('');
   const create = useAction(
-    async () => onCreated(await aiApi.createSession({ domain: domain || 'LEGAL', title: title.trim() || undefined })),
+    async () => onCreated(await aiApi.createSession({ domain, title: title.trim() || undefined })),
   );
 
   return (
@@ -298,14 +303,14 @@ function NewChat({ onClose, onCreated }: { onClose: () => void; onCreated: (sess
           <div className="space-y-4 py-4">
             <div className="space-y-2">
               <Label htmlFor="chat-domain">Field</Label>
-              <Select value={domain} onValueChange={(value) => setDomain(value as CreateSessionDto['domain'])}>
+              <Select value={domain} onValueChange={(value) => setDomain(value)}>
                 <SelectTrigger id="chat-domain">
                   <SelectValue placeholder="Choose a field" />
                 </SelectTrigger>
                 <SelectContent>
-                  {DOMAINS.map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {humanize(value)}
+                  {fields.map(({ id, name }) => (
+                    <SelectItem key={id} value={id}>
+                      {name}
                     </SelectItem>
                   ))}
                 </SelectContent>

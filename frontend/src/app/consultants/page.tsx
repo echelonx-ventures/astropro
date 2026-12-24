@@ -30,18 +30,13 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
+import { FieldBadge } from '@/components/field-badge';
+import { useFields } from '@/lib/hooks/use-fields';
 import { Rating } from '@/components/rating';
 import { cn } from '@/lib/utils/cn';
 import { formatMoney } from '@/lib/utils/format';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
-
-const DOMAINS = [
-  { value: 'LEGAL', label: 'Legal' },
-  { value: 'ASTROLOGY', label: 'Astrology' },
-  { value: 'MEDICAL', label: 'Medical' },
-  { value: 'EDUCATION', label: 'Education' },
-] as const;
 
 const SORT_OPTIONS = [
   { value: 'ratingAvg-desc', label: 'Highest rated' },
@@ -63,13 +58,13 @@ export default function ConsultantsDirectory() {
   });
   const [searchQuery, setSearchQuery] = useState('');
   const [loadFailed, setLoadFailed] = useState(false);
+  const { fields } = useFields();
   const page = filters.page ?? 1;
 
   // The home page links here with a field already chosen.
   useEffect(() => {
     const domain = new URLSearchParams(window.location.search).get('domain');
-    const known = DOMAINS.find(({ value }) => value === domain);
-    if (known) setFilters((prev) => ({ ...prev, domain: known.value }));
+    if (domain) setFilters((prev) => ({ ...prev, domain }));
   }, []);
 
   useEffect(() => {
@@ -108,13 +103,6 @@ export default function ConsultantsDirectory() {
 
   const goToPage = (next: number) => setFilters((prev) => ({ ...prev, page: next }));
 
-  const domainColors: Record<string, string> = {
-    LEGAL: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-100',
-    ASTROLOGY: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-100',
-    MEDICAL: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-100',
-    EDUCATION: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-100',
-  };
-
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
@@ -122,9 +110,9 @@ export default function ConsultantsDirectory() {
       <main className="mx-auto flex max-w-6xl flex-1 px-4 py-8 w-full">
         <div className="w-full">
           <div className="mb-8">
-            <h1 className="text-3xl font-bold">Find Your Expert Consultant</h1>
+            <h1 className="text-3xl font-bold">Find your consultant</h1>
             <p className="text-muted-foreground mt-2">
-              Browse verified consultants across legal, astrology, medical, and education domains
+              Everyone here was reviewed before being listed.
             </p>
           </div>
 
@@ -148,25 +136,27 @@ export default function ConsultantsDirectory() {
                   <Separator className="mb-4" />
 
                   <div className="space-y-6">
-                    <div>
-                      <Label htmlFor="filter-domain" className="font-medium mb-2 block">Domain</Label>
-                      <Select
-                        value={filters.domain ?? 'ALL'}
-                        onValueChange={(value) => handleFilterChange('domain', value === 'ALL' ? undefined : value)}
-                      >
-                        <SelectTrigger id="filter-domain">
-                          <SelectValue placeholder="All domains" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="ALL">All domains</SelectItem>
-                          {DOMAINS.map((domain) => (
-                            <SelectItem key={domain.value} value={domain.value}>
-                              {domain.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
+                    {fields.length > 1 && (
+                      <div>
+                        <Label htmlFor="filter-domain" className="font-medium mb-2 block">Field</Label>
+                        <Select
+                          value={filters.domain ?? 'ALL'}
+                          onValueChange={(value) => handleFilterChange('domain', value === 'ALL' ? undefined : value)}
+                        >
+                          <SelectTrigger id="filter-domain">
+                            <SelectValue placeholder="All fields" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="ALL">All fields</SelectItem>
+                            {fields.map(({ id, name }) => (
+                              <SelectItem key={id} value={id}>
+                                {name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
 
                     <div>
                       <Label htmlFor="filter-rating" className="font-medium mb-2 block">Minimum Rating</Label>
@@ -302,9 +292,7 @@ export default function ConsultantsDirectory() {
                               <div className="flex-1 min-w-0">
                                 <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                                   <h3 className="font-semibold break-words">{consultant.displayName}</h3>
-                                  <Badge variant="outline" className={cn(domainColors[consultant.domain], 'whitespace-nowrap')}>
-                                    {consultant.domain}
-                                  </Badge>
+                                  <FieldBadge id={consultant.domain} />
                                 </div>
                                 <p className="text-sm text-muted-foreground line-clamp-2 mb-2">
                                   {consultant.tagline || consultant.bio || 'No description available'}

@@ -1,12 +1,12 @@
-import { IsEnum, IsInt, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsInt, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ConsultantDomain } from '@prisma/client';
 
 export class CreateSessionDto {
-  @ApiProperty({ enum: ConsultantDomain })
-  @IsEnum(ConsultantDomain)
-  domain: ConsultantDomain;
+  @ApiProperty({ description: 'A field of this site' })
+  @IsString()
+  @MaxLength(40)
+  domain: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -25,9 +25,10 @@ export class GenerateResponseDto {
   @IsString()
   content: string;
 
-  @ApiProperty({ enum: ConsultantDomain })
-  @IsEnum(ConsultantDomain)
-  domain: ConsultantDomain;
+  @ApiProperty({ description: 'A field of this site' })
+  @IsString()
+  @MaxLength(40)
+  domain: string;
 
   @ApiPropertyOptional({ description: 'Use an existing session instead of creating one' })
   @IsOptional()

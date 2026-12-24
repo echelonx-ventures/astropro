@@ -19,7 +19,7 @@ export interface Consultant {
   displayName: string;
   tagline: string | null;
   bio: string | null;
-  domain: 'LEGAL' | 'ASTROLOGY' | 'MEDICAL' | 'EDUCATION';
+  domain: string;
   specialties: string[];
   yearsOfExperience: number | null;
   /** Price of one session of `appointmentDurationMinutes`. */
@@ -174,7 +174,7 @@ export interface DocumentContact {
 
 export interface AiSession {
   id: string;
-  domain: 'LEGAL' | 'ASTROLOGY' | 'MEDICAL' | 'EDUCATION';
+  domain: string;
   /** Taken from the first question when none was given. */
   title: string | null;
   createdAt: string;
@@ -189,7 +189,7 @@ export interface AiMessage {
 }
 
 export interface CreateSessionDto {
-  domain: 'LEGAL' | 'ASTROLOGY' | 'MEDICAL' | 'EDUCATION';
+  domain: string;
   title?: string;
 }
 
@@ -323,7 +323,8 @@ export interface Balance {
   available: number;
 }
 
-export type ConsultantDomain = Consultant['domain'];
+/** The code of a field; useFields() knows its name. */
+export type ConsultantDomain = string;
 
 export interface AvailabilityWindow {
   dayOfWeek: number;
@@ -646,13 +647,27 @@ export interface AstrologyConfig {
   settings: Record<string, unknown>;
 }
 
-export type SettingValue = string | number | boolean | null;
+/** An entry of a setting that is a list, such as a field or a menu entry. */
+export type Item = Record<string, string | boolean | string[]>;
+export type SettingValue = string | number | boolean | Item[] | null;
+
+export interface Column {
+  key: string;
+  label: string;
+  hint?: string;
+  type: 'text' | 'long' | 'lines' | 'choice' | 'boolean' | 'color' | 'image' | 'link' | 'code' | 'slug';
+  isRequired?: boolean;
+  options?: string[];
+  default?: string | boolean;
+}
 
 export interface Setting {
   key: string;
   label: string;
   hint?: string;
-  type: 'text' | 'long' | 'email' | 'secret' | 'number' | 'boolean' | 'choice' | 'color' | 'image';
+  type: 'text' | 'long' | 'email' | 'secret' | 'number' | 'boolean' | 'choice' | 'color' | 'image' | 'list';
+  columns?: Column[];
+  itemName?: string;
   min?: number;
   max?: number;
   decimals?: boolean;
@@ -672,6 +687,7 @@ export interface SettingGroup {
   /** Has to be entered at the service. */
   address?: { label: string; urls: string[] };
   canTest?: boolean;
-  area?: 'brand' | 'legal' | 'rules';
+  area?: 'brand' | 'pages' | 'fields' | 'legal' | 'rules';
+  presets?: Array<{ name: string; values: Record<string, SettingValue> }>;
   settings: Setting[];
 }

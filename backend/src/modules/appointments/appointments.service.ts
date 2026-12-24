@@ -62,6 +62,10 @@ export class AppointmentsService {
     }
     if (consultant.userId === userId) throw new BadRequestException('You cannot book yourself');
     if (!consultant.isAvailable) throw new BadRequestException('Consultant is not available');
+    const { questions = [] } = this.platformSettings.requireField(consultant.domain, 'booking');
+    const answers = questions.map((question, index) => ({ question, answer: data.answers?.[index]?.trim() }));
+    const open = answers.find(({ answer }) => !answer);
+    if (open) throw new BadRequestException(`Please answer this: ${open.question}`);
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -93,7 +97,8 @@ export class AppointmentsService {
           endsAt: new Date(data.scheduledAt.getTime() + duration * 60000),
           timezoneUser: data.timezone || user.timezone,
           timezoneConsultant: consultant.user.timezone,
-          notes: data.notes,
+          // With the questions as they were: they may change later.
+          notes: [...answers.map(({ question, answer }) => `${question}\n${answer}`), data.notes?.trim()].filter(Boolean).join('\n\n') || undefined,
           amountCharged: consultant.consultationFee,
           currency: consultant.currency,
         },

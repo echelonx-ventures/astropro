@@ -1,7 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsEnum, IsInt, IsObject, IsOptional, IsString, Min } from 'class-validator';
 import { Type } from 'class-transformer';
-import { ConsultantDomain } from '@prisma/client';
 
 export class SearchConsultantsDto {
   @ApiPropertyOptional({ description: 'Free-text query over name, bio, skills' })
@@ -9,10 +8,10 @@ export class SearchConsultantsDto {
   @IsString()
   q?: string;
 
-  @ApiPropertyOptional({ enum: ConsultantDomain })
+  @ApiPropertyOptional({ description: 'A field of this site' })
   @IsOptional()
-  @IsEnum(ConsultantDomain)
-  domain?: ConsultantDomain;
+  @IsString()
+  domain?: string;
 
   @ApiPropertyOptional({ minimum: 0 })
   @IsOptional()

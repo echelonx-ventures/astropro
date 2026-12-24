@@ -1,3 +1,17 @@
+import { Column, COLOR, IMAGE, listProblem } from './lists';
+import {
+  FIELD_COLUMNS,
+  MENU_COLUMNS,
+  PAGE_COLUMNS,
+  Preset,
+  PRESETS,
+  SECTION_COLUMNS,
+  STARTER_FIELDS,
+  STARTER_FOOTER,
+  STARTER_MENU,
+  STARTER_SECTIONS,
+} from './starter-data';
+
 /**
  * Everything that can be changed under Admin > Settings and on the page of a
  * tenant. The pages are drawn from this list, so a new setting needs one entry
@@ -8,14 +22,18 @@ export interface SettingDefinition {
   label: string;
   hint?: string;
   /** secret: stored encrypted, and never sent to the browser again. */
-  type: 'text' | 'long' | 'email' | 'secret' | 'number' | 'boolean' | 'choice' | 'color' | 'image';
+  type: 'text' | 'long' | 'email' | 'secret' | 'number' | 'boolean' | 'choice' | 'color' | 'image' | 'list';
+  /** What an entry of a list consists of. */
+  columns?: Column[];
+  /** For the button that adds an entry. */
+  itemName?: string;
   /**
    * Where the code reads it from ConfigService. What is saved replaces the value
    * from the environment there, at once and in every process.
    */
   config?: string;
   /** For settings without `config`, which are read through PlatformSettingsService. */
-  default?: string | number | boolean;
+  default?: string | number | boolean | readonly object[];
   min?: number;
   max?: number;
   /** Whole numbers only, unless this is set. */
@@ -43,10 +61,13 @@ export interface SettingGroup {
   forTenants?: 'own' | 'shared';
   /**
    * Every tenant can have its own, if it is allowed this area (permissions.ts).
-   * A rule that it did not set is the one of the platform. A brand or a legal
-   * text is never that of somebody else: then the default counts.
+   * A rule or list of fields that it did not set is the one of the platform.
+   * A brand, a page or a legal text is never that of somebody else: then the
+   * default counts.
    */
-  area?: 'brand' | 'legal' | 'rules';
+  area?: 'brand' | 'pages' | 'fields' | 'legal' | 'rules';
+  /** Fills in several values at once; nothing is saved by that. */
+  presets?: Preset[];
   settings: SettingDefinition[];
 }
 
@@ -260,6 +281,8 @@ const legalText = (page: LegalPage, title: string): SettingGroup => ({
   settings: [{ key: `legal.${page}`, label: 'Own text', type: 'long', hint: 'Markdown: ## for a heading, - for a list, **bold**' }],
 });
 
+const FONTS = ['Inter', 'Poppins', 'Nunito', 'Lora', 'Merriweather'];
+
 SETTING_GROUPS.push(
   {
     id: 'brand',
@@ -279,6 +302,52 @@ SETTING_GROUPS.push(
         default: 'Talk to a consultant by video. Book, pay and share documents in one place.',
       },
     ],
+  },
+  {
+    id: 'design',
+    area: 'brand',
+    title: 'Design',
+    description: 'How the pages look.',
+    settings: [
+      { key: 'design.font', label: 'Font of the text', type: 'choice', options: FONTS, default: 'Inter' },
+      { key: 'design.heading_font', label: 'Font of headings', type: 'choice', options: FONTS, default: 'Inter' },
+      { key: 'design.corners', label: 'Corners', type: 'choice', options: ['square', 'rounded', 'round'], default: 'rounded' },
+      { key: 'design.mode', label: 'Light or dark', type: 'choice', options: ['as_the_visitor_has_it', 'light', 'dark'], default: 'as_the_visitor_has_it' },
+      { key: 'design.home_layout', label: 'Top of the home page', type: 'choice', options: ['centred', 'left', 'picture_beside', 'picture_behind'], default: 'centred' },
+      { key: 'design.picture', label: 'Picture at the top', type: 'image', hint: 'JPEG or PNG, up to 2 MB. Used by the two layouts with a picture' },
+    ],
+  },
+  {
+    id: 'home',
+    area: 'pages',
+    title: 'Home page',
+    description: 'The sections below the headline, from top to bottom.',
+    settings: [{ key: 'pages.sections', label: 'Sections', type: 'list', itemName: 'section', columns: SECTION_COLUMNS, default: STARTER_SECTIONS }],
+  },
+  {
+    id: 'menus',
+    area: 'pages',
+    title: 'Menus',
+    description: 'A page that is switched off is left out by itself. Contact and the legal pages are always at the bottom.',
+    settings: [
+      { key: 'pages.menu', label: 'Menu for visitors', type: 'list', itemName: 'menu entry', columns: MENU_COLUMNS, default: STARTER_MENU },
+      { key: 'pages.footer', label: 'Links at the bottom', type: 'list', itemName: 'link', columns: MENU_COLUMNS, default: STARTER_FOOTER },
+    ],
+  },
+  {
+    id: 'pages',
+    area: 'pages',
+    title: 'Own pages',
+    description: 'Add them to a menu so that visitors find them.',
+    settings: [{ key: 'pages.own', label: 'Pages', type: 'list', itemName: 'page', columns: PAGE_COLUMNS, default: [] }],
+  },
+  {
+    id: 'fields',
+    area: 'fields',
+    title: 'Fields',
+    description: 'What people can get help with. Switch a field off rather than removing it: its bookings stay, and it can come back.',
+    presets: PRESETS,
+    settings: [{ key: 'fields.list', label: 'Fields', type: 'list', itemName: 'field', columns: FIELD_COLUMNS, default: STARTER_FIELDS }],
   },
   legalText('terms', 'Terms of Service'),
   legalText('privacy', 'Privacy Policy'),
@@ -304,10 +373,11 @@ export function settingProblem(setting: SettingDefinition, value: unknown): stri
     if (value < min || value > max) return `${label} must be between ${min} and ${max}`;
     return setting.decimals || Number.isInteger(value) ? null : `${label} must be a whole number`;
   }
+  if (type === 'list') return listProblem(label, setting.columns!, value);
   const longest = type === 'long' ? LEGAL_TEXT_LENGTH : 500;
   if (typeof value !== 'string' || !value.trim() || value.length > longest) return `${label} must be text of up to ${longest} characters`;
-  if (type === 'color') return /^#[0-9a-f]{6}$/i.test(value) ? null : `${label} must be a colour such as #1d4ed8`;
-  if (type === 'image') return /^\/users\/avatars\/[a-f0-9]{32}\.(png|jpg)$/.test(value) ? null : `${label} has to be uploaded`;
+  if (type === 'color') return COLOR.test(value) ? null : `${label} must be a colour such as #1d4ed8`;
+  if (type === 'image') return IMAGE.test(value) ? null : `${label} has to be uploaded`;
   if (type === 'choice') return setting.options!.includes(value) ? null : `${label} must be one of: ${setting.options!.join(', ')}`;
   if (type === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? null : `${label} must be an email address`;
   // A line break or a space inside a key comes from copying too much.

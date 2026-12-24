@@ -1,8 +1,9 @@
-import { Controller, Post, Body, Get, Query, UploadedFile, UseInterceptors, BadRequestException } from '@nestjs/common';
+import { Controller, UseGuards, Post, Body, Get, Query, UploadedFile, UseInterceptors, BadRequestException } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from '@prisma/client';
+import { AstrologyToolsGuard } from '../platform-settings/tools.guard';
 import { ChartService, NatalChartInput } from './chart.service';
 import { VedicService } from './vedic.service';
 import { HoroscopeService } from './horoscope.service';
@@ -18,6 +19,7 @@ import { AstrologyConfigService } from './astrology-config.service';
 import { AiProviderService } from '../ai/ai-provider.service';
 
 @Controller('astrology')
+@UseGuards(AstrologyToolsGuard)
 export class AstrologyController {
   constructor(
     private readonly chartService: ChartService,

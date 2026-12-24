@@ -2,7 +2,8 @@ import { currentTenantId, MAIN_TENANT_ID } from '../../database/tenant-scope';
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
-import { Prisma, ConsultantDomain } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { SearchConsultantsDto } from './dto/search.dto';
 
 /**
@@ -23,6 +24,7 @@ export class ElasticsearchService {
   constructor(
     private prisma: PrismaService,
     private config: ConfigService,
+    private settings: PlatformSettingsService,
   ) {
     this.baseUrl = this.config.get<string>('ai.elasticsearchUrl') || null;
     this.indexPrefix = this.config.get<string>('ai.elasticsearchIndexPrefix') || 'astropro';
@@ -113,6 +115,7 @@ export class ElasticsearchService {
   async searchConsultants(dto: SearchConsultantsDto) {
     const page = dto.page ?? 1;
     const limit = dto.limit ?? 20;
+    const domain = this.settings.fieldIds().filter((id) => !dto.domain || id === dto.domain);
 
     if (this.enabled) {
       try {
@@ -123,7 +126,7 @@ export class ElasticsearchService {
             bool: {
               must: dto.q ? [{ match: { name: dto.q } }, { match: { bio: dto.q } }, { match: { skills: dto.q } }] : [{ match_all: {} }],
               filter: [
-                ...(dto.domain ? [{ term: { domain: dto.domain } }] : []),
+                { terms: { domain } },
                 ...(dto.minPrice != null ? [{ range: { price: { gte: dto.minPrice } } }] : []),
                 ...(dto.minRating != null ? [{ range: { rating: { gte: dto.minRating } } }] : []),
               ],
@@ -140,7 +143,7 @@ export class ElasticsearchService {
     // Fallback: parameterised Prisma query.
     const where: Prisma.ConsultantWhereInput = {
       isAvailable: true,
-      ...(dto.domain ? { domain: dto.domain } : {}),
+      domain: { in: domain },
       ...(dto.minPrice != null ? { hourlyRate: { gte: dto.minPrice } } : {}),
       ...(dto.minRating != null ? { ratingAvg: { gte: dto.minRating } } : {}),
     };

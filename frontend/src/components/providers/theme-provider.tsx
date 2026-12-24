@@ -8,12 +8,14 @@ export function ThemeProvider({
   defaultTheme = 'system',
   enableSystem = true,
   disableTransitionOnChange = true,
+  forcedTheme,
 }: {
   children: React.ReactNode;
   attribute?: 'class' | 'data-class';
   defaultTheme?: string;
   enableSystem?: boolean;
   disableTransitionOnChange?: boolean;
+  forcedTheme?: string;
 }) {
   return (
     <NextThemesProvider
@@ -21,6 +23,7 @@ export function ThemeProvider({
       defaultTheme={defaultTheme}
       enableSystem={enableSystem}
       disableTransitionOnChange={disableTransitionOnChange}
+      forcedTheme={forcedTheme}
     >
       {children}
     </NextThemesProvider>

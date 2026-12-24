@@ -37,8 +37,10 @@ import { refundIfCancelled } from '@/lib/refund';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { formatMoney } from '@/lib/utils/format';
+import { useFields } from '@/lib/hooks/use-fields';
 
 export default function AppointmentsPage() {
+  const { nameOf } = useFields();
   const { user, isLoading: authLoading } = useAuth();
   const router = useRouter();
   const [appointments, setAppointments] = useState<Appointment[]>([]);
@@ -241,7 +243,7 @@ export default function AppointmentsPage() {
                               <h3 className="font-semibold">{appointment.consultant.displayName}</h3>
                               {getStatusBadge(appointment.status)}
                             </div>
-                            <p className="text-sm text-muted-foreground">{appointment.consultant.domain}</p>
+                            <p className="text-sm text-muted-foreground">{nameOf(appointment.consultant.domain)}</p>
                           </div>
                         </div>
                         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">

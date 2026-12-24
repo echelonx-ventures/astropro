@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 };
 
 export default async function TermsPage() {
-  const { site, legalName, law } = await getCompany();
+  const { site, legalName, law, topics, hasAstrology } = await getCompany();
   return (
     <LegalPage page="terms" title="Terms of Service">
       <p>
@@ -26,11 +26,11 @@ export default async function TermsPage() {
 
       <h2>What the platform does</h2>
       <p>
-        You can find independent consultants for legal, medical, education and astrology questions, book and pay for
+        You can find independent consultants{topics && ` for ${topics} questions`}, book and pay for
         appointments, meet by video, exchange messages and share documents.
       </p>
       <p>
-        <strong>We are not a law firm, a clinic or a school.</strong> Consultants are independent. They are not our
+        <strong>We only bring you together.</strong> Consultants are independent. They are not our
         employees, and they alone are responsible for the advice they give. The consultation itself is an agreement
         between you and the consultant.
       </p>
@@ -67,16 +67,18 @@ export default async function TermsPage() {
         </li>
       </ul>
 
-      <h2 id="ai">AI chat and astrology</h2>
+      <h2 id="ai">{hasAstrology ? 'AI chat and astrology' : 'AI chat'}</h2>
       <p>
         The AI assistant is a computer program. Its answers can be wrong or incomplete. They are general information, not
         legal, medical or other professional advice. Do not rely on them for important decisions, and never delay getting
         medical care because of them.
       </p>
-      <p>
-        Astrology readings, from a consultant or from the platform’s own tools, are for personal insight and
-        entertainment. They do not predict the future, and are not a basis for medical, legal or financial decisions.
-      </p>
+      {hasAstrology && (
+        <p>
+          Astrology readings, from a consultant or from the platform’s own tools, are for personal insight and
+          entertainment. They do not predict the future, and are not a basis for medical, legal or financial decisions.
+        </p>
+      )}
 
       <h2>What is not allowed</h2>
       <ul>

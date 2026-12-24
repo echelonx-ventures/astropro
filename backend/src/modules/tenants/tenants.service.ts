@@ -7,8 +7,9 @@ import { PrismaService } from '../../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { EmailProvider } from '../notifications/providers/channel.providers';
 import { CreateTenantDto, InviteDto, SetPermissionDto, UpdateTenantDto } from './dto';
-import { Area, AreaId, AREAS, findArea, isCountry, Limits, NOTHING, readLimits, reasonAgainst } from './permissions';
+import { Area, AreaId, AREAS, findArea, isAtLeast, isCountry, Limits, NOTHING, readLimits, reasonAgainst } from './permissions';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
+import { type Field, PRESETS } from '../platform-settings/starter-data';
 import { AREA_GROUPS, groupOf, SETTINGS } from '../platform-settings/settings-catalog';
 import { DocumentsService } from '../documents/documents.service';
 import { idsInPath, RESERVED_SLUGS, statusOf, TenantSites } from '../../database/tenant-sites.service';
@@ -25,6 +26,9 @@ const DNS_NAME = '_tenant-proof';
 
 /** The history is kept for good, so it does not hold whole addresses. */
 const maskEmail = (email: string) => email.replace(/^(.).*(?=@)/, '$1***');
+
+/** Areas whose settings can have a picture. */
+const PICTURE_AREAS: AreaId[] = ['brand', 'pages'];
 
 @Injectable()
 export class TenantsService {
@@ -246,6 +250,8 @@ export class TenantsService {
 
   async create(actor: Actor, dto: CreateTenantDto) {
     this.checkSlug(dto.slug);
+    const preset = PRESETS.find(({ name }) => name === dto.preset);
+    if (dto.preset && !preset) throw new BadRequestException('There is no such preset');
     const created = await this.change(async (db) => {
       let parentPath = '/';
       if (dto.parentId) {
@@ -263,7 +269,8 @@ export class TenantsService {
           data: { id, parentId: dto.parentId ?? null, path: `${parentPath}${id}/`, name: dto.name, slug: dto.slug, createdBy: actor.id },
         }),
       );
-      await this.log(db, actor, id, 'TENANT_CREATED', null, { name: dto.name, slug: dto.slug, parentId: dto.parentId ?? null });
+      if (preset) await this.settings.saveTenant(db, id, this.settings.check(preset.values, AREA_GROUPS));
+      await this.log(db, actor, id, 'TENANT_CREATED', null, { name: dto.name, slug: dto.slug, parentId: dto.parentId ?? null, ...(preset && { preset: preset.name }) });
       return { id: tenant.id };
     });
     await this.settings.changed();
@@ -363,10 +370,11 @@ export class TenantsService {
     return this.settings.describeAreas(tenantId, AREA_GROUPS.filter(({ area }) => access.can(area!).level !== 'HIDDEN'));
   }
 
-  /** Checked for viruses and stored like a profile picture. It is shown once the change counts. */
-  async setLogo(actor: Actor, tenantId: string, file: Buffer) {
-    (await this.access.open(actor, tenantId)).require('brand', 'PROPOSE');
-    return this.update(actor, tenantId, { settings: { 'brand.logo': await this.documents.storeAvatar(actor.id, file) } });
+  /** Checked for viruses and stored like a profile picture. It is shown once a setting with it is saved. */
+  async addPicture(actor: Actor, tenantId: string, file: Buffer) {
+    const access = await this.access.open(actor, tenantId);
+    if (!PICTURE_AREAS.some((area) => isAtLeast(access.can(area).level, 'PROPOSE'))) throw new ForbiddenException('You may not change pictures here');
+    return { path: await this.documents.storeAvatar(actor.id, file) };
   }
 
   async decide(actor: Actor, tenantId: string, proposalId: string, approve: boolean) {
@@ -418,6 +426,11 @@ export class TenantsService {
     const commission = checked.find(({ setting }) => setting.key === 'payment.platform_fee_percentage')?.value;
     if (typeof maxCommission === 'number' && typeof commission === 'number' && commission > maxCommission) {
       throw new ForbiddenException(`The commission can be at most ${maxCommission} percent here`);
+    }
+    const { maxFields } = access.isSuperAdmin ? ({} as Limits) : permissionOf(access.chain, 'fields').limits;
+    const fields = checked.find(({ setting }) => setting.key === 'fields.list')?.value as Field[] | null | undefined;
+    if (typeof maxFields === 'number' && fields && fields.filter(({ isOn }) => isOn !== false).length > maxFields) {
+      throw new ForbiddenException(`At most ${maxFields} fields can be switched on here`);
     }
     const given = company && Object.fromEntries(Object.entries(company).filter(([, value]) => value !== undefined));
     return {

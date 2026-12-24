@@ -57,6 +57,7 @@ export class AiService {
   /** Create a chat session for a user and domain. */
   async createSession(userId: string, dto: CreateSessionDto) {
     await this.assertEnabled();
+    this.platformSettings.requireField(dto.domain, 'aiChat');
     return this.prisma.aiChatSession.create({
       data: {
         userId,
@@ -106,6 +107,7 @@ export class AiService {
     if (session.status !== ChatSessionStatus.ACTIVE) {
       throw new BadRequestException('Chat session is archived');
     }
+    this.platformSettings.requireField(session.domain, 'aiChat');
 
     // The newest ones, or a long chat would never get to the new question.
     const latest = await this.prisma.aiChatMessage.findMany({
@@ -157,12 +159,12 @@ export class AiService {
   /** System prompt for a domain comes from the PromptTemplate table. */
   private async systemPromptFor(domain: string): Promise<string> {
     const template = await this.prisma.promptTemplate.findFirst({
-      where: { domain: domain as never, isActive: true },
+      where: { domain, isActive: true },
       orderBy: { version: 'desc' },
     });
     return (
       template?.systemPrompt ??
-      'You are a helpful assistant for the consultancy platform. Answer clearly and concisely.'
+      `You are a helpful assistant for questions about this field: ${this.platformSettings.fieldName(domain)}. Answer clearly and concisely.`
     );
   }
 
