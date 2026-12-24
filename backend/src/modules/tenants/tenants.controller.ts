@@ -1,13 +1,15 @@
 import { currentTenantId, MAIN_TENANT_ID } from '../../database/tenant-scope';
 import {
-  Body, CanActivate, Controller, Delete, ExecutionContext, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards,
+  BadRequestException, Body, CanActivate, Controller, Delete, ExecutionContext, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, UploadedFile, UseGuards, UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import {
   AddDomainDto, ChangeServicesDto, CreateTenantDto, DecideDto, InviteDto, MoveTenantDto, SetMainAddressDto, SetMemberPermissionDto, SetPermissionDto, SetSlugDto, SetStatusDto, UpdateTenantDto, VisitDto,
 } from './dto';
+import { MAX_AVATAR_BYTES } from '../users/users.controller';
 import type { Actor } from './tenant-access.service';
 import { TenantServicesService } from './tenant-services.service';
 import { TenantsService } from './tenants.service';
@@ -181,6 +183,22 @@ export class TenantsController {
   async setMainAddress(@CurrentUser() user: Actor, @Id() id: string, @Body() { domainId }: SetMainAddressDto) {
     await this.tenants.setMainAddress(user, id, domainId ?? null);
     return { ok: true };
+  }
+
+  @Get(':id/settings')
+  @ApiOperation({ summary: 'Its brand, legal texts and rules; PATCH the tenant with "settings" to change them' })
+  settings(@CurrentUser() user: Actor, @Id() id: string) {
+    return this.tenants.listSettings(user, id);
+  }
+
+  @Put(':id/logo')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_AVATAR_BYTES, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Upload its logo (JPEG or PNG, up to 2 MB)' })
+  logo(@CurrentUser() user: Actor, @Id() id: string, @UploadedFile() file?: { buffer: Buffer }) {
+    if (!file) throw new BadRequestException('Choose a picture');
+    return this.tenants.setLogo(user, id, file.buffer);
   }
 
   @Get(':id/services')

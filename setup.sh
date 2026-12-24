@@ -13,7 +13,7 @@ cd "$(dirname "$0")"
 
 ENV_FILE=.env
 SECRETS="POSTGRES_PASSWORD REDIS_PASSWORD APP_SECRET JWT_ACCESS_SECRET JWT_REFRESH_SECRET CRYPTO_MASTER_KEY DOCUMENTS_ENCRYPTION_KEY"
-ANSWERS="APP_URL NEXT_PUBLIC_APP_URL CORS_ORIGINS EMAIL_FROM NEXT_PUBLIC_LEGAL_NAME NEXT_PUBLIC_LEGAL_ADDRESS NEXT_PUBLIC_LEGAL_EMAIL NEXT_PUBLIC_LEGAL_JURISDICTION"
+ANSWERS="APP_URL NEXT_PUBLIC_APP_URL CORS_ORIGINS EMAIL_FROM LEGAL_NAME LEGAL_ADDRESS LEGAL_EMAIL LEGAL_JURISDICTION"
 
 say() { printf '%s\n' "$*"; }
 stop() { printf 'Stopped: %s\n' "$*" >&2; exit 1; }
@@ -118,10 +118,10 @@ if is_sample "$(read_value EMAIL_FROM | sed 's/^no-reply@//')"; then save EMAIL_
 
 say ""
 say "2 of 4: Business details, shown on the terms, privacy and refund pages"
-ask NEXT_PUBLIC_LEGAL_NAME "Business name"
-ask NEXT_PUBLIC_LEGAL_ADDRESS "Business address, on one line"
-ask NEXT_PUBLIC_LEGAL_EMAIL "Contact email" '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' "Please enter an email address."
-ask NEXT_PUBLIC_LEGAL_JURISDICTION "Country or state whose law applies"
+ask LEGAL_NAME "Business name"
+ask LEGAL_ADDRESS "Business address, on one line"
+ask LEGAL_EMAIL "Contact email" '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' "Please enter an email address."
+ask LEGAL_JURISDICTION "Country or state whose law applies"
 
 say ""
 say "3 of 4: Off-site backups"

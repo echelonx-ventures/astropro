@@ -6,6 +6,7 @@ import { appointmentsApi, consultantsApi } from '@/lib/api';
 import type { Appointment, AvailabilitySlot, PaymentGateway } from '@/lib/api/types';
 import { paymentsApi } from '@/lib/api';
 import { openRazorpay } from '@/lib/razorpay';
+import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { useAuth } from '@/components/providers/auth-provider';
 import {
   Card,
@@ -57,6 +58,7 @@ export default function AppointmentDetail() {
   const params = useParams();
   const router = useRouter();
   const { user } = useAuth();
+  const site = useSiteSettings();
   const appointmentId = params.id as string;
 
   const [appointment, setAppointment] = useState<Appointment | null>(null);
@@ -215,6 +217,7 @@ export default function AppointmentDetail() {
       }
       setShowPaymentDialog(false);
       const paid = await openRazorpay(checkout.razorpay!, {
+        site: site?.name,
         description: `Consultation with ${appointment.consultant.displayName}`,
         email: user?.email,
       });

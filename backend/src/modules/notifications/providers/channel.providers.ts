@@ -63,7 +63,7 @@ export class EmailProvider extends ChannelProvider {
         to,
         from: {
           email: this.config.get<string>('email.fromEmail'),
-          name: this.config.get<string>('email.fromName'),
+          name: this.config.get<string>('email.fromName') || this.config.get<string>('app.name'),
         },
         subject: title,
         text: message,
@@ -98,7 +98,7 @@ export class EmailProvider extends ChannelProvider {
         to,
         from: {
           email: this.config.get<string>('email.fromEmail'),
-          name: this.config.get<string>('email.fromName'),
+          name: this.config.get<string>('email.fromName') || this.config.get<string>('app.name'),
         },
         subject,
         html,

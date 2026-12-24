@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { v4 as uuidv4 } from 'uuid';
 import { createHash, randomBytes } from 'crypto';
 import * as speakeasy from 'speakeasy';
@@ -6,7 +7,10 @@ import { PrismaService } from '../../database/prisma.service';
 
 @Injectable()
 export class SessionService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private config: ConfigService,
+  ) {}
 
   async createRefreshToken(
     userId: string,
@@ -48,8 +52,8 @@ export class SessionService {
 
   async generateTotpSecret(): Promise<{ secret: string; otpauthUrl: string; backupCodes: string[] }> {
     const secret = speakeasy.generateSecret({
-      name: 'Consultancy Platform',
-      issuer: 'Consultancy Platform',
+      name: this.config.getOrThrow<string>('app.name'),
+      issuer: this.config.get<string>('app.name'),
       length: 20,
     });
 

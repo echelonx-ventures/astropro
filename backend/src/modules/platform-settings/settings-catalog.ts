@@ -1,13 +1,14 @@
 /**
- * Everything that can be changed under Admin > Settings. The page is drawn from
- * this list, so a new setting needs one entry here and nothing else.
+ * Everything that can be changed under Admin > Settings and on the page of a
+ * tenant. The pages are drawn from this list, so a new setting needs one entry
+ * here and nothing else.
  */
 export interface SettingDefinition {
   key: string;
   label: string;
   hint?: string;
   /** secret: stored encrypted, and never sent to the browser again. */
-  type: 'text' | 'email' | 'secret' | 'number' | 'boolean' | 'choice';
+  type: 'text' | 'long' | 'email' | 'secret' | 'number' | 'boolean' | 'choice' | 'color' | 'image';
   /**
    * Where the code reads it from ConfigService. What is saved replaces the value
    * from the environment there, at once and in every process.
@@ -40,6 +41,12 @@ export interface SettingGroup {
    * (permissions.ts, "platform-" and the id). Left out: the same for everybody.
    */
   forTenants?: 'own' | 'shared';
+  /**
+   * Every tenant can have its own, if it is allowed this area (permissions.ts).
+   * A rule that it did not set is the one of the platform. A brand or a legal
+   * text is never that of somebody else: then the default counts.
+   */
+  area?: 'brand' | 'legal' | 'rules';
   settings: SettingDefinition[];
 }
 
@@ -154,12 +161,13 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     id: 'money',
+    area: 'rules',
     title: 'Fees and payouts',
     description: 'Changes apply to new payments and payouts.',
     settings: [
       {
         key: 'payment.platform_fee_percentage',
-        label: 'Platform fee, in percent',
+        label: 'Commission kept from consultants, in percent',
         type: 'number',
         config: 'payment.platformFeePercentage',
         min: 0,
@@ -171,6 +179,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     id: 'appointments',
+    area: 'rules',
     title: 'Appointments',
     description: 'Stopping new bookings keeps the appointments that exist.',
     settings: [
@@ -214,6 +223,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     id: 'features',
+    area: 'rules',
     title: 'Messages, reviews and AI chat',
     description: 'Switching something off keeps what exists already.',
     settings: [
@@ -225,6 +235,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     id: 'referrals',
+    area: 'rules',
     title: 'Referrals',
     description: 'Changes apply to new codes and rewards.',
     settings: [
@@ -235,6 +246,50 @@ export const SETTING_GROUPS: SettingGroup[] = [
     ],
   },
 ];
+
+/** Where legal pages are, and what their text is saved as. */
+export const LEGAL_PAGES = ['terms', 'privacy', 'refunds'] as const;
+export type LegalPage = (typeof LEGAL_PAGES)[number];
+export const LEGAL_TEXT_LENGTH = 30_000;
+
+const legalText = (page: LegalPage, title: string): SettingGroup => ({
+  id: page,
+  area: 'legal',
+  title,
+  description: 'Leave it empty to use the standard text with your company details. Have a lawyer check either one.',
+  settings: [{ key: `legal.${page}`, label: 'Own text', type: 'long', hint: 'Markdown: ## for a heading, - for a list, **bold**' }],
+});
+
+SETTING_GROUPS.push(
+  {
+    id: 'brand',
+    area: 'brand',
+    title: 'Look and home page',
+    description: 'The name is under Details.',
+    settings: [
+      { key: 'brand.color', label: 'Main colour', type: 'color', hint: 'Buttons, links and emails. Made darker or lighter where it would be hard to read' },
+      { key: 'brand.logo', label: 'Logo', type: 'image', hint: 'JPEG or PNG, up to 2 MB' },
+      { key: 'brand.logo_has_name', label: 'The logo already shows the name', type: 'boolean', default: false },
+      { key: 'brand.headline', label: 'Headline of the home page', type: 'text', default: 'Expert consultation, on your schedule' },
+      {
+        key: 'brand.intro',
+        label: 'Text below the headline',
+        type: 'text',
+        hint: 'Search engines show it too',
+        default: 'Talk to a consultant by video. Book, pay and share documents in one place.',
+      },
+    ],
+  },
+  legalText('terms', 'Terms of Service'),
+  legalText('privacy', 'Privacy Policy'),
+  legalText('refunds', 'Cancellation and Refund Policy'),
+);
+
+/** What a tenant decides about itself, apart from its service keys. */
+export const AREA_GROUPS = SETTING_GROUPS.filter(({ area }) => area);
+/** What Admin > Settings changes. The brand and legal texts of the main platform are on its page, as for every tenant. */
+export const ADMIN_GROUPS = SETTING_GROUPS.filter(({ area }) => !area || area === 'rules');
+export const groupOf = (setting: SettingDefinition) => SETTING_GROUPS.find(({ settings }) => settings.includes(setting))!;
 
 export const TENANT_GROUPS = SETTING_GROUPS.filter(({ forTenants }) => forTenants);
 
@@ -249,7 +304,10 @@ export function settingProblem(setting: SettingDefinition, value: unknown): stri
     if (value < min || value > max) return `${label} must be between ${min} and ${max}`;
     return setting.decimals || Number.isInteger(value) ? null : `${label} must be a whole number`;
   }
-  if (typeof value !== 'string' || !value.trim() || value.length > 500) return `${label} must be text of up to 500 characters`;
+  const longest = type === 'long' ? LEGAL_TEXT_LENGTH : 500;
+  if (typeof value !== 'string' || !value.trim() || value.length > longest) return `${label} must be text of up to ${longest} characters`;
+  if (type === 'color') return /^#[0-9a-f]{6}$/i.test(value) ? null : `${label} must be a colour such as #1d4ed8`;
+  if (type === 'image') return /^\/users\/avatars\/[a-f0-9]{32}\.(png|jpg)$/.test(value) ? null : `${label} has to be uploaded`;
   if (type === 'choice') return setting.options!.includes(value) ? null : `${label} must be one of: ${setting.options!.join(', ')}`;
   if (type === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? null : `${label} must be an email address`;
   // A line break or a space inside a key comes from copying too much.

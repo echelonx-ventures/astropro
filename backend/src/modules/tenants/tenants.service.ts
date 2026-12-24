@@ -9,12 +9,14 @@ import { EmailProvider } from '../notifications/providers/channel.providers';
 import { CreateTenantDto, InviteDto, SetPermissionDto, UpdateTenantDto } from './dto';
 import { Area, AreaId, AREAS, findArea, isCountry, Limits, NOTHING, readLimits, reasonAgainst } from './permissions';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
+import { AREA_GROUPS, groupOf, SETTINGS } from '../platform-settings/settings-catalog';
+import { DocumentsService } from '../documents/documents.service';
 import { idsInPath, RESERVED_SLUGS, statusOf, TenantSites } from '../../database/tenant-sites.service';
 import { MAIN_TENANT_ID } from '../../database/tenant-scope';
 import { Access, Actor, permissionOf, TenantAccessService, VISIT, VISIT_HOURS } from './tenant-access.service';
 
 type Db = Prisma.TransactionClient;
-type Changes = Pick<UpdateTenantDto, 'name' | 'company' | 'countries'>;
+type Changes = Pick<UpdateTenantDto, 'name' | 'company' | 'countries' | 'settings'>;
 
 /** Any fixed number: everything that changes the tree or a permission waits for its turn. */
 const TREE_LOCK = 7_310_001;
@@ -36,6 +38,7 @@ export class TenantsService {
     private readonly notifications: NotificationsService,
     private readonly settings: PlatformSettingsService,
     private readonly sites: TenantSites,
+    private readonly documents: DocumentsService,
   ) {
     this.mailer = new EmailProvider(config);
   }
@@ -134,7 +137,11 @@ export class TenantsService {
         : null,
       proposals: full.proposals
         .filter(({ proposedBy }) => access.managesFromAbove || proposedBy === actor.id)
-        .map(({ id, changes, createdAt }) => ({ id, changes, createdAt })),
+        .map(({ id, changes, createdAt }) => {
+          const { settings = {}, ...others } = changes as Changes;
+          const readable = Object.entries(settings).map(([key, value]) => ({ label: SETTINGS.get(key)?.label ?? key, type: SETTINGS.get(key)?.type ?? 'text', value }));
+          return { id, changes: others, settings: readable, createdAt };
+        }),
       missing: this.missingToGoLive(full),
     };
   }
@@ -239,7 +246,7 @@ export class TenantsService {
 
   async create(actor: Actor, dto: CreateTenantDto) {
     this.checkSlug(dto.slug);
-    return this.change(async (db) => {
+    const created = await this.change(async (db) => {
       let parentPath = '/';
       if (dto.parentId) {
         const access = await this.access.open(actor, dto.parentId, db);
@@ -259,6 +266,8 @@ export class TenantsService {
       await this.log(db, actor, id, 'TENANT_CREATED', null, { name: dto.name, slug: dto.slug, parentId: dto.parentId ?? null });
       return { id: tenant.id };
     });
+    await this.settings.changed();
+    return created;
   }
 
   /** Every tenant above has its own limits for the whole branch below it. */
@@ -318,7 +327,9 @@ export class TenantsService {
     return [
       !tenant.members.some(({ role, user }) => role === 'OWNER' && user.status === 'ACTIVE') && 'an Owner',
       !company.legalName && 'the legal name',
+      !company.address && 'the address of the company',
       !company.contactEmail && 'a contact email',
+      !company.law && 'whose law applies',
       tenant.countries.length === 0 && 'a country',
     ].filter((item): item is string => Boolean(item));
   }
@@ -326,8 +337,8 @@ export class TenantsService {
   // ---------------------------------------------------------------- details
 
   /** Changes at once, or leaves a proposal where only that is allowed. */
-  async update(actor: Actor, tenantId: string, dto: UpdateTenantDto) {
-    return this.change(async (db) => {
+  async update(actor: Actor, tenantId: string, dto: Changes) {
+    const result = await this.change(async (db) => {
       const access = await this.access.open(actor, tenantId, db);
       const changes = this.readChanges(access, dto);
       const areas = this.areasOf(changes);
@@ -339,9 +350,23 @@ export class TenantsService {
         return { proposed: false };
       }
       await db.tenantProposal.create({ data: { tenantId, changes: changes as Prisma.InputJsonValue, proposedBy: actor.id } });
-      await this.log(db, actor, tenantId, 'TENANT_CHANGE_PROPOSED', null, changes);
+      await this.log(db, actor, tenantId, 'TENANT_CHANGE_PROPOSED', null, this.forLog(changes));
       return { proposed: true };
     });
+    if (!result.proposed) await this.settings.changed();
+    return result;
+  }
+
+  /** The brand, legal texts and rules that this person may see. */
+  async listSettings(actor: Actor, tenantId: string) {
+    const access = await this.access.open(actor, tenantId);
+    return this.settings.describeAreas(tenantId, AREA_GROUPS.filter(({ area }) => access.can(area!).level !== 'HIDDEN'));
+  }
+
+  /** Checked for viruses and stored like a profile picture. It is shown once the change counts. */
+  async setLogo(actor: Actor, tenantId: string, file: Buffer) {
+    (await this.access.open(actor, tenantId)).require('brand', 'PROPOSE');
+    return this.update(actor, tenantId, { settings: { 'brand.logo': await this.documents.storeAvatar(actor.id, file) } });
   }
 
   async decide(actor: Actor, tenantId: string, proposalId: string, approve: boolean) {
@@ -358,15 +383,28 @@ export class TenantsService {
       });
       // Checked again: the limits may have changed while it waited.
       if (approve) await this.apply(db, actor, access.tenant, this.readChanges(access, changes), proposal.proposedBy);
-      else await this.log(db, actor, tenantId, 'TENANT_CHANGE_REJECTED', null, changes);
+      else await this.log(db, actor, tenantId, 'TENANT_CHANGE_REJECTED', null, this.forLog(changes));
     });
+    if (approve) await this.settings.changed();
   }
 
-  private areasOf({ name, company, countries }: Changes): AreaId[] {
-    return [...(name !== undefined || company ? (['company'] as const) : []), ...(countries ? (['countries'] as const) : [])];
+  private settingChanges({ settings }: Changes) {
+    return this.settings.check(settings ?? {}, AREA_GROUPS);
   }
 
-  private readChanges(access: Access, { name, company, countries }: Changes): Changes {
+  private areasOf(changes: Changes): AreaId[] {
+    const { name, company, countries } = changes;
+    const areas = this.settingChanges(changes).map(({ setting }) => groupOf(setting).area!);
+    return [...new Set([...(name !== undefined || company ? (['company'] as const) : []), ...(countries ? (['countries'] as const) : []), ...areas])];
+  }
+
+  /** As the history shows it: with labels, and without long texts. */
+  private forLog(changes: Changes) {
+    const { settings: _settings, ...rest } = changes;
+    return { ...rest, ...Object.fromEntries(this.settingChanges(changes).map(({ setting, value }) => [setting.label, this.settings.toLog(setting, value)])) };
+  }
+
+  private readChanges(access: Access, { name, company, countries, settings }: Changes): Changes {
     if (countries) {
       const wrong = countries.filter((code) => !isCountry(code));
       if (wrong.length) throw new BadRequestException(`Not a country code: ${wrong.join(', ')}`);
@@ -375,26 +413,38 @@ export class TenantsService {
       const outside = Array.isArray(allowed) ? countries.filter((code) => !allowed.includes(code)) : [];
       if (outside.length) throw new ForbiddenException(`Not allowed for this tenant: ${outside.join(', ')}`);
     }
+    const checked = this.settingChanges({ settings });
+    const { maxCommission } = access.isSuperAdmin ? ({} as Limits) : permissionOf(access.chain, 'rules').limits;
+    const commission = checked.find(({ setting }) => setting.key === 'payment.platform_fee_percentage')?.value;
+    if (typeof maxCommission === 'number' && typeof commission === 'number' && commission > maxCommission) {
+      throw new ForbiddenException(`The commission can be at most ${maxCommission} percent here`);
+    }
     const given = company && Object.fromEntries(Object.entries(company).filter(([, value]) => value !== undefined));
     return {
       ...(name !== undefined && { name }),
       ...(given && Object.keys(given).length && { company: given }),
       ...(countries && { countries: [...new Set(countries)].sort() }),
+      ...(checked.length && { settings: Object.fromEntries(checked.map(({ setting, value }) => [setting.key, value])) }),
     };
   }
 
   private async apply(db: Db, actor: Actor, tenant: Tenant, changes: Changes, proposedBy?: string) {
     const before = tenant.company as Record<string, unknown>;
+    const { settings: _settings, ...details } = changes;
+    const settings = this.settingChanges(changes);
+    const saved = settings.length ? await this.settings.savedForLog(db, tenant.id, settings) : new Map<string, unknown>();
     const old = {
+      ...Object.fromEntries(settings.map(({ setting: { key, label } }) => [label, saved.get(key) ?? null])),
       ...(changes.name !== undefined && { name: tenant.name }),
       ...(changes.company && { company: Object.fromEntries(Object.keys(changes.company).map((key) => [key, before[key] ?? null])) }),
       ...(changes.countries && { countries: tenant.countries }),
     };
     await db.tenant.update({
       where: { id: tenant.id },
-      data: { ...changes, ...(changes.company && { company: { ...before, ...changes.company } as Prisma.InputJsonValue }) } as Prisma.TenantUpdateInput,
+      data: { ...details, ...(changes.company && { company: { ...before, ...changes.company } as Prisma.InputJsonValue }) } as Prisma.TenantUpdateInput,
     });
-    await this.log(db, actor, tenant.id, 'TENANT_CHANGED', old, { ...changes, ...(proposedBy && { proposedBy }) });
+    await this.settings.saveTenant(db, tenant.id, settings);
+    await this.log(db, actor, tenant.id, 'TENANT_CHANGED', old, { ...this.forLog(changes), ...(proposedBy && { proposedBy }) });
   }
 
   // ---------------------------------------------------------------- permissions

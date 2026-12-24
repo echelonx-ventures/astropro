@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '@/components/providers/auth-provider';
+import { SiteName } from './site-name';
 import { Button } from '@/components/ui/button';
 import { NotificationBell } from '@/components/ui/notification-bell';
 import { cn } from '@/lib/utils/cn';
@@ -49,8 +50,8 @@ export function DashboardShell({
         )}
       >
         <div className="flex h-16 items-center justify-between border-b px-4">
-          <Link href="/" className="font-semibold">
-            Consultancy Platform
+          <Link href="/" className="min-w-0 font-semibold">
+            <SiteName />
           </Link>
           <div className="hidden lg:block">
             <NotificationBell />

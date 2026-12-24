@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { EmailLink, LegalContact, LegalPage } from '@/components/layout/legal-page';
+import { EmailLink, LegalPage } from '@/components/layout/legal-page';
 
 export const metadata: Metadata = {
   title: 'Cancellation and Refund Policy',
@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function RefundsPage() {
   return (
-    <LegalPage title="Cancellation and Refund Policy">
+    <LegalPage page="refunds" title="Cancellation and Refund Policy">
       <h2>In short</h2>
       <table>
         <thead>
@@ -89,8 +89,6 @@ export default function RefundsPage() {
         Some countries give consumers more, such as a time in which you can withdraw from an online purchase. This policy
         does not take away any right you have under the law.
       </p>
-
-      <LegalContact />
     </LegalPage>
   );
 }

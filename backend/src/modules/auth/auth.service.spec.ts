@@ -3,6 +3,7 @@ import { ConflictException, ForbiddenException, UnauthorizedException, BadReques
 import { AuthService } from './auth.service';
 import { PrismaService } from '../../database/prisma.service';
 import { RedisService } from '../../redis/redis.service';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import { PasswordService } from './password.service';
 import { SessionService } from './session.service';
@@ -120,6 +121,7 @@ describe('AuthService', () => {
         { provide: ConfigService, useValue: mockConfig },
         { provide: NotificationsService, useValue: mockNotifications },
         { provide: CryptoService, useValue: mockCrypto },
+        { provide: PlatformSettingsService, useValue: { legalText: () => ({ text: null, version: 'v1' }) } },
       ],
     }).compile();
 

@@ -5,12 +5,12 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '@/components/providers/auth-provider';
+import { SiteName } from './site-name';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { NotificationBell } from '@/components/ui/notification-bell';
 import { homePathForRole } from '@/lib/constants/roles';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
-import { LEGAL } from '@/lib/legal';
 import { cn } from '@/lib/utils/cn';
 
 interface MenuLink {
@@ -26,10 +26,10 @@ const VISITOR: MenuLink[] = [
 ];
 
 /** What each kind of member uses most. Consultants and admins have more in their own area. */
-function memberLinks(role: string, aiChat: boolean, managesTenants: boolean): MenuLink[] {
+function memberLinks(role: string, { aiChat, messaging }: { aiChat?: boolean; messaging?: boolean }, managesTenants: boolean): MenuLink[] {
   const dashboard = { name: 'Dashboard', href: homePathForRole(role) };
   const shared = [
-    { name: 'Messages', href: '/messages' },
+    ...(messaging ? [{ name: 'Messages', href: '/messages' }] : []),
     { name: 'Documents', href: '/documents' },
     ...(managesTenants ? [{ name: 'Tenants', href: '/tenants' }] : []),
   ];
@@ -55,7 +55,7 @@ export function SiteHeader() {
   useEffect(() => setIsOpen(false), [pathname]);
 
   // Until it is known who this is, show neither menu: it would jump.
-  const links = isLoading ? [] : user ? memberLinks(user.role, Boolean(settings?.aiChat), user.managesTenants) : VISITOR;
+  const links = isLoading ? [] : user ? memberLinks(user.role, settings ?? {}, user.managesTenants) : VISITOR;
   const item = ({ name, href }: MenuLink, className: string) => {
     const isCurrent = pathname === href || pathname.startsWith(`${href}/`);
     return (
@@ -73,8 +73,8 @@ export function SiteHeader() {
   return (
     <header className="border-b bg-background">
       <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-4 px-4 py-2">
-        <Link href="/" className="whitespace-nowrap text-lg font-semibold">
-          {LEGAL.site}
+        <Link href="/" className="min-w-0 text-lg font-semibold">
+          <SiteName />
         </Link>
         <nav aria-label="Main" className="hidden flex-1 items-center gap-1 text-sm lg:flex">
           {links.map((link) => item(link, 'px-2 py-2'))}

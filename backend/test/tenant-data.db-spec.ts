@@ -722,3 +722,85 @@ describe('addresses and service keys', () => {
     expect((await call('get', `/tenants/${MAIN_TENANT_ID}/services`, { user: boss })).status).toBe(400);
   });
 });
+
+describe('brand, legal texts and rules', () => {
+  const change = (user: string, id: string, settings: object) => call('patch', `/tenants/${id}`, { user }, { settings });
+  const permit = (tenantId: string, area: string, data: object) => db.tenantPermission.updateMany({ where: { tenantId, area }, data });
+  const site = async (host: string) => JSON.parse((await call('get', '/settings', { host })).text);
+
+  it('shows the brand of a tenant at its own address only', async () => {
+    const [made, other] = [await tenant(), await tenant()];
+    const { userId } = await member(made.id);
+    expect((await change(userId, made.id, { 'brand.headline': 'Stars for all', 'brand.color': '#aa2200', 'legal.terms': '## Our terms' })).status).toBe(200);
+    expect(await site(made.host)).toMatchObject({ headline: 'Stars for all', color: '#aa2200' });
+    for (const host of [other.host, 'platform.test']) expect(JSON.stringify(await site(host))).not.toMatch(/Stars for all|aa2200/);
+    const terms = async (host: string) => JSON.parse((await call('get', '/settings/legal/terms', { host })).text);
+    const own = await terms(made.host);
+    expect(own.text).toBe('## Our terms');
+    expect(own.version).toMatch(/^\d{4}-\d\d-\d\dT.*Z$/); // The standard text has only a date.
+    expect((await terms(other.host)).text).toBeNull();
+    expect((await call('get', '/settings/legal/secrets', { host: made.host })).status).toBe(404);
+
+    // Whoever signs up accepts that very version.
+    const email = `new-${run}@test.invalid`;
+    const signUp = { email, password: 'Sm0ke!Test-9472x', firstName: 'New', lastName: 'One', consentTerms: true, consentPrivacy: true };
+    expect((await call('post', '/auth/register', { host: made.host }, signUp)).status).toBe(201);
+    const consents = await db.consent.findMany({ where: { tenantId: made.id, user: { email } }, orderBy: { consentType: 'asc' } });
+    expect(Object.fromEntries(consents.map(({ consentType, version }) => [consentType, version])).TERMS_OF_SERVICE).toBe(own.version);
+    expect(await db.tenantLegalText.count({ where: { tenantId: made.id, text: '## Our terms' } })).toBe(1);
+
+    const history = await call('get', `/tenants/${made.id}/history`, { user: userId });
+    expect(history.text).toContain('"Own text":"(12 characters)"');
+  });
+
+  it('changes nothing without the permission, and waits for approval where only that is allowed', async () => {
+    const top = await tenant();
+    const made = await tenant(top.path, top.id);
+    const [above, owner, stranger] = [await member(top.id), await member(made.id), await member((await tenant()).id)];
+    const colour = { 'brand.color': '#123456' };
+    expect((await change(stranger.userId, made.id, colour)).status).toBe(404);
+    expect((await call('get', `/tenants/${made.id}/settings`, { user: stranger.userId })).status).toBe(404);
+
+    await permit(made.id, 'brand', { level: 'HIDDEN' });
+    expect((await change(owner.userId, made.id, colour)).status).toBe(403);
+    expect((await call('get', `/tenants/${made.id}/settings`, { user: owner.userId })).text).not.toContain('brand.color');
+
+    await permit(made.id, 'brand', { level: 'PROPOSE' });
+    expect((await change(owner.userId, made.id, colour)).text).toContain('"proposed":true');
+    expect((await site(made.host)).color).toBeNull();
+    const { id } = await db.tenantProposal.findFirstOrThrow({ where: { tenantId: made.id } });
+    expect((await call('get', `/tenants/${made.id}`, { user: above.userId })).text).toContain('"label":"Main colour","type":"color","value":"#123456"');
+    expect((await call('post', `/tenants/${made.id}/proposals/${id}`, { user: above.userId }, { approve: true })).status).toBe(200);
+    expect((await site(made.host)).color).toBe('#123456');
+
+    // A service key is no matter of the brand.
+    await permit(made.id, 'services', { level: 'HIDDEN' });
+    expect((await change(owner.userId, made.id, { 'payment.stripeSecretKey': 'sk_x' })).status).toBe(400);
+  });
+
+  it('keeps the commission within the limit of the tenant and those above it', async () => {
+    const top = await tenant();
+    const made = await tenant(top.path, top.id);
+    const { userId } = await member(made.id);
+    await permit(top.id, 'rules', { limits: { maxCommission: 20 } });
+    expect((await change(userId, made.id, { 'payment.platform_fee_percentage': 25 })).status).toBe(403);
+    expect((await change(userId, made.id, { 'payment.platform_fee_percentage': 20 })).status).toBe(200);
+    expect((await call('get', `/tenants/${made.id}/settings`, { user: userId })).text).toContain('"value":20');
+  });
+
+  it('frees unpaid times after as long as each tenant decided', async () => {
+    const [quick, slow] = [await tenant(), await tenant()];
+    const ids: string[] = [];
+    for (const [index, { id }] of [quick, slow].entries()) {
+      const rows = await fill(id, `HOLD${index}`);
+      ids.push(rows.Appointment);
+      await db.payment.deleteMany({ where: { tenantId: id } }).catch(() => db.payment.updateMany({ where: { tenantId: id }, data: { status: 'FAILED' } }));
+      await db.appointment.update({ where: { id: rows.Appointment }, data: { status: 'PENDING', createdAt: new Date(Date.now() - 12 * 60_000) } });
+    }
+    const owner = await member(quick.id);
+    expect((await change(owner.userId, quick.id, { 'appointment.payment_hold_minutes': 10 })).status).toBe(200);
+    await app.get(AppointmentsService).releaseUnpaidAppointments();
+    const states = await Promise.all(ids.map(async (id) => (await db.appointment.findUniqueOrThrow({ where: { id } })).status));
+    expect(states).toEqual(['CANCELLED', 'PENDING']);
+  });
+});

@@ -20,7 +20,7 @@ import { SessionService } from './session.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
-import { LEGAL_VERSION } from './legal-version';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 
 export interface OAuthUserData {
   provider: string;
@@ -79,6 +79,7 @@ export class AuthService {
     private configService: ConfigService,
     private notificationsService: NotificationsService,
     private cryptoService: CryptoService,
+    private platformSettings: PlatformSettingsService,
   ) {}
 
   async register(dto: RegisterDto, ipAddress?: string, userAgent?: string): Promise<AuthResponse> {
@@ -128,14 +129,14 @@ export class AuthService {
           {
             userId: newUser.id,
             consentType: 'TERMS_OF_SERVICE',
-            version: LEGAL_VERSION,
+            version: this.platformSettings.legalText('terms').version,
             ipAddress: ipAddress || null,
             userAgent: userAgent || null,
           },
           {
             userId: newUser.id,
             consentType: 'PRIVACY_POLICY',
-            version: LEGAL_VERSION,
+            version: this.platformSettings.legalText('privacy').version,
             ipAddress: ipAddress || null,
             userAgent: userAgent || null,
           },
@@ -638,7 +639,7 @@ export class AuthService {
         data: ['TERMS_OF_SERVICE' as const, 'PRIVACY_POLICY' as const].map((consentType) => ({
           userId: user.id,
           consentType,
-          version: LEGAL_VERSION,
+          version: this.platformSettings.legalText(consentType === 'TERMS_OF_SERVICE' ? 'terms' : 'privacy').version,
           ipAddress: null,
           userAgent: 'OAuth registration',
         })),

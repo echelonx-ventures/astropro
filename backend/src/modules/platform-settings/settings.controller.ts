@@ -1,6 +1,7 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, NotFoundException, Param, Patch, Post } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { UserRole } from '@prisma/client';
 import { IsObject } from 'class-validator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -9,6 +10,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { AuthenticatedUser } from '../../common/guards/jwt-auth.guard';
 import { PlatformSettingsService } from './platform-settings.service';
 import { ServiceCheck } from './service-check';
+import { LEGAL_PAGES, LegalPage } from './settings-catalog';
 
 export class UpdateSettingsDto {
   /** Key and new value; null removes what was saved. */
@@ -25,16 +27,29 @@ export class SettingsController {
     private readonly config: ConfigService,
   ) {}
 
+  // The server of the website asks this for all visitors, from one address.
   @Get('settings')
   @Public()
+  @SkipThrottle()
   @ApiOperation({ summary: 'What the website needs to know before anyone signs in' })
   async site() {
     return {
+      ...this.settings.site(),
+      messaging: await this.settings.getBoolean('feature.enable_messaging', true),
       googleSignIn: Boolean(this.config.get('oauth.googleClientId') && this.config.get('oauth.googleClientSecret')),
       aiChat:
         Boolean(this.config.get('ai.openrouterApiKey') || this.config.get('ai.openaiApiKey')) &&
         (await this.settings.getBoolean('feature.enable_ai_chat', true)),
     };
+  }
+
+  @Get('settings/legal/:page')
+  @Public()
+  @SkipThrottle()
+  @ApiOperation({ summary: 'The own text of a legal page, or null for the standard one' })
+  legal(@Param('page') page: string) {
+    if (!LEGAL_PAGES.includes(page as LegalPage)) throw new NotFoundException();
+    return this.settings.legalText(page as LegalPage);
   }
 
   @Get('admin/settings')

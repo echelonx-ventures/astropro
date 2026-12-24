@@ -22,7 +22,7 @@ class TestService extends TenantsService {
   }
 }
 const notifications = { queueNotification: jest.fn().mockResolvedValue(undefined) };
-const service = new TestService(tenantDb, access, { get: () => undefined } as unknown as ConfigService, notifications as unknown as NotificationsService, { changed: async () => undefined } as never, new TenantSites(tenantDb, { get: () => undefined } as unknown as ConfigService));
+const service = new TestService(tenantDb, access, { get: () => undefined } as unknown as ConfigService, notifications as unknown as NotificationsService, { changed: async () => undefined, check: () => [], saveTenant: async () => undefined } as never, new TenantSites(tenantDb, { get: () => undefined } as unknown as ConfigService), {} as never);
 
 const leave = (userId: string, email: string) =>
   runInTenant({ tenantId: MAIN_TENANT_ID }, () => tenantDb.$transaction((db) => leaveTenants(db, userId, email)));
@@ -205,9 +205,9 @@ describe('tenants', () => {
 
   it('goes live only when it is complete', async () => {
     const id = await create(boss);
-    await expect(service.setStatus(boss, id, 'LIVE')).rejects.toThrow('an Owner, the legal name, a contact email, a country');
+    await expect(service.setStatus(boss, id, 'LIVE')).rejects.toThrow('an Owner, the legal name, the address of the company, a contact email, whose law applies, a country');
     const owner = await join(id);
-    await service.update(boss, id, { company: { legalName: 'Ltd', contactEmail: 'a@b.co' }, countries: ['IN'] });
+    await service.update(boss, id, { company: { legalName: 'Ltd', address: 'Street 1', law: 'India', contactEmail: 'a@b.co' }, countries: ['IN'] });
     await service.setStatus(boss, id, 'LIVE');
     await expect(service.removeMember(boss, id, await memberId(id, owner))).rejects.toThrow('needs an Owner');
     await expect(leave(owner.id, owner.email)).rejects.toThrow('needs another Owner');

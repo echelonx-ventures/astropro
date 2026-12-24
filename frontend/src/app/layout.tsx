@@ -8,57 +8,38 @@ import { NotificationProvider } from '@/components/providers/notification-provid
 import { Toaster } from '@/components/ui/toaster';
 import { VerifyEmailBanner } from '@/components/verify-email-banner';
 import { SentryErrorBoundary } from '@/components/SentryErrorBoundary';
+import { API_URL } from '@/lib/api-url';
+import { getSite } from '@/lib/server/site';
 import '@/styles/globals.css';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 
-export const metadata: Metadata = {
-  title: {
-    default: 'Consultancy Platform - Expert Legal, Astrology, Medical & Education Consultation',
-    template: '%s | Consultancy Platform',
-  },
-  description:
-    'Connect with verified consultants across legal, astrology, medical, and education domains. Book appointments, get AI-powered insights, and manage your consultations all in one place.',
-  keywords: ['consultancy', 'legal advice', 'astrology', 'medical consultation', 'online education', 'expert advice'],
-  authors: [{ name: 'Consultancy Platform' }],
-  creator: 'Consultancy Platform',
-  publisher: 'Consultancy Platform',
-  formatDetection: {
-    email: false,
-    address: false,
-    telephone: false,
-  },
-  openGraph: {
-    type: 'website',
-    locale: 'en_US',
-    url: 'https://platform.example.com',
-    siteName: 'Consultancy Platform',
-    title: 'Consultancy Platform - Expert Consultation Services',
-    description: 'Connect with verified consultants across multiple domains.',
-  },
-  twitter: {
-    card: 'summary',
-    title: 'Consultancy Platform',
-    description: 'Expert consultation services across multiple domains.',
-  },
-  robots: {
-    index: true,
-    follow: true,
-    googleBot: {
+export async function generateMetadata(): Promise<Metadata> {
+  const site = await getSite();
+  const name = site?.name ?? '';
+  const title = [name, site?.headline].filter(Boolean).join(' - ');
+  const description = site?.intro;
+  return {
+    title: { default: title, template: name ? `%s | ${name}` : '%s' },
+    description,
+    icons: { icon: site?.logo ? API_URL + site.logo : '/favicon.svg' },
+    formatDetection: { email: false, address: false, telephone: false },
+    openGraph: { type: 'website', siteName: name, title, description },
+    twitter: { card: 'summary', title, description },
+    robots: {
       index: true,
       follow: true,
-      'max-video-preview': -1,
-      'max-image-preview': 'large',
-      'max-snippet': -1,
+      googleBot: { index: true, follow: true, 'max-video-preview': -1, 'max-image-preview': 'large', 'max-snippet': -1 },
     },
-  },
-};
+  };
+}
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const site = await getSite();
   return (
     <html lang="en" suppressHydrationWarning>
       <body className={`${inter.variable} font-sans antialiased`}>
@@ -67,18 +48,18 @@ export default function RootLayout({
         </a>
         <ThemeProvider>
           <QueryProvider>
-            <SiteGate>
-            <AuthProvider>
-              <NotificationProvider>
-                <SentryErrorBoundary>
-                  <VerifyEmailBanner />
-                  <main id="main-content" role="main">
-                    {children}
-                  </main>
-                </SentryErrorBoundary>
-                <Toaster />
-              </NotificationProvider>
-            </AuthProvider>
+            <SiteGate initial={site}>
+              <AuthProvider>
+                <NotificationProvider>
+                  <SentryErrorBoundary>
+                    <VerifyEmailBanner />
+                    <main id="main-content" role="main">
+                      {children}
+                    </main>
+                  </SentryErrorBoundary>
+                  <Toaster />
+                </NotificationProvider>
+              </AuthProvider>
             </SiteGate>
           </QueryProvider>
         </ThemeProvider>

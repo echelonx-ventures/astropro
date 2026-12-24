@@ -1,18 +1,18 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { EmailLink, LegalContact, LegalPage } from '@/components/layout/legal-page';
-import { LEGAL } from '@/lib/legal';
+import { EmailLink, getCompany, LegalPage } from '@/components/layout/legal-page';
 
 export const metadata: Metadata = {
   title: 'Privacy Policy',
   description: 'What personal data the platform keeps, who sees it, how long it stays and what you can do about it.',
 };
 
-export default function PrivacyPage() {
+export default async function PrivacyPage() {
+  const { site, legalName } = await getCompany();
   return (
-    <LegalPage title="Privacy Policy">
+    <LegalPage page="privacy" title="Privacy Policy">
       <p>
-        {LEGAL.company} (“we”) runs {LEGAL.site} and is responsible for your personal data. This page says what we keep,
+        {legalName} (“we”) runs {site} and is responsible for your personal data. This page says what we keep,
         why, who sees it, and how to get it or have it erased.
       </p>
 
@@ -188,8 +188,6 @@ export default function PrivacyPage() {
       <p>
         If we change this policy in a way that matters to you, we tell you by email or on the platform before it applies.
       </p>
-
-      <LegalContact />
     </LegalPage>
   );
 }

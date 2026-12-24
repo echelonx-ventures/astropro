@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Calendar, CalendarCheck, DollarSign, FileText, LayoutDashboard, Loader2, MessageSquare, Settings, Star } from 'lucide-react';
 import { DashboardShell, type NavItem } from '@/components/layout/dashboard-shell';
+import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { useAuth } from '@/components/providers/auth-provider';
 import { buttonVariants } from '@/components/ui/button';
 
@@ -22,6 +23,7 @@ const NAVIGATION: NavItem[] = [
 export default function ConsultantLayout({ children }: { children: ReactNode }) {
   const { user, isLoading } = useAuth();
   const pathname = usePathname();
+  const site = useSiteSettings();
 
   if (pathname === '/consultant/onboarding') return <>{children}</>;
 
@@ -47,7 +49,7 @@ export default function ConsultantLayout({ children }: { children: ReactNode }) 
 
   const status = user.consultant.verificationStatus;
   return (
-    <DashboardShell title="Consultant" home="/consultant/dashboard" navigation={NAVIGATION}>
+    <DashboardShell title="Consultant" home="/consultant/dashboard" navigation={NAVIGATION.filter(({ href }) => href !== '/messages' || site?.messaging)}>
       {status !== 'VERIFIED' && (
         <div className="mb-6 rounded-lg border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-900 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-100">
           {status === 'REJECTED'

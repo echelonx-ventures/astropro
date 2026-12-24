@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { tenantsApi } from '@/lib/api';
+import { API_URL } from '@/lib/api-url';
 import type { Company, Tenant, TenantChanges } from '@/lib/api/tenants';
 import { useAction } from '@/lib/hooks/use-action';
 import { asTree, countryName, isAtLeast } from '@/lib/tenants';
@@ -19,6 +20,8 @@ const FIELDS: Array<{ key: keyof Company; label: string; type?: string; max: num
   { key: 'address', label: 'Address', max: 500 },
   { key: 'contactEmail', label: 'Contact email', type: 'email', max: 255 },
   { key: 'phone', label: 'Support phone', type: 'tel', max: 30 },
+  { key: 'law', label: 'Country or state whose law applies', max: 100 },
+  { key: 'complaintsOfficer', label: 'Complaints officer (required in India)', max: 200 },
 ];
 
 const saved = { success: ({ proposed }: { proposed: boolean }) => (proposed ? 'Sent for approval' : 'Saved') };
@@ -168,12 +171,17 @@ const describe = ({ name, company, countries }: TenantChanges): Array<[string, s
   ...(countries ? [['Countries', countries.map(countryName).join(', ') || 'None'] as [string, string]] : []),
 ];
 
+function ProposedImage({ path }: { path: string }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={API_URL + path} alt="The proposed picture" className="h-10 w-auto max-w-40 object-contain" />;
+}
+
 export function Proposals({ tenant }: { tenant: Tenant }) {
   const decide = useAction(({ id, approve }: { id: string; approve: boolean }) => tenantsApi.decide(tenant.id, id, approve), { success: 'Saved' });
-  return tenant.proposals.map(({ id, changes, createdAt }) => (
+  return tenant.proposals.map(({ id, changes, settings, createdAt }) => (
     <Card key={id}>
       <CardContent className="flex flex-wrap items-end justify-between gap-4 pt-6">
-        <div>
+        <div className="min-w-0">
           <p className="font-medium">
             {tenant.managesFromAbove ? 'Proposed change' : 'Your proposal is waiting for approval'}, {formatDate(createdAt)}
           </p>
@@ -182,6 +190,14 @@ export function Proposals({ tenant }: { tenant: Tenant }) {
               <div key={label} className="flex gap-2">
                 <dt className="text-muted-foreground">{label}:</dt>
                 <dd className="break-words">{value}</dd>
+              </div>
+            ))}
+            {settings.map(({ label, type, value }) => (
+              <div key={label} className="flex gap-2">
+                <dt className="text-muted-foreground">{label}:</dt>
+                <dd className="max-h-60 min-w-0 overflow-y-auto whitespace-pre-wrap break-words">
+                  {value === null ? 'Back to the standard' : type === 'image' ? <ProposedImage path={String(value)} /> : typeof value === 'boolean' ? (value ? 'On' : 'Off') : value}
+                </dd>
               </div>
             ))}
           </dl>

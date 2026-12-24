@@ -9,3 +9,4 @@ export { default as smsConfig } from './sms.config';
 export { default as paymentConfig } from './payment.config';
 export { default as aiConfig } from './ai.config';
 export { default as meetingConfig } from './meeting.config';
+export { default as legalConfig } from './legal.config';

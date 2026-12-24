@@ -29,7 +29,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Public } from '../../common/decorators/public.decorator';
 
 /** The website sends about 50 KB: it makes the picture smaller first. */
-const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 
 @ApiTags('Users')
 @ApiBearerAuth()

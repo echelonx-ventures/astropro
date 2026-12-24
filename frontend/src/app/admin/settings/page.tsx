@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { SettingsCard } from '@/components/admin/settings-card';
 import { DataView, PageHeader } from '@/components/data-view';
@@ -16,6 +17,13 @@ export default function AdminSettingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Settings" description="Changes work at once and are written to the audit log." />
+      <p className="text-sm">
+        The name, logo, company details and legal texts are on the page of the main platform, under{' '}
+        <Link href="/tenants" className="underline">
+          Tenants
+        </Link>
+        . Tenants follow the business rules here unless they have their own.
+      </p>
       <DataView query={query}>
         {(groups) => {
           const isService = (group: (typeof groups)[number]) => group.settings.some(({ type }) => type === 'secret');

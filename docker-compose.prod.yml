@@ -134,9 +134,15 @@ services:
       # Email (SendGrid)
       SENDGRID_API_KEY: ${SENDGRID_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:?EMAIL_FROM is required}
-      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Platform}
+      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-}
       # Receives the messages from the contact form.
-      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-${NEXT_PUBLIC_LEGAL_EMAIL}}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-${LEGAL_EMAIL}}
+      # Shown on the terms, privacy and refund pages of the main platform.
+      LEGAL_NAME: ${LEGAL_NAME:?LEGAL_NAME is required}
+      LEGAL_ADDRESS: ${LEGAL_ADDRESS:?LEGAL_ADDRESS is required}
+      LEGAL_EMAIL: ${LEGAL_EMAIL:?LEGAL_EMAIL is required}
+      LEGAL_JURISDICTION: ${LEGAL_JURISDICTION:?LEGAL_JURISDICTION is required}
+      LEGAL_COMPLAINTS_OFFICER: ${LEGAL_COMPLAINTS_OFFICER:-}
 
       # SMS (Twilio)
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
@@ -292,7 +298,7 @@ services:
       # Email (SendGrid)
       SENDGRID_API_KEY: ${SENDGRID_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:?EMAIL_FROM is required}
-      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Platform}
+      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-}
 
       # SMS (Twilio)
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
@@ -371,12 +377,6 @@ services:
         # A path: every tenant's website uses the API at its own address.
         NEXT_PUBLIC_API_URL: /api/v1
         NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
-        # Shown on the terms, privacy and refund pages.
-        NEXT_PUBLIC_LEGAL_NAME: ${NEXT_PUBLIC_LEGAL_NAME:?NEXT_PUBLIC_LEGAL_NAME is required}
-        NEXT_PUBLIC_LEGAL_ADDRESS: ${NEXT_PUBLIC_LEGAL_ADDRESS:?NEXT_PUBLIC_LEGAL_ADDRESS is required}
-        NEXT_PUBLIC_LEGAL_EMAIL: ${NEXT_PUBLIC_LEGAL_EMAIL:?NEXT_PUBLIC_LEGAL_EMAIL is required}
-        NEXT_PUBLIC_LEGAL_JURISDICTION: ${NEXT_PUBLIC_LEGAL_JURISDICTION:?NEXT_PUBLIC_LEGAL_JURISDICTION is required}
-        NEXT_PUBLIC_LEGAL_COMPLAINTS_OFFICER: ${NEXT_PUBLIC_LEGAL_COMPLAINTS_OFFICER:-}
         NEXT_PUBLIC_S3_HOST: ${NEXT_PUBLIC_S3_HOST:-}
         # Content-Security-Policy additions. Defaults cover Stripe.js (loaded
         # on every page) and Daily.co video meetings (MEETING_PROVIDER=daily);
@@ -401,6 +401,8 @@ services:
       NODE_ENV: production
 
       # Application
+      # Asked for the name, colours and texts of the site that a visitor opens.
+      API_INTERNAL_URL: http://backend:3001/api/v1
       NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:?NEXT_PUBLIC_APP_URL is required}
 
       # Payments (Publishable keys only)
@@ -471,7 +473,7 @@ services:
     environment:
       APP_URL: ${APP_URL:?APP_URL is required}
       # Let's Encrypt writes here when something is wrong with a certificate.
-      ACME_EMAIL: ${NEXT_PUBLIC_LEGAL_EMAIL:?NEXT_PUBLIC_LEGAL_EMAIL is required}
+      ACME_EMAIL: ${LEGAL_EMAIL:?LEGAL_EMAIL is required}
     ports:
       - "80:80"
       - "443:443"

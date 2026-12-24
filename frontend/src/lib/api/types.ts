@@ -652,7 +652,7 @@ export interface Setting {
   key: string;
   label: string;
   hint?: string;
-  type: 'text' | 'email' | 'secret' | 'number' | 'boolean' | 'choice';
+  type: 'text' | 'long' | 'email' | 'secret' | 'number' | 'boolean' | 'choice' | 'color' | 'image';
   min?: number;
   max?: number;
   decimals?: boolean;
@@ -672,5 +672,6 @@ export interface SettingGroup {
   /** Has to be entered at the service. */
   address?: { label: string; urls: string[] };
   canTest?: boolean;
+  area?: 'brand' | 'legal' | 'rules';
   settings: Setting[];
 }

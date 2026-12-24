@@ -1,15 +1,9 @@
-import type { Metadata } from 'next';
 import Link from 'next/link';
 import { BookOpen, HeartPulse, Scale, Sparkles } from 'lucide-react';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { Button } from '@/components/ui/button';
-
-export const metadata: Metadata = {
-  title: 'Expert Consultancy Platform',
-  description:
-    'Connect with verified legal, astrology, medical and education consultants. Book appointments and manage consultations in one place.',
-};
+import { getSite } from '@/lib/server/site';
 
 const FIELDS = [
   { domain: 'LEGAL', name: 'Legal', text: 'Contracts, family, property and work', icon: Scale },
@@ -31,15 +25,16 @@ const PROMISES = [
   { title: 'Refund if you cancel in time', text: 'You get all your money back before the deadline, normally 24 hours ahead.' },
 ];
 
-export default function HomePage() {
+export default async function HomePage() {
+  const site = await getSite();
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
 
       <section className="mx-auto flex max-w-6xl flex-col items-center gap-6 px-4 py-16 text-center sm:py-24">
-        <h1 className="max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl">Expert consultation, on your schedule</h1>
+        <h1 className="max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl">{site?.headline}</h1>
         <p className="max-w-xl text-muted-foreground">
-          Talk to a legal, medical, education or astrology consultant by video. Book, pay and share documents in one place.
+          {site?.intro}
         </p>
         <div className="flex flex-wrap justify-center gap-3">
           <Button asChild size="lg">

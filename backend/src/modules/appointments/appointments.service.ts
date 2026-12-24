@@ -4,6 +4,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { AppointmentStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
+import { SETTINGS } from '../platform-settings/settings-catalog';
 import { AvailabilityService } from '../consultants/availability/availability.service';
 import { parseAppointmentStatuses } from './appointment-status';
 import { CreateAppointmentDto } from './dto/appointment.dto';
@@ -522,10 +523,9 @@ export class AppointmentsService {
   @Cron(CronExpression.EVERY_MINUTE)
   async releaseUnpaidAppointments(): Promise<void> {
     const now = Date.now();
-    const holdMinutes = await this.platformSettings.getNumber('appointment.payment_hold_minutes', 30);
-    const overdue: Prisma.AppointmentWhereInput = {
+    const olderThan = (minutes: number): Prisma.AppointmentWhereInput => ({
       status: { in: UNPAID },
-      createdAt: { lt: new Date(now - holdMinutes * 60_000) },
+      createdAt: { lt: new Date(now - minutes * 60_000) },
       payments: {
         none: {
           OR: [
@@ -535,8 +535,11 @@ export class AppointmentsService {
           ],
         },
       },
-    };
-    await this.forTenantsWith(overdue, () => this.release(overdue));
+    });
+    // Every tenant has its own time. First those with anything that could be too old.
+    await this.forTenantsWith(olderThan(SETTINGS.get('appointment.payment_hold_minutes')!.min!), async () =>
+      this.release(olderThan(await this.platformSettings.getNumber('appointment.payment_hold_minutes', 30))),
+    );
   }
 
   private async release(overdue: Prisma.AppointmentWhereInput): Promise<void> {
