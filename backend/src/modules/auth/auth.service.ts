@@ -12,6 +12,7 @@ import { JwtService } from '@nestjs/jwt';
 import { v4 as uuidv4 } from 'uuid';
 import { Prisma, User } from '@prisma/client';
 import { createHash, randomBytes } from 'crypto';
+import { isEmail } from 'class-validator';
 import { PrismaService } from '../../database/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
@@ -20,6 +21,10 @@ import { SessionService } from './session.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { RegisterWithCodeDto } from './dto/sign-in-code.dto';
+import { CODE_MINUTES, readPhone, SignInCodes } from './sign-in-codes.service';
+import { CONSENTS } from '../platform-settings/consents.service';
+import { currentTenantId, MAIN_TENANT_ID } from '../../database/tenant-scope';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 
 export interface OAuthUserData {
@@ -67,6 +72,11 @@ const TWO_FACTOR_LOCK_SECONDS = 1800;
 const OAUTH_TWO_FACTOR_SECONDS = 300;
 const REFRESH_OVERLAP_MS = 30_000;
 const EMAIL_LINK_HOURS = 24;
+const SIGN_UP_SECONDS = 1800;
+
+type SignInMethod = 'password' | 'google' | 'emailCode' | 'phone';
+type CodeAddress = { email: string } | { phone: string };
+const addressText = (address: CodeAddress) => ('email' in address ? address.email : address.phone);
 
 @Injectable()
 export class AuthService {
@@ -80,9 +90,65 @@ export class AuthService {
     private notificationsService: NotificationsService,
     private cryptoService: CryptoService,
     private platformSettings: PlatformSettingsService,
+    private signInCodes: SignInCodes,
   ) {}
 
+  /** What is switched off has to be refused here, not only hidden on the website. */
+  private requireMethod(method: SignInMethod): void {
+    if (!this.platformSettings.signIn()[method]) throw new ForbiddenException('This way to sign in is not available here');
+  }
+
+  /** Where nobody new can join, somebody invited to manage a tenant still has to be able to. */
+  private async mayRegister(email?: string): Promise<boolean> {
+    if (this.platformSettings.signIn().registration) return true;
+    if (!email || currentTenantId() !== MAIN_TENANT_ID) return false;
+    const invitation = await this.prisma.platform.tenantInvitation.findFirst({
+      where: { email: email.toLowerCase(), expiresAt: { gt: new Date() } },
+      select: { id: true },
+    });
+    return Boolean(invitation);
+  }
+
+  private async requireRegistration(email?: string): Promise<void> {
+    if (!(await this.mayRegister(email))) throw new ForbiddenException('New accounts cannot be created here at the moment');
+  }
+
+  private createUser(
+    dto: Omit<RegisterDto, 'email' | 'password' | 'phone'>,
+    account: Pick<Prisma.UserUncheckedCreateInput, 'email' | 'passwordHash' | 'phone' | 'phoneVerifiedAt' | 'signInPhone' | 'emailVerifiedAt'>,
+    ipAddress?: string,
+    userAgent?: string,
+  ): Promise<User> {
+    return this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          ...account,
+          firstName: dto.firstName,
+          lastName: dto.lastName,
+          timezone: dto.timezone || 'UTC',
+          locale: dto.locale ?? null,
+          currency: dto.currency ?? null,
+          country: dto.country ?? this.onlyCountry(),
+        },
+      });
+      await tx.userPreferences.create({ data: { userId: user.id } });
+      await tx.consent.createMany({
+        data: (['terms', 'privacy'] as const).map((page) => ({
+          userId: user.id,
+          consentType: CONSENTS[page],
+          version: this.platformSettings.legalText(page).version,
+          ipAddress: ipAddress || null,
+          userAgent: userAgent || null,
+        })),
+      });
+      return user;
+    });
+  }
+
   async register(dto: RegisterDto, ipAddress?: string, userAgent?: string): Promise<AuthResponse> {
+    this.requireMethod('password');
+    await this.requireRegistration(dto.email);
+
     // Check if user already exists
     const existingUser = await this.prisma.user.findFirst({
       where: { email: dto.email.toLowerCase() },
@@ -102,52 +168,7 @@ export class AuthService {
     // Hash password
     const passwordHash = await this.passwordService.hash(dto.password);
 
-    // Create user transaction
-    const user = await this.prisma.$transaction(async (tx) => {
-      // Create user
-      const newUser = await tx.user.create({
-        data: {
-          email: dto.email.toLowerCase(),
-          passwordHash,
-          firstName: dto.firstName,
-          lastName: dto.lastName,
-          phone: dto.phone || null,
-          timezone: dto.timezone || 'UTC',
-          locale: dto.locale ?? null,
-          currency: dto.currency ?? null,
-          country: dto.country ?? this.onlyCountry(),
-        },
-      });
-
-      // Create preferences
-      await tx.userPreferences.create({
-        data: {
-          userId: newUser.id,
-        },
-      });
-
-      // Record consents
-      await tx.consent.createMany({
-        data: [
-          {
-            userId: newUser.id,
-            consentType: 'TERMS_OF_SERVICE',
-            version: this.platformSettings.legalText('terms').version,
-            ipAddress: ipAddress || null,
-            userAgent: userAgent || null,
-          },
-          {
-            userId: newUser.id,
-            consentType: 'PRIVACY_POLICY',
-            version: this.platformSettings.legalText('privacy').version,
-            ipAddress: ipAddress || null,
-            userAgent: userAgent || null,
-          },
-        ],
-      });
-
-      return newUser;
-    });
+    const user = await this.createUser(dto, { email: dto.email.toLowerCase(), passwordHash, phone: dto.phone || null }, ipAddress, userAgent);
 
     // Generate tokens
     const tokens = await this.generateTokenPair(user.id);
@@ -172,6 +193,8 @@ export class AuthService {
   }
 
   async login(dto: LoginDto, ipAddress?: string, userAgent?: string): Promise<AuthResponse | { requiresTwoFactor: boolean }> {
+    this.requireMethod('password');
+
     // Find user
     const user = await this.prisma.user.findFirst({
       where: { email: dto.email.toLowerCase() },
@@ -225,7 +248,7 @@ export class AuthService {
   /** The last step of every way to sign in. */
   private async startSession(
     user: User,
-    method: 'password' | 'google',
+    method: SignInMethod,
     ipAddress?: string,
     userAgent?: string,
   ): Promise<AuthResponse> {
@@ -264,7 +287,8 @@ export class AuthService {
   /** Asks again for whatever the account signs in with, before a step that cannot be undone. */
   async confirmIdentity(userId: string, password?: string, code?: string): Promise<void> {
     const user = await this.requireUser(userId);
-    if (user.passwordHash && !(password && (await this.passwordService.verify(password, user.passwordHash)))) {
+    // Without this way to sign in, nobody can look up or reset a forgotten password.
+    if (user.passwordHash && this.platformSettings.signIn().password && !(password && (await this.passwordService.verify(password, user.passwordHash)))) {
       throw new BadRequestException('Your password is not correct');
     }
     if (user.twoFactorEnabled && !(code && (await this.checkSecondFactor(user, code)))) {
@@ -310,6 +334,7 @@ export class AuthService {
   }
 
   async forgotPassword(email: string): Promise<void> {
+    this.requireMethod('password');
     // Always respond as if the email exists to avoid user enumeration.
     const user = await this.prisma.user.findFirst({
       where: { email: email.toLowerCase() },
@@ -345,6 +370,7 @@ export class AuthService {
   }
 
   async resetPassword(token: string, password: string): Promise<void> {
+    this.requireMethod('password');
     const invalid = () => new BadRequestException('Invalid or expired reset token');
     const tokenHash = this.hashToken(token);
 
@@ -367,6 +393,7 @@ export class AuthService {
         where: { userId: resetToken.userId, usedAt: null },
         data: { usedAt: new Date() },
       });
+      if (!resetToken.user.emailVerifiedAt) await this.removeOtherWaysIn(tx, resetToken.userId);
       await tx.user.update({
         where: { id: resetToken.userId },
         // The link was sent to this address, so it belongs to the user.
@@ -378,8 +405,18 @@ export class AuthService {
     await this.audit(resetToken.userId, 'PASSWORD_RESET_COMPLETED');
   }
 
+  /**
+   * For when the owner of an address turns up for the first time. Whoever made
+   * the account before may be somebody else, who must not keep a way in.
+   */
+  private async removeOtherWaysIn(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+    await tx.oauthAccount.deleteMany({ where: { userId } });
+    await tx.user.update({ where: { id: userId }, data: { signInPhone: null, passwordHash: null } });
+  }
+
   /** Changes the password and signs out every other device. */
   async changePassword(userId: string, currentPassword: string, newPassword: string, refreshToken?: string): Promise<void> {
+    this.requireMethod('password');
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     if (!user.passwordHash) {
       throw new BadRequestException('Your account has no password yet. Use "Forgot password" on the login page to set one');
@@ -565,31 +602,162 @@ export class AuthService {
         });
         user = existing;
       } else {
+        if (!(await this.mayRegister(data.email))) return { error: 'registration_closed' };
         user = await this.createOAuthUser(data, grant);
       }
     }
 
     if (user.status !== 'ACTIVE') return { error: 'account_inactive' };
 
-    if (user.twoFactorEnabled) {
-      const twoFactorToken = randomBytes(32).toString('hex');
-      await this.redis.setex(`oauth_2fa:${this.hashToken(twoFactorToken)}`, OAUTH_TWO_FACTOR_SECONDS, user.id);
-      return { twoFactorToken };
-    }
-    return this.startSession(user, 'google', context.ipAddress, context.userAgent);
+    return this.startSessionOrAsk(user, 'google', context.ipAddress, context.userAgent);
   }
 
-  /** Second step of a Google sign-in for a user with two-factor on. */
+  /** With two-factor on, the code of the app comes first; see completeOAuthTwoFactor. */
+  private async startSessionOrAsk(user: User, method: SignInMethod, ipAddress?: string, userAgent?: string): Promise<AuthResponse | { twoFactorToken: string }> {
+    if (!user.twoFactorEnabled) return this.startSession(user, method, ipAddress, userAgent);
+    const twoFactorToken = randomBytes(32).toString('hex');
+    await this.redis.setex(`oauth_2fa:${this.hashToken(twoFactorToken)}`, OAUTH_TWO_FACTOR_SECONDS, `${method}:${user.id}`);
+    return { twoFactorToken };
+  }
+
+  /**
+   * Sends a code to an email address or a mobile number. Says nothing about
+   * whether there is an account for it.
+   */
+  async requestCode(to: string, language?: string): Promise<void> {
+    const address = this.readAddress(to);
+    const isKnown = await this.prisma.user.findFirst({ where: this.byAddress(address), select: { id: true } });
+    // Nobody new can join, so the code would lead nowhere.
+    if (!isKnown && !(await this.mayRegister('email' in address ? address.email : undefined))) return;
+    await this.sendCode('sign_in', address, language);
+  }
+
+  /** The right code signs in. Without an account, it gives a token to create one with. */
+  async useCode(
+    to: string,
+    code: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ): Promise<((AuthResponse | { twoFactorToken: string }) & { passwordRemoved?: boolean }) | { signUpToken: string }> {
+    const address = this.readAddress(to);
+    await this.signInCodes.use('sign_in', addressText(address), code);
+    let user = await this.prisma.user.findFirst({ where: this.byAddress(address) });
+
+    if (!user) {
+      await this.requireRegistration('email' in address ? address.email : undefined);
+      const signUpToken = randomBytes(32).toString('hex');
+      await this.redis.setex(this.signUpKey(signUpToken), SIGN_UP_SECONDS, JSON.stringify(address));
+      return { signUpToken };
+    }
+    if (user.status !== 'ACTIVE') throw new ForbiddenException('Account is not active');
+
+    const { id, passwordHash } = user;
+    const isFirstProof = 'email' in address && !user.emailVerifiedAt;
+    if (isFirstProof) {
+      user = await this.prisma.$transaction(async (tx) => {
+        await this.removeOtherWaysIn(tx, id);
+        return tx.user.update({ where: { id }, data: { emailVerifiedAt: new Date() } });
+      });
+      await this.sessionService.revokeTokenChain(id);
+      await this.audit(id, 'EMAIL_VERIFIED', { method: 'email_code' }, ipAddress, userAgent);
+    }
+    const result = await this.startSessionOrAsk(user, 'email' in address ? 'emailCode' : 'phone', ipAddress, userAgent);
+    return { ...result, ...(isFirstProof && passwordHash && { passwordRemoved: true }) };
+  }
+
+  /** The last step for somebody new, whose code was right. */
+  async registerWithCode(dto: RegisterWithCodeDto, ipAddress?: string, userAgent?: string): Promise<AuthResponse> {
+    const key = this.signUpKey(dto.token);
+    const expired = () => new BadRequestException('This has taken too long. Please ask for a new code');
+    const stored = await this.redis.get(key);
+    if (!stored) throw expired();
+    const address = JSON.parse(stored) as CodeAddress;
+    const method = 'email' in address ? 'emailCode' : 'phone';
+    this.requireMethod(method);
+
+    const email = ('email' in address ? address.email : dto.email)?.toLowerCase();
+    if (!email) throw new BadRequestException('Please enter your email address');
+    await this.requireRegistration('email' in address ? email : undefined);
+    if (!dto.consentTerms || !dto.consentPrivacy) throw new BadRequestException('You must accept the Terms of Service and Privacy Policy');
+    if (dto.currency) this.platformSettings.requireCurrency(dto.currency);
+    if (await this.prisma.user.findFirst({ where: { email }, select: { id: true } })) {
+      throw new ConflictException('There is already an account with this email address. Sign in to it, then add your number in Settings');
+    }
+    if (!(await this.redis.take(key))) throw expired();
+
+    const now = new Date();
+    const proven = 'email' in address ? { emailVerifiedAt: now } : { phone: address.phone, signInPhone: address.phone, phoneVerifiedAt: now };
+    const user = await this.createUser(dto, { email, passwordHash: null, ...proven }, ipAddress, userAgent);
+    await ('email' in address ? this.notificationsService.queueMessage(user.id, 'welcome') : this.sendVerificationEmail(user)).catch((err: Error) =>
+      console.error(`First email could not be sent to user ${user.id}: ${err.message}`),
+    );
+    return this.startSession(user, method, ipAddress, userAgent);
+  }
+
+  /** Sends a code to a number that somebody signed in wants to sign in with from now on. */
+  async requestPhoneCode(userId: string, to: string, language?: string): Promise<void> {
+    await this.sendCode(`add_phone:${userId}`, this.readPhoneAddress(to), language);
+  }
+
+  async addPhone(userId: string, to: string, code: string): Promise<void> {
+    const { phone } = this.readPhoneAddress(to);
+    await this.signInCodes.use(`add_phone:${userId}`, phone, code);
+    const other = await this.prisma.user.findFirst({ where: { signInPhone: phone, id: { not: userId } }, select: { id: true } });
+    if (other) throw new ConflictException('Another account already uses this number');
+    await this.prisma.user.update({ where: { id: userId }, data: { signInPhone: phone, phone, phoneVerifiedAt: new Date() } });
+    await this.audit(userId, 'SIGN_IN_PHONE_ADDED');
+  }
+
+  async removePhone(userId: string): Promise<void> {
+    const { password, google, emailCode } = this.platformSettings.signIn();
+    if (!password && !google && !emailCode) throw new BadRequestException('Your number is the only way to sign in here');
+    await this.prisma.user.update({ where: { id: userId }, data: { signInPhone: null } });
+    await this.audit(userId, 'SIGN_IN_PHONE_REMOVED');
+  }
+
+  private async sendCode(purpose: string, address: CodeAddress, language?: string): Promise<void> {
+    const code = await this.signInCodes.create(purpose, addressText(address));
+    await this.notificationsService.queueDirect(address, 'sign_in_code', { code, minutes: CODE_MINUTES }, language);
+  }
+
+  private readAddress(to: string): CodeAddress {
+    if (!to.includes('@')) return this.readPhoneAddress(to);
+    this.requireMethod('emailCode');
+    const email = to.trim().toLowerCase();
+    if (!isEmail(email)) throw new BadRequestException('Please enter a valid email address');
+    return { email };
+  }
+
+  private readPhoneAddress(to: string): { phone: string } {
+    this.requireMethod('phone');
+    const { phonePrefixes } = this.platformSettings.signIn();
+    const phone = readPhone(to, phonePrefixes);
+    if (!phone) throw new BadRequestException('Please enter your mobile number with its country code, such as +91');
+    if (phonePrefixes.length && !phonePrefixes.some((prefix) => phone.startsWith(prefix))) {
+      throw new BadRequestException('Numbers from this country cannot be used here');
+    }
+    return { phone };
+  }
+
+  private byAddress(address: CodeAddress): Prisma.UserWhereInput {
+    return 'email' in address ? address : { signInPhone: address.phone };
+  }
+
+  private signUpKey(token: string) {
+    return `sign_up:${currentTenantId()}:${this.hashToken(token)}`;
+  }
+
+  /** Second step of a sign-in with Google or a code for a user with two-factor on. */
   async completeOAuthTwoFactor(twoFactorToken: string, code: string, ipAddress?: string, userAgent?: string): Promise<AuthResponse> {
     const expired = () => new UnauthorizedException('This sign-in has expired. Please start again');
     const key = `oauth_2fa:${this.hashToken(twoFactorToken)}`;
-    const userId = await this.redis.get(key);
+    const [method, userId] = ((await this.redis.get(key)) ?? '').split(':');
     const user = userId ? await this.prisma.user.findUnique({ where: { id: userId } }) : null;
     if (!user || user.status !== 'ACTIVE') throw expired();
 
     if (!(await this.checkSecondFactor(user, code))) throw new BadRequestException('Invalid two-factor code');
     if (!(await this.redis.take(key))) throw expired();
-    return this.startSession(user, 'google', ipAddress, userAgent);
+    return this.startSession(user, method as SignInMethod, ipAddress, userAgent);
   }
 
   /** Nobody has to be asked for it where a site works in one country. */

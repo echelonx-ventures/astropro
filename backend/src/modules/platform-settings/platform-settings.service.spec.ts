@@ -13,6 +13,7 @@ describe('PlatformSettingsService', () => {
   let tenantRows: any[];
   let tenants: any[];
   let legal: any[];
+  let requests: any[];
   const redis = { subscribe: jest.fn(async () => undefined), publish: jest.fn(async () => undefined) };
   const prisma: any = {
     $transaction: (work: Promise<unknown>[]) => Promise.all(work),
@@ -27,6 +28,7 @@ describe('PlatformSettingsService', () => {
       deleteMany: jest.fn(async ({ where }: any) => void (tenantRows = tenantRows.filter((row) => row.tenantId !== where.tenantId || row.key !== where.key))),
     },
     tenant: { findMany: jest.fn(async () => tenants) },
+    tenantConsentRequest: { findMany: jest.fn(async () => requests) },
     tenantLegalText: {
       groupBy: jest.fn(async () => legal.map(({ tenantId, key, createdAt }) => ({ tenantId, key, _max: { createdAt } }))),
       create: jest.fn(async ({ data }: any) => void legal.push({ ...data, createdAt: new Date('2030-01-02T03:04:05Z') })),
@@ -55,6 +57,7 @@ describe('PlatformSettingsService', () => {
     tenantRows = [];
     tenants = [];
     legal = [];
+    requests = [];
     jest.clearAllMocks();
   });
 
@@ -346,5 +349,50 @@ describe('PlatformSettingsService', () => {
       const [section, name] = path.split('.');
       expect(Object.keys(config[section] ?? {})).toContain(name);
     }
+  });
+
+  describe('ways to sign in', () => {
+    const MAIN = '00000000-0000-4000-8000-000000000001';
+    const inTenant = <T>(tenantId: string, work: () => T) => runInTenant({ tenantId }, work);
+    const change = (values: Record<string, unknown>) => Object.entries(values).map(([key, value]) => ({ setting: SETTINGS.get(key)!, value }));
+    const startWith = async (values: Record<string, unknown>) => {
+      tenants = [{ id: 'tenant', path: '/tenant/', permissions: [] }];
+      tenantRows = Object.entries(values).map(([key, value]) => ({ tenantId: 'tenant', key, value }));
+      return (await start()).service;
+    };
+
+    it('starts as before: with a password, and open to new people', async () => {
+      const service = await startWith({});
+      expect(inTenant('tenant', () => service.signIn())).toEqual({ password: true, google: false, emailCode: false, phone: false, phonePrefixes: [], registration: true, byInvitation: false });
+    });
+
+    it('never shows a way that cannot work, and locks nobody out when a service is gone', async () => {
+      const service = await startWith({ 'signin.password': false, 'signin.email_code': true, 'signin.phone': true, 'signin.phone_prefixes': '+91, +971' });
+      expect(inTenant('tenant', () => service.signIn())).toMatchObject({ password: true, emailCode: false, phone: false, phonePrefixes: ['+91', '+971'] });
+    });
+
+    it('keeps the password at the main platform, whatever is saved', async () => {
+      rows.set('signin.password', false).set('signin.google', true);
+      const { service, config } = await start();
+      jest.spyOn(config, 'get').mockReturnValue('set');
+      expect(inTenant(MAIN, () => service.signIn())).toMatchObject({ password: true, google: true });
+    });
+
+    it('refuses to switch off the last way, and the password at the main platform', async () => {
+      const service = await startWith({ 'signin.google': false });
+      expect(() => service.checkSignIn('tenant', change({ 'signin.password': false }))).toThrow('At least one');
+      expect(() => service.checkSignIn('tenant', change({ 'signin.password': false, 'signin.email_code': true }))).not.toThrow();
+      expect(() => service.checkSignIn('tenant', change({ 'signin.password': false, 'signin.google': null }))).not.toThrow();
+      expect(() => service.checkSignIn(MAIN, change({ 'signin.password': false, 'signin.email_code': true }))).toThrow('stays on');
+      expect(() => service.check({ 'signin.phone_prefixes': '91' }, AREA_GROUPS)).toThrow('country codes');
+    });
+
+    it('remembers for what version a tenant asks for consent, until it stops', async () => {
+      const createdAt = new Date();
+      requests = [{ tenantId: 'tenant', page: 'terms', version: 'v2', createdAt }, { tenantId: 'tenant', page: 'privacy', version: null, createdAt }];
+      const service = await startWith({});
+      expect(inTenant('tenant', () => [service.consentRequest('terms'), service.consentRequest('privacy')])).toEqual([{ version: 'v2', createdAt }, null]);
+      expect(inTenant('other', () => service.consentRequest('terms'))).toBeNull();
+    });
   });
 });

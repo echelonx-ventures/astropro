@@ -10,6 +10,7 @@ import { JwtStrategy } from './jwt.strategy';
 import { GoogleStrategy } from './google.strategy';
 import { PasswordService } from './password.service';
 import { SessionService } from './session.service';
+import { SignInCodes } from './sign-in-codes.service';
 
 @Module({
   imports: [
@@ -30,7 +31,7 @@ import { SessionService } from './session.service';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, GoogleStrategy, PasswordService, SessionService],
+  providers: [AuthService, JwtStrategy, GoogleStrategy, PasswordService, SessionService, SignInCodes],
   exports: [AuthService, PasswordService, SessionService],
 })
 export class AuthModule {}

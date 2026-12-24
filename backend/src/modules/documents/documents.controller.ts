@@ -1,3 +1,4 @@
+import { NeedsConsent } from '../../common/guards/consent.guard';
 import {
   Body,
   Controller,
@@ -28,6 +29,7 @@ export class DocumentsController {
   constructor(private readonly documentsService: DocumentsService) {}
 
   @Post('upload')
+  @NeedsConsent()
   @UseInterceptors(FileInterceptor('file'))
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Upload a document (encrypted at rest)' })

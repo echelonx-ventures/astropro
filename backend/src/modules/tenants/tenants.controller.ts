@@ -204,6 +204,28 @@ export class TenantsController {
     return this.tenants.listTexts(user, id, language);
   }
 
+  @Get(':id/consents')
+  @ApiOperation({ summary: 'How many people have accepted the terms and the privacy policy of now' })
+  consents(@CurrentUser() user: Actor, @Id() id: string) {
+    return this.tenants.listConsents(user, id);
+  }
+
+  @Post(':id/consents/:page/ask')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Ask everybody who has not accepted the text of now' })
+  async askForConsent(@CurrentUser() user: Actor, @Id() id: string, @Param('page') page: string) {
+    await this.tenants.askForConsent(user, id, page, true);
+    return this.tenants.listConsents(user, id);
+  }
+
+  @Post(':id/consents/:page/stop')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Stop asking' })
+  async stopAskingForConsent(@CurrentUser() user: Actor, @Id() id: string, @Param('page') page: string) {
+    await this.tenants.askForConsent(user, id, page, false);
+    return this.tenants.listConsents(user, id);
+  }
+
   @Get(':id/messages/:language')
   @ApiOperation({ summary: 'Its messages in one language; PATCH the tenant with "texts" and "settings" to change them' })
   messages(@CurrentUser() user: Actor, @Id() id: string, @Param('language') language: string) {

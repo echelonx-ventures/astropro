@@ -12,6 +12,7 @@ import { PlatformSettingsService } from '../platform-settings/platform-settings.
 import { LANGUAGES } from '../../common/languages';
 import { type Currency, Field, type Language, PRESETS } from '../platform-settings/starter-data';
 import { isOn } from '../platform-settings/lists';
+import { CONSENT_PAGES, ConsentPage, ConsentsService } from '../platform-settings/consents.service';
 import { COMMON_VALUES, describeMessageKey, isMessage, isMessageKey, messageOf } from '../messages/catalog';
 import { MessageWriter } from '../messages/message-writer.service';
 import { isCountry } from '../../common/countries';
@@ -49,6 +50,7 @@ export class TenantsService {
     private readonly sites: TenantSites,
     private readonly documents: DocumentsService,
     private readonly messages: MessageWriter,
+    private readonly consents: ConsentsService,
   ) {
     this.mailer = new EmailProvider(config);
   }
@@ -384,6 +386,38 @@ export class TenantsService {
     return this.settings.textsOf(tenantId, language);
   }
 
+  /** Which version of the terms and the privacy policy counts, and how many people have accepted it. */
+  async listConsents(actor: Actor, tenantId: string) {
+    const access = await this.access.open(actor, tenantId);
+    access.require('legal', 'VIEW');
+    return this.sites.run(tenantId, async () => {
+      const people: Prisma.UserWhereInput = { role: { in: ['USER', 'CONSULTANT'] }, status: 'ACTIVE', deletedAt: null };
+      const total = await this.prisma.user.count({ where: people });
+      return Promise.all(
+        CONSENT_PAGES.map(async (page) => ({
+          page,
+          version: this.settings.legalText(page).version,
+          askedAt: this.settings.consentRequest(page)?.createdAt ?? null,
+          people: total,
+          accepted: await this.prisma.user.count({ where: { ...people, consents: { some: this.consents.accepted(page) } } }),
+        })),
+      );
+    });
+  }
+
+  /** From now on, whoever has not accepted the text of now has to do that before they start something new. */
+  async askForConsent(actor: Actor, tenantId: string, page: string, isAsking: boolean) {
+    if (!CONSENT_PAGES.includes(page as ConsentPage)) throw new NotFoundException('There is no such text to accept');
+    const version = isAsking ? await this.sites.run(tenantId, async () => this.settings.legalText(page as ConsentPage).version) : null;
+    await this.change(async (db) => {
+      const access = await this.access.open(actor, tenantId, db);
+      access.require('legal', 'CHANGE');
+      await db.tenantConsentRequest.create({ data: { tenantId, page, version } });
+      await this.log(db, actor, tenantId, isAsking ? 'TENANT_CONSENT_ASKED' : 'TENANT_CONSENT_STOPPED', null, { page, ...(version && { version }) });
+    });
+    await this.settings.changed();
+  }
+
   /** Every message, with its words in one language: its own, the platform's and those of the code. */
   async listMessages(actor: Actor, tenantId: string, language: string) {
     const access = await this.access.open(actor, tenantId);
@@ -495,6 +529,7 @@ export class TenantsService {
       if (outside.length) throw new ForbiddenException(`Not allowed for this tenant: ${outside.join(', ')}`);
     }
     const checked = this.settingChanges({ settings });
+    this.settings.checkSignIn(access.tenant.id, checked);
     const { maxCommission } = access.isSuperAdmin ? ({} as Limits) : permissionOf(access.chain, 'rules').limits;
     const commission = checked.find(({ setting }) => setting.key === 'payment.platform_fee_percentage')?.value;
     if (typeof maxCommission === 'number' && typeof commission === 'number' && commission > maxCommission) {

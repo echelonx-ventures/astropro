@@ -10,6 +10,7 @@ import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import Link from 'next/link';
 import { authApi } from '@/lib/api';
 import { passwordProblem } from '@/lib/password';
+import { SignInPhone } from '@/components/sign-in-phone';
 import { DeleteAccount } from '@/components/delete-account';
 import { ExportData } from '@/components/export-data';
 import { BackupCodes } from '@/components/backup-codes';
@@ -49,7 +50,7 @@ export default function SettingsPage() {
   const t = useT();
   const { user, isLoading: authLoading, refreshUser } = useAuth();
   const site = useSiteSettings();
-  const googleSignIn = site?.googleSignIn;
+  const googleSignIn = site?.signIn.google;
   const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'notifications' | 'danger'>('profile');
   const [isSaving, setIsSaving] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -281,68 +282,72 @@ export default function SettingsPage() {
             </TabsContent>
 
             <TabsContent value="security" className="mt-6 space-y-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle>{t('Change Password')}</CardTitle>
-                  <CardDescription>{t('Update your password for security')}</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-6">
-                  <div className="space-y-2">
-                    <Label htmlFor="currentPassword">{t('Current Password')}</Label>
-                    <div className="relative">
-                      <Input
-                        id="currentPassword"
-                        type={showCurrentPassword ? 'text' : 'password'}
-                        value={currentPassword}
-                        onChange={(e) => { setCurrentPassword(e.target.value); if (errors.currentPassword) setErrors({...errors, currentPassword: undefined}); }}
-                        className={errors.currentPassword ? 'border-destructive focus:ring-destructive' : ''}
-                      />
-                      <button type="button" aria-label={showCurrentPassword ? t('Hide the current password') : t('Show the current password')} onClick={() => setShowCurrentPassword(!showCurrentPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
-                        {showCurrentPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
+              {site?.signIn.password !== false && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>{t('Change Password')}</CardTitle>
+                    <CardDescription>{t('Update your password for security')}</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-6">
+                    <div className="space-y-2">
+                      <Label htmlFor="currentPassword">{t('Current Password')}</Label>
+                      <div className="relative">
+                        <Input
+                          id="currentPassword"
+                          type={showCurrentPassword ? 'text' : 'password'}
+                          value={currentPassword}
+                          onChange={(e) => { setCurrentPassword(e.target.value); if (errors.currentPassword) setErrors({...errors, currentPassword: undefined}); }}
+                          className={errors.currentPassword ? 'border-destructive focus:ring-destructive' : ''}
+                        />
+                        <button type="button" aria-label={showCurrentPassword ? t('Hide the current password') : t('Show the current password')} onClick={() => setShowCurrentPassword(!showCurrentPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                          {showCurrentPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                      {errors.currentPassword && <p className="text-sm text-destructive">{errors.currentPassword}</p>}
                     </div>
-                    {errors.currentPassword && <p className="text-sm text-destructive">{errors.currentPassword}</p>}
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="newPassword">{t('New Password')}</Label>
-                    <div className="relative">
-                      <Input
-                        id="newPassword"
-                        type={showNewPassword ? 'text' : 'password'}
-                        value={newPassword}
-                        onChange={(e) => { setNewPassword(e.target.value); if (errors.newPassword) setErrors({...errors, newPassword: undefined}); }}
-                        className={errors.newPassword ? 'border-destructive focus:ring-destructive' : ''}
-                      />
-                      <button type="button" aria-label={showNewPassword ? t('Hide the new password') : t('Show the new password')} onClick={() => setShowNewPassword(!showNewPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
-                        {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
+                    <div className="space-y-2">
+                      <Label htmlFor="newPassword">{t('New Password')}</Label>
+                      <div className="relative">
+                        <Input
+                          id="newPassword"
+                          type={showNewPassword ? 'text' : 'password'}
+                          value={newPassword}
+                          onChange={(e) => { setNewPassword(e.target.value); if (errors.newPassword) setErrors({...errors, newPassword: undefined}); }}
+                          className={errors.newPassword ? 'border-destructive focus:ring-destructive' : ''}
+                        />
+                        <button type="button" aria-label={showNewPassword ? t('Hide the new password') : t('Show the new password')} onClick={() => setShowNewPassword(!showNewPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                          {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                      {errors.newPassword && <p className="text-sm text-destructive">{errors.newPassword}</p>}
                     </div>
-                    {errors.newPassword && <p className="text-sm text-destructive">{errors.newPassword}</p>}
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="confirmPassword">{t('Confirm New Password')}</Label>
-                    <div className="relative">
-                      <Input
-                        id="confirmPassword"
-                        type={showConfirmPassword ? 'text' : 'password'}
-                        value={confirmPassword}
-                        onChange={(e) => { setConfirmPassword(e.target.value); if (errors.confirmPassword) setErrors({...errors, confirmPassword: undefined}); }}
-                        className={errors.confirmPassword ? 'border-destructive focus:ring-destructive' : ''}
-                      />
-                      <button type="button" aria-label={showConfirmPassword ? t('Hide the repeated password') : t('Show the repeated password')} onClick={() => setShowConfirmPassword(!showConfirmPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
-                        {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
+                    <div className="space-y-2">
+                      <Label htmlFor="confirmPassword">{t('Confirm New Password')}</Label>
+                      <div className="relative">
+                        <Input
+                          id="confirmPassword"
+                          type={showConfirmPassword ? 'text' : 'password'}
+                          value={confirmPassword}
+                          onChange={(e) => { setConfirmPassword(e.target.value); if (errors.confirmPassword) setErrors({...errors, confirmPassword: undefined}); }}
+                          className={errors.confirmPassword ? 'border-destructive focus:ring-destructive' : ''}
+                        />
+                        <button type="button" aria-label={showConfirmPassword ? t('Hide the repeated password') : t('Show the repeated password')} onClick={() => setShowConfirmPassword(!showConfirmPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                          {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                      {errors.confirmPassword && <p className="text-sm text-destructive">{errors.confirmPassword}</p>}
                     </div>
-                    {errors.confirmPassword && <p className="text-sm text-destructive">{errors.confirmPassword}</p>}
-                  </div>
-                  <div className="flex justify-end pt-4 border-t">
-                    <Button onClick={handleSecuritySave} disabled={isSaving || !newPassword}>
-                      <Key className="h-4 w-4 mr-2" />
-                      {isSaving ? t('Saving...') : t('Change Password')}
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
+                    <div className="flex justify-end pt-4 border-t">
+                      <Button onClick={handleSecuritySave} disabled={isSaving || !newPassword}>
+                        <Key className="h-4 w-4 mr-2" />
+                        {isSaving ? t('Saving...') : t('Change Password')}
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+
+              <SignInPhone />
 
               <Card>
                 <CardHeader>

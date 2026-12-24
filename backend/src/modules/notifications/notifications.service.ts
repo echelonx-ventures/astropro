@@ -14,7 +14,7 @@ import type { MessageId } from '../messages/catalog';
 import { MessageWriter, WrittenMessage } from '../messages/message-writer.service';
 import type { Values } from '../messages/render';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
-import { MessageJob, NotificationJob, QueueService } from '../../queue/queue.service';
+import { DirectJob, MessageJob, NotificationJob, QueueService } from '../../queue/queue.service';
 import { RedisService } from '../../redis/redis.service';
 
 export interface CreateNotificationDto {
@@ -194,6 +194,21 @@ export class NotificationsService {
     await this.queueService.addNotification({ userId, message: { id, values }, data });
   }
 
+  /** Tells the owner of an address or number, who may have no account. */
+  async queueDirect(to: DirectJob['to'], id: MessageId, values: Values, language?: string): Promise<void> {
+    await this.queueService.addNotification({ to, language, message: { id, values }, priority: 'high' });
+  }
+
+  private async deliverDirect({ to, language, message: { id, values = {} } }: DirectJob): Promise<DeliveryResult[]> {
+    const message = await this.messages.write(id, values, { firstName: '', language: this.settings.languageFor(language), timeZone: 'UTC' });
+    const isEmail = 'email' in to;
+    const user = { email: isEmail ? to.email : null, phone: isEmail ? null : to.phone };
+    const result = await this.deliverToChannel(isEmail ? 'email' : 'sms', user, message.subject, message.text, {}, message);
+    // Nothing was sent, so the queue can safely try again.
+    if (!result.ok) throw new Error(`${result.channel} delivery failed: ${result.error}`);
+    return [result];
+  }
+
   /**
    * Persist and deliver one queued notification (called by the processors).
    *
@@ -202,6 +217,8 @@ export class NotificationsService {
    * send duplicates on the channels that did succeed.
    */
   async dispatch(job: NotificationJob): Promise<{ notificationId: string | null; results: DeliveryResult[] }> {
+    if ('to' in job) return { notificationId: null, results: await this.deliverDirect(job) };
+
     const user = await this.prisma.user.findUnique({
       where: { id: job.userId },
       select: { id: true, email: true, phone: true, firstName: true, locale: true, timezone: true },

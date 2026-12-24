@@ -694,7 +694,7 @@ export interface SettingGroup {
   /** Has to be entered at the service. */
   address?: { label: string; urls: string[] };
   canTest?: boolean;
-  area?: 'brand' | 'pages' | 'fields' | 'currencies' | 'languages' | 'messages' | 'ai' | 'legal' | 'rules';
+  area?: 'brand' | 'pages' | 'fields' | 'currencies' | 'languages' | 'messages' | 'ai' | 'signin' | 'legal' | 'rules';
   presets?: Array<{ name: string; values: Record<string, SettingValue> }>;
   settings: Setting[];
 }

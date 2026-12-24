@@ -1,6 +1,9 @@
 import { API_URL } from '@/lib/api-url';
 import { tenantHeader } from '@/lib/managed-tenant';
 
+/** Tells the page that the API refused something until new terms are accepted; see ConsentDialog. */
+export const CONSENT_NEEDED = 'consent-needed';
+
 /**
  * Performs a single fetch against the API with httpOnly cookies.
  * Throws an Error carrying `status` when the response is not ok.
@@ -41,6 +44,7 @@ async function send<T>(
     };
     error.status = response.status;
     error.data = data;
+    if (response.status === 403 && message === 'Please accept the new terms first') window.dispatchEvent(new Event(CONSENT_NEEDED));
     throw error;
   }
 
@@ -97,6 +101,9 @@ const CREDENTIAL_ENDPOINTS = [
   '/auth/forgot-password',
   '/auth/reset-password',
   '/auth/oauth/2fa',
+  '/auth/code',
+  '/auth/code/verify',
+  '/auth/code/register',
 ];
 
 async function request<T>(

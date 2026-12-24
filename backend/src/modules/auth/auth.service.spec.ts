@@ -5,6 +5,8 @@ import { PrismaService } from '../../database/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
+import { SignIn } from '../platform-settings/platform-settings.service';
+import { SignInCodes } from './sign-in-codes.service';
 import { PasswordService } from './password.service';
 import { SessionService } from './session.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -25,13 +27,17 @@ const mockPrisma: {
   oauthAccount: { findFirst: jest.Mock; update: jest.Mock; create: jest.Mock };
   refreshToken: { findUnique: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
   auditLog: { create: jest.Mock };
+  passwordResetToken: { findUnique: jest.Mock };
   $transaction: jest.Mock;
+  platform: { tenantInvitation: { findFirst: jest.Mock } };
 } = {
   user: { findUnique: userLookup, findFirst: userLookup, findUniqueOrThrow: jest.fn(), update: jest.fn(), updateMany: jest.fn(), create: jest.fn() },
   oauthAccount: { findFirst: jest.fn(), update: jest.fn(), create: jest.fn() },
   refreshToken: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
   auditLog: { create: jest.fn().mockResolvedValue(undefined) },
+  passwordResetToken: { findUnique: jest.fn() },
   $transaction: jest.fn(),
+  platform: { tenantInvitation: { findFirst: jest.fn().mockResolvedValue(null) } },
 };
 
 const mockRedis = {
@@ -56,14 +62,20 @@ const mockSession = {
   }),
 };
 const mockConfig = { get: jest.fn() };
-const mockNotifications = { queueMessage: jest.fn().mockResolvedValue(undefined) };
+const mockNotifications = { queueMessage: jest.fn().mockResolvedValue(undefined), queueDirect: jest.fn().mockResolvedValue(undefined) };
 const mockCrypto = {
   encrypt: jest.fn((plain: string) => ({ iv: 'test-iv', tag: 'test-tag', data: Buffer.from(plain).toString('base64') })),
   decrypt: jest.fn((encrypted: any) => Buffer.from(encrypted.data, 'base64').toString('utf8')),
 };
 
+const mockCodes = { create: jest.fn().mockResolvedValue('123456'), use: jest.fn().mockResolvedValue(undefined) };
+let signIn: SignIn;
+const everyWay: SignIn = { password: true, google: true, emailCode: true, phone: true, phonePrefixes: ['+91'], registration: true, byInvitation: false };
+
 const mockTx = {
-  user: { create: jest.fn() },
+  oauthAccount: { deleteMany: jest.fn() },
+  passwordResetToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+  user: { create: jest.fn(), update: jest.fn() },
   userPreferences: { create: jest.fn().mockResolvedValue(undefined) },
   consent: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
 };
@@ -109,6 +121,8 @@ describe('AuthService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    signIn = { ...everyWay };
+    userLookup.mockReset();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -121,7 +135,8 @@ describe('AuthService', () => {
         { provide: ConfigService, useValue: mockConfig },
         { provide: NotificationsService, useValue: mockNotifications },
         { provide: CryptoService, useValue: mockCrypto },
-        { provide: PlatformSettingsService, useValue: { legalText: () => ({ text: null, version: 'v1' }), countries: () => [], requireCurrency: () => undefined } },
+        { provide: SignInCodes, useValue: mockCodes },
+        { provide: PlatformSettingsService, useValue: { signIn: () => signIn, legalText: () => ({ text: null, version: 'v1' }), countries: () => [], requireCurrency: () => undefined } },
       ],
     }).compile();
 
@@ -594,6 +609,129 @@ describe('AuthService', () => {
       mockPrisma.user.findUniqueOrThrow.mockResolvedValueOnce(makeUser());
       mockPassword.verify.mockResolvedValueOnce(false);
       await expect(service.changePassword('uid', 'wrong', 'New!Passw0rd')).rejects.toThrow(BadRequestException);
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+    });
+  });
+  describe('ways to sign in', () => {
+    it('refuses everything about passwords where they are off', async () => {
+      signIn = { ...everyWay, password: false };
+      const refused = 'not available here';
+      await expect(service.login({ email: 'a@b.co', password: 'x' } as any)).rejects.toThrow(refused);
+      await expect(service.register({ email: 'a@b.co' } as any)).rejects.toThrow(refused);
+      await expect(service.forgotPassword('a@b.co')).rejects.toThrow(refused);
+      await expect(service.resetPassword('token', 'x')).rejects.toThrow(refused);
+      await expect(service.changePassword('uid', 'x', 'y')).rejects.toThrow(refused);
+      // An account can still be deleted, though nobody remembers its password.
+      mockPrisma.user.findUnique.mockResolvedValueOnce(makeUser());
+      await expect(service.confirmIdentity('uid')).resolves.toBeUndefined();
+    });
+
+    it('refuses codes by the way that is off', async () => {
+      signIn = { ...everyWay, emailCode: false };
+      await expect(service.requestCode('a@b.co')).rejects.toThrow('not available here');
+      await expect(service.useCode('a@b.co', '123456')).rejects.toThrow('not available here');
+      signIn = { ...everyWay, phone: false };
+      await expect(service.requestCode('+919876543210')).rejects.toThrow('not available here');
+      await expect(service.requestPhoneCode('uid', '+919876543210')).rejects.toThrow('not available here');
+      expect(mockCodes.create).not.toHaveBeenCalled();
+    });
+
+    it('sends codes only to numbers of the allowed countries', async () => {
+      await expect(service.requestCode('+14155550100')).rejects.toThrow('from this country');
+      await expect(service.requestCode('12')).rejects.toThrow('country code');
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ id: 'u' });
+      await service.requestCode('098765 43210', 'hi');
+      expect(mockNotifications.queueDirect).toHaveBeenCalledWith({ phone: '+919876543210' }, 'sign_in_code', { code: '123456', minutes: 10 }, 'hi');
+    });
+
+    it('says the same about an unknown address where nobody can join, but sends nothing', async () => {
+      signIn = { ...everyWay, registration: false };
+      mockPrisma.user.findFirst.mockResolvedValueOnce(null);
+      await expect(service.requestCode('+919876543210')).resolves.toBeUndefined();
+      expect(mockCodes.create).not.toHaveBeenCalled();
+      await expect(service.useCode('+919876543210', '123456')).rejects.toThrow('New accounts cannot be created');
+    });
+
+    it('signs in with a right code, and asks for the second factor first', async () => {
+      mockPrisma.user.findFirst.mockResolvedValueOnce(makeUser({ emailVerifiedAt: new Date() }));
+      expect(await service.useCode('Test@Example.com', '123456')).toMatchObject({ tokens: expect.any(Object) });
+      expect(mockCodes.use).toHaveBeenLastCalledWith('sign_in', 'test@example.com', '123456');
+
+      mockSession.createRefreshToken.mockClear();
+      const user = makeUser({ emailVerifiedAt: new Date(), twoFactorEnabled: true });
+      mockPrisma.user.findFirst.mockResolvedValueOnce(user);
+      expect(await service.useCode('test@example.com', '123456')).toEqual({ twoFactorToken: expect.any(String) });
+      expect(mockSession.createRefreshToken).not.toHaveBeenCalled();
+      expect(mockRedis.setex.mock.calls.at(-1)[2]).toBe(`emailCode:${user.id}`);
+    });
+
+    it('lets nobody in after a wrong code, or into a suspended account', async () => {
+      mockCodes.use.mockRejectedValueOnce(new BadRequestException('wrong'));
+      await expect(service.useCode('a@b.co', '000000')).rejects.toThrow('wrong');
+      mockPrisma.user.findFirst.mockResolvedValueOnce(makeUser({ status: 'SUSPENDED' }));
+      await expect(service.useCode('a@b.co', '123456')).rejects.toThrow('not active');
+      expect(mockSession.createRefreshToken).not.toHaveBeenCalled();
+    });
+
+    it('shuts out whoever made the account when the owner of the address turns up', async () => {
+      const user = makeUser({ emailVerifiedAt: null });
+      mockPrisma.user.findFirst.mockResolvedValueOnce(user);
+      mockTx.user.update.mockResolvedValue({ ...user, passwordHash: null, emailVerifiedAt: new Date() });
+      expect(await service.useCode(user.email, '123456')).toMatchObject({ passwordRemoved: true });
+      expect(mockTx.oauthAccount.deleteMany).toHaveBeenCalledWith({ where: { userId: user.id } });
+      expect(mockTx.user.update).toHaveBeenCalledWith({ where: { id: user.id }, data: { signInPhone: null, passwordHash: null } });
+      expect(mockSession.revokeTokenChain).toHaveBeenCalledWith(user.id);
+    });
+
+    it('does the same when they reset the password, but leaves a confirmed account as it is', async () => {
+      const link = (emailVerifiedAt: Date | null) => ({ userId: 'u', usedAt: null, expiresAt: new Date(Date.now() + 1000), user: { emailVerifiedAt } });
+      mockPrisma.passwordResetToken.findUnique.mockResolvedValueOnce(link(new Date()));
+      await service.resetPassword('token', 'x');
+      expect(mockTx.oauthAccount.deleteMany).not.toHaveBeenCalled();
+      mockPrisma.passwordResetToken.findUnique.mockResolvedValueOnce(link(null));
+      await service.resetPassword('token', 'x');
+      expect(mockTx.oauthAccount.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u' } });
+      expect(mockTx.user.update).toHaveBeenCalledWith({ where: { id: 'u' }, data: { signInPhone: null, passwordHash: null } });
+    });
+
+    it('creates an account only with the token of a right code, once', async () => {
+      const dto = { token: 't', firstName: 'A', lastName: 'B', consentTerms: true, consentPrivacy: true, email: 'New@b.co' } as any;
+      mockRedis.get.mockResolvedValueOnce(null);
+      await expect(service.registerWithCode(dto)).rejects.toThrow('ask for a new code');
+
+      mockRedis.get.mockResolvedValue(JSON.stringify({ phone: '+919876543210' }));
+      mockPrisma.user.findFirst.mockResolvedValueOnce(makeUser());
+      await expect(service.registerWithCode(dto)).rejects.toThrow('already an account');
+      mockPrisma.user.findFirst.mockResolvedValue(null);
+      await expect(service.registerWithCode({ ...dto, email: undefined })).rejects.toThrow('enter your email');
+      await expect(service.registerWithCode({ ...dto, consentTerms: false })).rejects.toThrow('must accept');
+      mockRedis.take.mockResolvedValueOnce(null);
+      await expect(service.registerWithCode(dto)).rejects.toThrow('ask for a new code');
+      expect(mockTx.user.create).not.toHaveBeenCalled();
+
+      mockRedis.take.mockResolvedValueOnce('x');
+      mockTx.user.create.mockResolvedValueOnce(makeUser());
+      await service.registerWithCode(dto);
+      const { data } = mockTx.user.create.mock.calls[0][0];
+      expect(data).toMatchObject({ email: 'new@b.co', signInPhone: '+919876543210', passwordHash: null });
+      expect(data.emailVerifiedAt).toBeUndefined(); // Only the number is proven.
+      mockRedis.get.mockReset();
+    });
+
+    it('creates no account with Google where nobody can join', async () => {
+      signIn = { ...everyWay, registration: false };
+      mockPrisma.oauthAccount.findFirst.mockResolvedValueOnce(null);
+      mockPrisma.user.findFirst.mockResolvedValueOnce(null);
+      const google = { provider: 'google', providerId: 'g', email: 'n@b.co', emailVerified: true, firstName: 'N', lastName: 'B', accessToken: 'at' };
+      expect(await service.validateOAuthUser(google)).toEqual({ error: 'registration_closed' });
+    });
+
+    it('adds a number that no other account has, and keeps the last way to sign in', async () => {
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ id: 'other' });
+      await expect(service.addPhone('me', '+919876543210', '123456')).rejects.toThrow('Another account');
+      expect(mockCodes.use).toHaveBeenLastCalledWith('add_phone:me', '+919876543210', '123456');
+      signIn = { ...everyWay, password: false, google: false, emailCode: false };
+      await expect(service.removePhone('me')).rejects.toThrow('only way');
       expect(mockPrisma.user.update).not.toHaveBeenCalled();
     });
   });

@@ -6,6 +6,7 @@ import { DataView } from '@/components/data-view';
 import { tenantsApi } from '@/lib/api';
 import type { ConfigurationArea, Tenant } from '@/lib/api/tenants';
 import { isAtLeast, languageName } from '@/lib/tenants';
+import { Consents } from './consents';
 import { Messages } from './messages';
 import { Translations } from './translations';
 
@@ -17,6 +18,7 @@ const NOTES: Record<ConfigurationArea, string> = {
   languages: 'Without a list of its own, a tenant has the languages of the platform. Have somebody who speaks a language read its texts before you switch it on.',
   messages: 'What customers and consultants are told by email, on the site and by SMS. Changes count for everything that is sent from then on.',
   ai: 'What the assistant in the AI chat is told before it answers. Without texts of its own, a tenant has those of the platform. The rules of the platform always count as well.',
+  signin: 'What is not changed here follows the platform. Somebody who used a way that is off can still sign in with another one that is on.',
   legal: 'Every version is kept, and each customer’s consent says which one they accepted.',
   rules: 'What is not changed here follows the platform. Changes apply to new bookings and payments.',
 };
@@ -38,6 +40,7 @@ export function Configuration({ tenant, area }: { tenant: Tenant; area: Configur
       <DataView query={query}>
         {(groups) => (
           <>
+            {area === 'legal' && <Consents tenant={tenant} />}
             {groups
               .filter((group) => group.area === area && area !== 'messages')
               .map((group) => (

@@ -1,4 +1,4 @@
-import { api } from './client';
+import { api, CONSENT_NEEDED } from './client';
 
 const API_URL = 'http://localhost:3001/api/v1';
 
@@ -181,4 +181,19 @@ describe('api client 401 handling', () => {
       mock.restore();
     }
   });
+});
+
+it('tells the page when the API waits for new terms to be accepted, and only then', async () => {
+  const asked = jest.fn();
+  window.addEventListener(CONSENT_NEEDED, asked);
+  const fetchMock = installFetchMock([
+    { ok: false, status: 403, body: { message: 'Not allowed' } },
+    { ok: false, status: 403, body: { message: 'Please accept the new terms first' } },
+  ]);
+  await expect(api.post('/appointments', {})).rejects.toThrow('Not allowed');
+  expect(asked).not.toHaveBeenCalled();
+  await expect(api.post('/appointments', {})).rejects.toThrow('accept the new terms');
+  expect(asked).toHaveBeenCalledTimes(1);
+  fetchMock.restore();
+  window.removeEventListener(CONSENT_NEEDED, asked);
 });

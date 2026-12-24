@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UsersService } from './users.service';
 import { PrismaService } from '../../database/prisma.service';
+import { ConsentsService } from '../platform-settings/consents.service';
 import { DocumentsService } from '../documents/documents.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 
@@ -18,6 +19,7 @@ describe('UsersService referral configurability', () => {
     $transaction: jest.fn(),
   };
 
+  let isPasswordOn = true;
   const settingsValues: Record<string, unknown> = {};
   const mockSettings = {
     getNumber: jest.fn(async (key: string, fallback: number) =>
@@ -27,6 +29,7 @@ describe('UsersService referral configurability', () => {
       typeof settingsValues[key] === 'string' ? (settingsValues[key] as string) : fallback,
     ),
     getBoolean: jest.fn(async (_key: string, fallback: boolean) => fallback),
+    signIn: () => ({ password: isPasswordOn }),
     currencyCodes: () => ['INR', 'JPY'],
     defaultCurrency: (country?: string) => (country === 'JP' ? 'JPY' : 'INR'),
     currency: (code: string) => ({ code, referralReward: settingsValues.reward }),
@@ -44,9 +47,18 @@ describe('UsersService referral configurability', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: PlatformSettingsService, useValue: mockSettings },
         { provide: DocumentsService, useValue: {} },
+        { provide: ConsentsService, useValue: { pending: async () => [] } },
       ],
     }).compile();
     service = module.get(UsersService);
+  });
+
+  it('says that there is a password only where it can be used', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ id: 'u', role: 'CLIENT', passwordHash: 'x' });
+    expect(await service.findById('u')).toMatchObject({ hasPassword: true });
+    isPasswordOn = false;
+    expect(await service.findById('u')).toMatchObject({ hasPassword: false });
+    isPasswordOn = true;
   });
 
   it('creates a referral code with the configured prefix', async () => {
@@ -156,7 +168,7 @@ describe('UsersService.setAvatar', () => {
     removeFiles: jest.fn(),
   };
   const prisma = { user: { findUniqueOrThrow: jest.fn(), update: jest.fn() } };
-  const service = new UsersService(prisma as any, {} as any, documents as any);
+  const service = new UsersService(prisma as any, {} as any, documents as any, {} as any);
 
   beforeEach(() => {
     jest.clearAllMocks();

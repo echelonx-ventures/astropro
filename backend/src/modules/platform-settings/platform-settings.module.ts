@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { CryptoModule } from '../../common/crypto/crypto.module';
 import { PlatformSettingsService } from './platform-settings.service';
+import { ConsentsService } from './consents.service';
 import { ServiceCheck } from './service-check';
 import { SettingsController } from './settings.controller';
 
@@ -8,7 +9,7 @@ import { SettingsController } from './settings.controller';
 @Module({
   imports: [CryptoModule],
   controllers: [SettingsController],
-  providers: [PlatformSettingsService, ServiceCheck],
-  exports: [PlatformSettingsService, ServiceCheck],
+  providers: [PlatformSettingsService, ServiceCheck, ConsentsService],
+  exports: [PlatformSettingsService, ServiceCheck, ConsentsService],
 })
 export class PlatformSettingsModule {}

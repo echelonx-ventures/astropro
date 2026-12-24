@@ -1,3 +1,4 @@
+import { NeedsConsent } from '../../common/guards/consent.guard';
 import { TenantArea } from '../tenants/acting-tenant.guard';
 import {
   Controller,
@@ -134,6 +135,7 @@ export class ConsultantsController {
 
   @UseGuards(JwtAuthGuard)
   @Post(':id/reviews')
+  @NeedsConsent()
   @HttpCode(HttpStatus.CREATED)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Review a consultant after a completed appointment' })
@@ -227,6 +229,7 @@ export class ConsultantsController {
 
   @UseGuards(JwtAuthGuard)
   @Post()
+  @NeedsConsent()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Register as a consultant' })
   async create(

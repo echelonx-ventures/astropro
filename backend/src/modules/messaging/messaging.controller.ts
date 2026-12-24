@@ -1,3 +1,4 @@
+import { NeedsConsent } from '../../common/guards/consent.guard';
 import { Controller, Get, Post, Param, Body, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { MessagingService } from './messaging.service';
@@ -13,6 +14,7 @@ export class MessagingController {
   constructor(private messagingService: MessagingService) {}
 
   @Post('conversations')
+  @NeedsConsent()
   @ApiOperation({ summary: 'Open (or reuse) a conversation with a consultant' })
   async openConversation(@CurrentUser() user: any, @Body() dto: OpenConversationDto) {
     const conversation = await this.messagingService.openConversation(user.id, dto.consultantId);
@@ -42,6 +44,7 @@ export class MessagingController {
   }
 
   @Post('conversations/:id/messages')
+  @NeedsConsent()
   @ApiOperation({ summary: 'Send a message in a conversation' })
   async sendMessage(
     @CurrentUser() user: any,

@@ -179,7 +179,7 @@ describe('NotificationsService', () => {
 
     it('tells open pages about in-app notifications only', async () => {
       mockPrisma.notification.create.mockResolvedValue({ id: 'n1', userId: 'user-1', message: 'Text', readAt: null });
-      await service.dispatch({ ...inApp, channels: ['email'] });
+      await service.dispatch({ ...inApp, channels: ['email' as const] });
       expect(mockRedis.publish).not.toHaveBeenCalled();
 
       await service.dispatch(inApp);

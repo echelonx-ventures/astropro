@@ -1,3 +1,4 @@
+import { NeedsConsent } from '../../common/guards/consent.guard';
 import { Body, Controller, Delete, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../../common/guards/jwt-auth.guard';
@@ -13,6 +14,7 @@ export class AiController {
   constructor(private readonly aiService: AiService) {}
 
   @Post('sessions')
+  @NeedsConsent()
   @ApiOperation({ summary: 'Create a chat session for a consultation domain' })
   createSession(@Req() req: { user: AuthenticatedUser }, @Body() dto: CreateSessionDto) {
     return this.aiService.createSession(req.user.id, dto);
@@ -31,6 +33,7 @@ export class AiController {
   }
 
   @Post('sessions/:id/messages')
+  @NeedsConsent()
   @ApiOperation({ summary: 'Send a message and receive the assistant reply' })
   sendMessage(
     @Req() req: { user: AuthenticatedUser },

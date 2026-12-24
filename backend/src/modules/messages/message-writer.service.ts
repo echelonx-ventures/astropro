@@ -46,7 +46,8 @@ export class MessageWriter {
       year: String(new Date().getFullYear()),
     };
     const wording = await this.wordingFor(language, drafts);
-    const say = (from: string, part: Part) => fill(wording(from, part), filled).trim();
+    // Without a first name, "Hello ," becomes "Hello,".
+    const say = (from: string, part: Part) => fill(wording(from, part), filled).replace(/[ \t]+(?=[,!])/g, '').trim();
 
     const { button } = MESSAGES[id] as ReturnType<typeof messageOf>;
     // Only pages of this site, or a link that the server made itself.

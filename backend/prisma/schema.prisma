@@ -297,6 +297,8 @@ model User {
   lastName             String     @map("last_name")
   phone                String?
   phoneVerifiedAt      DateTime?  @map("phone_verified_at")
+  /// Confirmed with a code, with its country code: this one can be used to sign in.
+  signInPhone          String?    @map("sign_in_phone")
   avatarUrl            String?    @map("avatar_url")
   role                 UserRole   @default(USER)
   status               UserStatus @default(ACTIVE)
@@ -345,6 +347,7 @@ model User {
   tenantMemberships   TenantMember[]
 
   @@unique([tenantId, email])
+  @@unique([tenantId, signInPhone])
   @@index([email])
   @@index([role])
   @@index([status])
@@ -1109,16 +1112,17 @@ model Tenant {
   createdAt DateTime     @default(now()) @map("created_at")
   updatedAt DateTime     @updatedAt @map("updated_at")
 
-  parent      Tenant?            @relation("TenantTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children    Tenant[]           @relation("TenantTree")
-  members     TenantMember[]
-  invitations TenantInvitation[]
-  permissions TenantPermission[]
-  domains     TenantDomain[]
-  proposals   TenantProposal[]
-  settings    TenantSetting[]
-  legalTexts  TenantLegalText[]
-  translations TenantTranslation[]
+  parent          Tenant?                @relation("TenantTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children        Tenant[]               @relation("TenantTree")
+  members         TenantMember[]
+  invitations     TenantInvitation[]
+  permissions     TenantPermission[]
+  domains         TenantDomain[]
+  proposals       TenantProposal[]
+  settings        TenantSetting[]
+  legalTexts      TenantLegalText[]
+  consentRequests TenantConsentRequest[]
+  translations    TenantTranslation[]
 
   @@index([parentId])
   @@map("tenants")
@@ -1219,6 +1223,20 @@ model TenantSetting {
 
   @@unique([tenantId, key])
   @@map("tenant_settings")
+}
+
+/// Every time it asked its customers to accept a legal text again. A version of null: stop asking.
+model TenantConsentRequest {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  page      String
+  version   String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, page, createdAt])
+  @@map("tenant_consent_requests")
 }
 
 /// Every version of its own legal texts, for good. A text of null: back to the standard one.

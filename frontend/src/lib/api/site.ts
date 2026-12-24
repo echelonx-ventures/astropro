@@ -39,6 +39,20 @@ export interface SiteLink {
   link: string;
 }
 
+/** Only what works: switched on, and with the service that it needs. */
+export interface SignInWays {
+  password: boolean;
+  google: boolean;
+  emailCode: boolean;
+  phone: boolean;
+  /** Country codes such as +91; none: all. */
+  phonePrefixes: string[];
+  /** Whether anybody can create an account. */
+  registration: boolean;
+  /** Where they cannot: whether people who were invited to manage a tenant still can. */
+  byInvitation: boolean;
+}
+
 /** What the website needs to know before anyone signs in. */
 export interface Site {
   name: string;
@@ -63,7 +77,7 @@ export interface Site {
   footer: SiteLink[];
   company: Company;
   messaging: boolean;
-  googleSignIn: boolean;
+  signIn: SignInWays;
   aiChat: boolean;
 }
 

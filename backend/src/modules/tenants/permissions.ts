@@ -79,7 +79,7 @@ export const AREAS = [
   {
     id: 'legal',
     label: 'Legal texts',
-    description: 'Terms, privacy and refunds in its own words',
+    description: 'Terms, privacy and refunds in its own words, and asking customers to accept them again',
     levels: LEVELS,
     limits: [],
   },
@@ -122,6 +122,13 @@ export const AREAS = [
     id: 'ai',
     label: 'AI instructions',
     description: 'What the assistant of the AI chat is told',
+    levels: LEVELS,
+    limits: [],
+  },
+  {
+    id: 'signin',
+    label: 'Sign-in',
+    description: 'With a password, Google, or a code by email or SMS, and whether new people can join',
     levels: LEVELS,
     limits: [],
   },

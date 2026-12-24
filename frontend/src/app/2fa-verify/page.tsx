@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { authApi } from '@/lib/api';
-import { homePathForRole } from '@/lib/constants/roles';
+import { homePathForRole, safeCallbackUrl } from '@/lib/constants/roles';
 import { useAuth } from '@/components/providers/auth-provider';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -29,7 +29,7 @@ export default function TwoFactorVerifyPage() {
       setIsLoading(true);
       const result = await authApi.completeOAuthTwoFactor(code);
       await refreshUser();
-      router.replace(homePathForRole(result.user.role));
+      router.replace(safeCallbackUrl(new URLSearchParams(window.location.search).get('callbackUrl')) ?? homePathForRole(result.user.role));
     } catch (error: unknown) {
       const err = error as { data?: { message?: string } };
       toast({ title: t('Error'), description: t.message(err.data?.message || 'Invalid code'), variant: 'destructive' });
