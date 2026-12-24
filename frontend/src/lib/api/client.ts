@@ -140,6 +140,6 @@ export const api = {
     request<T>(endpoint, { method: 'PUT', body: JSON.stringify(body) }),
   delete: <T>(endpoint: string) =>
     request<T>(endpoint, { method: 'DELETE' }),
-  upload: <T>(endpoint: string, form: FormData) => request<T>(endpoint, { method: 'POST', body: form }),
+  upload: <T>(endpoint: string, form: FormData, method = 'POST') => request<T>(endpoint, { method, body: form }),
   file: (endpoint: string) => request<Blob>(endpoint, { method: 'GET' }, true),
 };

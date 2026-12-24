@@ -34,6 +34,8 @@ export class CompanyDto {
   @IsOptional() @Trim() @IsString() @MaxLength(50) taxNumber?: string;
   @IsOptional() @Trim() @IsString() @MaxLength(500) address?: string;
   @IsOptional() @Trim() @IsString() @MaxLength(30) phone?: string;
+  @IsOptional() @Trim() @IsString() @MaxLength(100) law?: string;
+  @IsOptional() @Trim() @IsString() @MaxLength(200) complaintsOfficer?: string;
   @IsOptional() @Trim() @Matches(/^$|^[^\s@]+@[^\s@]+\.[^\s@]+$/, { message: 'The contact email is not valid' }) @MaxLength(255) contactEmail?: string;
 }
 
@@ -41,6 +43,8 @@ export class UpdateTenantDto {
   @IsOptional() @Trim() @IsString() @Length(2, 100) name?: string;
   @IsOptional() @ValidateNested() @Type(() => CompanyDto) company?: CompanyDto;
   @IsOptional() @IsArray() @ArrayMaxSize(300) @IsString({ each: true }) countries?: string[];
+  /** Brand, legal texts and rules: key and new value; null goes back to what counts without it. */
+  @IsOptional() @IsObject() settings?: Record<string, unknown>;
 }
 
 export class SetStatusDto {

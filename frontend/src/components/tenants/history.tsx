@@ -16,6 +16,8 @@ const NAMES: Record<string, string> = {
   maxTenants: 'Tenants at most',
   maxLevels: 'Levels at most',
   maxDomains: 'Domains at most',
+  maxCommission: 'Commission at most',
+  law: 'Law',
 };
 
 /** "level: VIEW, limits: none" */

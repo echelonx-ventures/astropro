@@ -4,7 +4,7 @@ import { RegisterForm } from './register-form';
 
 export const metadata: Metadata = {
   title: 'Create account',
-  description: 'Create your Consultancy Platform account.',
+  description: 'Create an account to book consultations.',
 };
 
 export default function RegisterPage() {

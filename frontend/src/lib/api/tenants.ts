@@ -1,10 +1,12 @@
 import { api } from './client';
-import type { SettingGroup, SettingValue } from './types';
+import type { Setting, SettingGroup, SettingValue } from './types';
 
 export type Level = 'HIDDEN' | 'VIEW' | 'PROPOSE' | 'CHANGE';
 export type TenantStatus = 'PREPARING' | 'LIVE' | 'PAUSED' | 'CLOSED';
 export type TenantRole = 'OWNER' | 'ADMIN';
-export type AreaId = 'company' | 'countries' | 'staff' | 'addresses' | 'tenants' | 'history' | 'services' | PlatformServiceArea | DataAreaId;
+/** Parts of the configuration that are drawn from a list of the server. */
+export type ConfigurationArea = 'brand' | 'legal' | 'rules';
+export type AreaId = ConfigurationArea | 'company' | 'countries' | 'staff' | 'addresses' | 'tenants' | 'history' | 'services' | PlatformServiceArea | DataAreaId;
 /** Whether the tenant may use the platform's own account at a service. */
 type PlatformServiceArea = `platform-${'email' | 'sms' | 'video' | 'ai'}`;
 /** Areas that hold customers, consultants and their money. */
@@ -65,12 +67,15 @@ export interface Company {
   address?: string;
   phone?: string;
   contactEmail?: string;
+  law?: string;
+  complaintsOfficer?: string;
 }
 
 export interface TenantChanges {
   name?: string;
   company?: Company;
   countries?: string[];
+  settings?: Record<string, SettingValue>;
 }
 
 export interface TenantDomain {
@@ -107,7 +112,12 @@ export interface Tenant {
     mayGive: Record<AreaId, Permission>;
   } | null;
   permissions: TenantPermission[] | null;
-  proposals: Array<{ id: string; changes: TenantChanges; createdAt: string }>;
+  proposals: Array<{
+    id: string;
+    changes: Omit<TenantChanges, 'settings'>;
+    settings: Array<{ label: string; type: Setting['type']; value: SettingValue }>;
+    createdAt: string;
+  }>;
   missing: string[];
 }
 
@@ -163,6 +173,13 @@ export const tenantsApi = {
 
   /** null: the sub-domain. */
   setMainAddress: (id: string, domainId: string | null) => api.put(at(id, '/main-address'), { domainId }),
+
+  settings: (id: string) => api.get<SettingGroup[]>(at(id, '/settings')),
+  uploadLogo: (id: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.upload<{ proposed: boolean }>(at(id, '/logo'), form, 'PUT');
+  },
 
   services: (id: string) => api.get<TenantService[]>(at(id, '/services')),
   updateServices: (id: string, changes: Record<string, SettingValue>) => api.patch<TenantService[]>(at(id, '/services'), { changes }),

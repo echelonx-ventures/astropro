@@ -52,6 +52,7 @@ import {
   paymentConfig,
   aiConfig,
   meetingConfig,
+  legalConfig,
   appConfig,
 } from './config';
 
@@ -74,6 +75,7 @@ import {
         paymentConfig,
         aiConfig,
         meetingConfig,
+        legalConfig,
       ],
     }),
 

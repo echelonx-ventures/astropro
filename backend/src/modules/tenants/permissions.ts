@@ -49,6 +49,27 @@ export const AREAS = [
     limits: [],
   },
   {
+    id: 'brand',
+    label: 'Brand and home page',
+    description: 'Logo, colour and texts of the home page',
+    levels: LEVELS,
+    limits: [],
+  },
+  {
+    id: 'legal',
+    label: 'Legal texts',
+    description: 'Terms, privacy and refunds in its own words',
+    levels: LEVELS,
+    limits: [],
+  },
+  {
+    id: 'rules',
+    label: 'Business rules',
+    description: 'Commission, booking, cancellation, messages, reviews and referrals',
+    levels: LEVELS,
+    limits: [{ key: 'maxCommission', label: 'Commission in percent, at most', kind: 'max' }],
+  },
+  {
     id: 'countries',
     label: 'Countries',
     description: 'Where the platform operates',

@@ -1,4 +1,7 @@
-import { LEGAL } from '@/lib/legal';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import type { Company } from '@/lib/api/site';
+import { getLegalText, getSite } from '@/lib/server/site';
 import { SiteFooter } from './site-footer';
 import { SiteHeader } from './site-header';
 
@@ -16,33 +19,62 @@ export function PublicPage({ title, children }: { title: string; children: React
   );
 }
 
-/** The terms, privacy and refund pages: the same frame, with a date. */
-export function LegalPage({ title, children }: { title: string; children: React.ReactNode }) {
+/** The company behind this site. What is not filled in yet stands out, instead of leaving a gap. */
+export async function getCompany(): Promise<Required<Company> & { site: string }> {
+  const site = await getSite();
+  const { legalName, address, phone, contactEmail, law, complaintsOfficer } = site?.company ?? {};
+  return {
+    site: site?.name || '[name]',
+    legalName: legalName || '[registered business name]',
+    address: address || '[registered address]',
+    contactEmail: contactEmail || '[contact email]',
+    law: law || '[country]',
+    phone: phone || '',
+    complaintsOfficer: complaintsOfficer || '',
+  };
+}
+
+const DATE = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
+
+/** The terms, privacy and refund pages: the site's own text, or else the standard one given as children. */
+export async function LegalPage({ page, title, children }: { page: 'terms' | 'privacy' | 'refunds'; title: string; children: React.ReactNode }) {
+  const own = await getLegalText(page);
+  // Better no terms for a moment than those of somebody else.
+  if (!own) return <PublicPage title={title}>This page can’t be shown right now. Please try again in a minute.</PublicPage>;
   return (
     <PublicPage title={title}>
-      <p>Last updated: {LEGAL.updated}</p>
-      {children}
+      <p>Last updated: {DATE.format(new Date(own.version))}</p>
+      {own.text ? <Markdown remarkPlugins={[remarkGfm]}>{own.text}</Markdown> : children}
+      <LegalContact />
     </PublicPage>
   );
 }
 
-export function EmailLink() {
-  return <a href={`mailto:${LEGAL.email}`}>{LEGAL.email}</a>;
+export async function EmailLink() {
+  const { contactEmail } = await getCompany();
+  return <a href={`mailto:${contactEmail}`}>{contactEmail}</a>;
 }
 
 /** Who to write to, on every legal page. */
-export function LegalContact() {
+async function LegalContact() {
+  const { legalName, address, phone, complaintsOfficer } = await getCompany();
   return (
     <>
       <h2 id="contact">Contact and complaints</h2>
       <p>
-        {LEGAL.company}
+        {legalName}
         <br />
-        {LEGAL.address}
+        {address}
         <br />
         <EmailLink />
+        {phone && (
+          <>
+            <br />
+            {phone}
+          </>
+        )}
       </p>
-      {LEGAL.complaintsOfficer && <p>Complaints (grievance) officer: {LEGAL.complaintsOfficer}</p>}
+      {complaintsOfficer && <p>Complaints (grievance) officer: {complaintsOfficer}</p>}
       <p>
         We confirm that we received a complaint within 48 hours, and answer it within one month. If you are not
         satisfied, you can still go to the consumer or data protection authority where you live.

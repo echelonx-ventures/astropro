@@ -2,7 +2,8 @@ import { ConfigService } from '@nestjs/config';
 import { runInTenant } from '../../database/tenant-scope';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import { PlatformSettingsService } from './platform-settings.service';
-import { SETTINGS, TENANT_GROUPS } from './settings-catalog';
+import { LEGAL_VERSION } from '../auth/legal-version';
+import { AREA_GROUPS, SETTINGS, TENANT_GROUPS } from './settings-catalog';
 
 const KEY = 'payment.stripeSecretKey';
 
@@ -11,6 +12,7 @@ describe('PlatformSettingsService', () => {
   let audit: any[];
   let tenantRows: any[];
   let tenants: any[];
+  let legal: any[];
   const redis = { subscribe: jest.fn(async () => undefined), publish: jest.fn(async () => undefined) };
   const prisma: any = {
     $transaction: (work: Promise<unknown>[]) => Promise.all(work),
@@ -25,6 +27,10 @@ describe('PlatformSettingsService', () => {
       deleteMany: jest.fn(async ({ where }: any) => void (tenantRows = tenantRows.filter((row) => row.tenantId !== where.tenantId || row.key !== where.key))),
     },
     tenant: { findMany: jest.fn(async () => tenants) },
+    tenantLegalText: {
+      groupBy: jest.fn(async () => legal.map(({ tenantId, key, createdAt }) => ({ tenantId, key, _max: { createdAt } }))),
+      create: jest.fn(async ({ data }: any) => void legal.push({ ...data, createdAt: new Date('2030-01-02T03:04:05Z') })),
+    },
     auditLog: { create: jest.fn(async ({ data }: any) => void audit.push(data)) },
   };
 
@@ -48,6 +54,7 @@ describe('PlatformSettingsService', () => {
     audit = [];
     tenantRows = [];
     tenants = [];
+    legal = [];
     jest.clearAllMocks();
   });
 
@@ -185,6 +192,72 @@ describe('PlatformSettingsService', () => {
       await service.saveTenant(prisma, 'top', service.check({ 'email.sendgridApiKey': 'SG.own', 'email.fromName': 'Top' }));
       await service.changed();
       expect(at('top', () => ({ ...email() }))).toEqual({ sendgridApiKey: 'SG.own', fromEmail: undefined, fromName: 'Top', supportEmail: undefined });
+    });
+  });
+
+  describe('brand, legal texts and rules', () => {
+    const at = <T>(tenantId: string, read: () => T) => runInTenant({ tenantId }, read);
+    const MAIN = '00000000-0000-4000-8000-000000000001';
+    const tenant = (id: string, name: string, company = {}) => ({ id, path: `/${id}/`, name, company, permissions: [] });
+    const open = async () => {
+      tenants = [tenant(MAIN, 'Platform', { legalName: 'Saved Ltd', address: '' }), tenant('a', 'Site A', { legalName: 'A Ltd' }), tenant('b', 'Site B')];
+      const config = new ConfigService({ CRYPTO_MASTER_KEY: 'master-key', app: {}, legal: { legalName: 'Env Ltd', address: 'Env street' } });
+      const service = new PlatformSettingsService(prisma, config, new CryptoService(config), redis as any);
+      await service.onModuleInit();
+      const save = async (id: string, changes: Record<string, unknown>) => {
+        await service.saveTenant(prisma, id, service.check(changes, AREA_GROUPS));
+        await service.changed();
+      };
+      return { config, service, save };
+    };
+
+    it('follows the rules of the platform until a tenant has its own', async () => {
+      const { service, save } = await open();
+      const limit = (id: string) => at(id, () => service.getNumber('appointment.max_unpaid_bookings', 3));
+      expect(await limit('a')).toBe(3);
+      await save(MAIN, { 'appointment.max_unpaid_bookings': 5 });
+      expect(await limit('a')).toBe(5);
+      await save('a', { 'appointment.max_unpaid_bookings': 1 });
+      expect([await limit('a'), await limit('b'), await limit(MAIN)]).toEqual([1, 5, 5]);
+      await save('a', { 'appointment.max_unpaid_bookings': null });
+      expect(await limit('a')).toBe(5);
+    });
+
+    it('lets a tenant switch on what the platform switched off, and the other way round', async () => {
+      const { service, save } = await open();
+      const isOn = (id: string) => at(id, () => service.getBoolean('feature.enable_reviews', true));
+      await save('a', { 'feature.enable_reviews': false });
+      expect([await isOn('a'), await isOn('b')]).toEqual([false, true]);
+    });
+
+    it('never shows the brand, company or legal text of the platform at a tenant', async () => {
+      const { config, service, save } = await open();
+      await save(MAIN, { 'brand.color': '#112233', 'brand.headline': 'Ours', 'legal.terms': 'Our terms' });
+      expect(at(MAIN, () => service.site())).toMatchObject({ name: 'Platform', color: '#112233', headline: 'Ours', company: { legalName: 'Saved Ltd', address: 'Env street' } });
+      expect(at('a', () => service.site())).toMatchObject({ name: 'Site A', color: null, headline: SETTINGS.get('brand.headline')!.default, company: { legalName: 'A Ltd' } });
+      expect(at('b', () => service.site()).company.legalName).toBeUndefined();
+      expect(at('a', () => service.legalText('terms'))).toEqual({ text: null, version: LEGAL_VERSION });
+      expect([at('a', () => config.get('app.name')), at('b', () => config.get('app.name'))]).toEqual(['Site A', 'Site B']);
+      expect(at('a', () => config.get('app.brandColor'))).toBeUndefined();
+    });
+
+    it('gives every own legal text a version, and keeps the old ones', async () => {
+      const { service, save } = await open();
+      await save('a', { 'legal.terms': 'First' });
+      expect(at('a', () => service.legalText('terms'))).toEqual({ text: 'First', version: '2030-01-02T03:04:05.000Z' });
+      expect(at('a', () => service.legalText('privacy')).version).toBe(LEGAL_VERSION);
+      await save('a', { 'legal.terms': null });
+      expect(at('a', () => service.legalText('terms'))).toEqual({ text: null, version: LEGAL_VERSION });
+      expect(legal.map(({ text }) => text)).toEqual(['First', null]);
+    });
+
+    it('refuses what is no colour, and pictures that were not uploaded', async () => {
+      const { service } = await open();
+      for (const wrong of [{ 'brand.color': 'red' }, { 'brand.logo': 'https://elsewhere.test/a.png' }, { 'brand.logo': '/users/avatars/../x.png' }, { 'legal.terms': 'x'.repeat(30_001) }, { [KEY]: 'sk_x' }]) {
+        expect(() => service.check(wrong, AREA_GROUPS)).toThrow();
+      }
+      // The page of the settings does not write legal texts past their versions.
+      expect(() => service.check({ 'legal.terms': 'x' })).toThrow();
     });
   });
 

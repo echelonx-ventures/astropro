@@ -8,7 +8,8 @@ import { RedisService } from '../../redis/redis.service';
 import { permissionOf } from '../tenants/tenant-access.service';
 import { idsInPath } from '../../database/tenant-sites.service';
 import { platformServiceArea } from '../tenants/permissions';
-import { SETTING_GROUPS, SettingDefinition, SettingGroup, settingProblem, SETTINGS, TENANT_GROUPS } from './settings-catalog';
+import { LEGAL_VERSION } from '../auth/legal-version';
+import { ADMIN_GROUPS, groupOf, LegalPage, SettingDefinition, SettingGroup, settingProblem, SETTINGS, TENANT_GROUPS } from './settings-catalog';
 
 const CHANGED_CHANNEL = 'settings:changed';
 /** In case a message from Redis got lost. */
@@ -25,6 +26,22 @@ interface TenantSaved extends Saved {
   mayShare: Set<string>;
 }
 
+/** Kept with a tenant itself; see CompanyDto. */
+export interface Company {
+  legalName?: string;
+  address?: string;
+  phone?: string;
+  contactEmail?: string;
+  /** Country or state whose law applies. */
+  law?: string;
+  complaintsOfficer?: string;
+}
+
+interface Identity {
+  name: string;
+  company: Company;
+}
+
 export interface SettingChange {
   setting: SettingDefinition;
   value: unknown;
@@ -36,7 +53,8 @@ export interface SettingChange {
  *
  * - Those with a `config` path are written into ConfigService, over the value
  *   from the environment. So payments, email and the rest read them as before.
- * - The others are read here with getBoolean, getNumber and getString.
+ * - The others are read here with getBoolean, getNumber and getString. Those
+ *   with an `area` are first looked up for the tenant of the moment.
  * - Those that tenants have for themselves (`forTenants`) are looked up in
  *   ConfigService for the tenant of the moment, every time they are read. So
  *   the code that uses a key cannot take the key of somebody else by mistake.
@@ -49,6 +67,9 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
   private readonly logger = new Logger(PlatformSettingsService.name);
   private platform: Saved = { values: new Map(), unreadable: new Set() };
   private tenants = new Map<string, TenantSaved>();
+  private identities = new Map<string, Identity>();
+  /** When a tenant last changed a legal text of its own, by "tenant key". */
+  private legalChanges = new Map<string, Date>();
   private readonly fromEnvironment = new Map<string, unknown>();
   private timer?: NodeJS.Timeout;
 
@@ -65,6 +86,13 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
       if (config) this.fromEnvironment.set(config, this.config.get(config));
     }
     for (const group of TENANT_GROUPS) for (const setting of group.settings) this.lookUp(group, setting);
+    const app = this.config.get<object>('app');
+    if (app) {
+      Object.defineProperties(app, {
+        name: { configurable: true, get: () => this.identityOf(this.tenantOfTheMoment()).name },
+        brandColor: { configurable: true, get: () => this.valueOf('brand.color') },
+      });
+    }
     await this.load();
   }
 
@@ -81,23 +109,68 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
   }
 
   async getBoolean(key: string, fallback: boolean): Promise<boolean> {
-    const value = this.platform.values.get(key);
+    const value = this.valueOf(key);
     return typeof value === 'boolean' ? value : fallback;
   }
 
   async getNumber(key: string, fallback: number): Promise<number> {
-    const value = this.platform.values.get(key);
+    const value = this.valueOf(key);
     return typeof value === 'number' ? value : fallback;
   }
 
   async getString(key: string, fallback: string): Promise<string> {
-    const value = this.platform.values.get(key);
+    const value = this.valueOf(key);
     return typeof value === 'string' && value ? value : fallback;
+  }
+
+  /** What was saved for the tenant of the moment, or for the platform where that counts for everybody. */
+  private valueOf(key: string): unknown {
+    const setting = SETTINGS.get(key);
+    const tenantId = this.tenantOfTheMoment();
+    if (!setting || tenantId === MAIN_TENANT_ID) return this.platform.values.get(key);
+    const { area } = groupOf(setting);
+    const own = area && this.savedOf(tenantId).values.get(key);
+    return own ?? (area && area !== 'rules' ? undefined : this.platform.values.get(key));
+  }
+
+  private tenantOfTheMoment() {
+    return storage.getStore()?.tenantId ?? MAIN_TENANT_ID;
+  }
+
+  private identityOf(tenantId: string): Identity {
+    const { name, company } = this.identities.get(tenantId) ?? { name: '', company: {} };
+    if (tenantId !== MAIN_TENANT_ID) return { name, company };
+    const saved = Object.fromEntries(Object.entries(company).filter(([, value]) => value));
+    return { name, company: { ...this.config.get<Company>('legal'), ...saved } };
+  }
+
+  /** What visitors of the tenant of the moment see on every page. */
+  site() {
+    const { name, company } = this.identityOf(this.tenantOfTheMoment());
+    const { legalName, address, phone, contactEmail, law, complaintsOfficer } = company;
+    const value = (key: string) => this.valueOf(key) ?? SETTINGS.get(key)!.default ?? null;
+    return {
+      name,
+      color: value('brand.color') as string | null,
+      logo: value('brand.logo') as string | null,
+      logoHasName: value('brand.logo_has_name') as boolean,
+      headline: value('brand.headline') as string,
+      intro: value('brand.intro') as string,
+      company: { legalName, address, phone, contactEmail, law, complaintsOfficer },
+    };
+  }
+
+  /** The own text of a legal page, or null for the standard one, with the version that people accept. */
+  legalText(page: LegalPage): { text: string | null; version: string } {
+    const key = `legal.${page}`;
+    const text = (this.valueOf(key) as string | undefined) ?? null;
+    const changed = this.legalChanges.get(`${this.tenantOfTheMoment()} ${key}`);
+    return { text, version: text && changed ? changed.toISOString() : LEGAL_VERSION };
   }
 
   /** For the settings page. A secret is only ever described, never included. */
   describe() {
-    return SETTING_GROUPS.map((group) => ({
+    return ADMIN_GROUPS.map((group) => ({
       ...group,
       settings: group.settings.map((setting) => this.describeSetting(setting, this.platform, this.presetOf(setting))),
     }));
@@ -113,6 +186,18 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
         settings: group.settings.map((setting) => this.describeSetting(setting, saved, setting.isPreset ? this.platformValue(setting) : undefined)),
       };
     });
+  }
+
+  /** The brand, legal texts and rules of one tenant. */
+  describeAreas(tenantId: string, groups: SettingGroup[]) {
+    const isMain = tenantId === MAIN_TENANT_ID;
+    const saved = isMain ? this.platform : this.savedOf(tenantId);
+    return groups.map((group) => ({
+      ...group,
+      settings: group.settings.map((setting) =>
+        this.describeSetting(setting, saved, !isMain && group.area === 'rules' ? this.platformValue(setting) : this.presetOf(setting)),
+      ),
+    }));
   }
 
   private describeSetting({ config: _config, default: _default, ...setting }: SettingDefinition, saved: Saved, preset: unknown) {
@@ -158,11 +243,24 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
     await this.changed();
   }
 
-  /** Writes the services of a tenant. The caller has checked who may do that, and calls changed() afterwards. */
+  /** What is saved for these settings now, as a log may show it. */
+  async savedForLog(db: Prisma.TransactionClient, tenantId: string, changes: SettingChange[]): Promise<Map<string, unknown>> {
+    const key = { in: changes.map(({ setting }) => setting.key) };
+    const rows: Array<{ key: string; value: unknown }> =
+      tenantId === MAIN_TENANT_ID ? await db.platformSetting.findMany({ where: { key } }) : await db.tenantSetting.findMany({ where: { tenantId, key } });
+    return new Map(rows.map((row): [string, unknown] => [row.key, this.toLog(SETTINGS.get(row.key)!, row.value)]));
+  }
+
+  /** Writes settings of a tenant. The caller has checked who may do that, and calls changed() afterwards. */
   async saveTenant(db: Prisma.TransactionClient, tenantId: string, changes: SettingChange[]): Promise<void> {
     for (const { setting, value } of changes) {
-      const { key } = setting;
-      if (value === null) {
+      const { key, label } = setting;
+      if (groupOf(setting).area === 'legal') await db.tenantLegalText.create({ data: { tenantId, key, text: value as string | null } });
+      if (tenantId === MAIN_TENANT_ID) {
+        const stored = value as Prisma.InputJsonValue;
+        if (value === null) await db.platformSetting.deleteMany({ where: { key } });
+        else await db.platformSetting.upsert({ where: { key }, update: { value: stored }, create: { key, value: stored, description: label } });
+      } else if (value === null) {
         await db.tenantSetting.deleteMany({ where: { tenantId, key } });
       } else {
         const stored = this.toStored(setting, value) as Prisma.InputJsonValue;
@@ -172,7 +270,7 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
   }
 
   /** Refuses settings that do not exist here and values that cannot be right. */
-  check(changes: Record<string, unknown>, groups: SettingGroup[] = SETTING_GROUPS): SettingChange[] {
+  check(changes: Record<string, unknown>, groups: SettingGroup[] = ADMIN_GROUPS): SettingChange[] {
     return Object.entries(changes).map(([key, value]) => {
       const setting = groups.flatMap(({ settings }) => settings).find((item) => item.key === key);
       if (!setting) throw new BadRequestException(`There is no setting ${key}`);
@@ -184,7 +282,9 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
 
   /** What a log may say about a value. */
   toLog({ type }: SettingDefinition, value: unknown): unknown {
-    return value !== null && type === 'secret' ? '(secret)' : value;
+    if (value === null) return value;
+    if (type === 'secret') return '(secret)';
+    return type === 'long' ? `(${(value as string).length} characters)` : value;
   }
 
   /** After settings, the tree of tenants or its permissions changed: every process loads them again. */
@@ -201,13 +301,17 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
 
   private async load(): Promise<void> {
     try {
-      const { platformSetting, tenantSetting, tenant } = this.prisma.platform;
-      const [rows, tenantRows, tenants] = await Promise.all([
+      const { platformSetting, tenantSetting, tenant, tenantLegalText } = this.prisma.platform;
+      const [rows, tenantRows, tenants, legalTexts] = await Promise.all([
         platformSetting.findMany({ select: { key: true, value: true } }),
         tenantSetting.findMany({ select: { tenantId: true, key: true, value: true } }),
         tenant.findMany({ include: { permissions: true } }),
+        tenantLegalText.groupBy({ by: ['tenantId', 'key'], _max: { createdAt: true } }),
       ]);
       this.platform = this.read(rows, this.platform);
+
+      this.identities = new Map(tenants.map(({ id, name, company }) => [id, { name, company: company as Company }]));
+      this.legalChanges = new Map(legalTexts.map(({ tenantId, key, _max }) => [`${tenantId} ${key}`, _max.createdAt!]));
 
       const byId = new Map(tenants.map((item) => [item.id, item]));
       const rowsOf = new Map<string, typeof tenantRows>();
@@ -285,7 +389,7 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
       configurable: true,
       enumerable: true,
       get: () => {
-        const tenantId = storage.getStore()?.tenantId ?? MAIN_TENANT_ID;
+        const tenantId = this.tenantOfTheMoment();
         return tenantId === MAIN_TENANT_ID ? this.platformValue(setting) : this.tenantValue(tenantId, group, setting);
       },
     });

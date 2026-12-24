@@ -9,6 +9,7 @@ import { useAuth } from '@/components/providers/auth-provider';
 import { ConfirmDialog, type Confirmation } from '@/components/confirm-dialog';
 import { StatusBadge } from '@/components/status-badge';
 import { Addresses } from '@/components/tenants/addresses';
+import { Configuration } from '@/components/tenants/configuration';
 import { CreateTenant } from '@/components/tenants/create-tenant';
 import { Details, Proposals } from '@/components/tenants/details';
 import { History } from '@/components/tenants/history';
@@ -60,6 +61,10 @@ function Content({ tenant }: { tenant: Tenant }) {
     { id: 'details', name: 'Details', content: <Details tenant={tenant} /> },
     tenant.people && { id: 'people', name: 'People', content: <People tenant={tenant} people={tenant.people} /> },
     tenant.permissions && { id: 'permissions', name: 'Permissions', content: <Permissions tenant={tenant} permissions={tenant.permissions} /> },
+    tenant.can.brand.level !== 'HIDDEN' && { id: 'brand', name: 'Brand', content: <Configuration tenant={tenant} area="brand" /> },
+    tenant.can.legal.level !== 'HIDDEN' && { id: 'legal', name: 'Legal texts', content: <Configuration tenant={tenant} area="legal" /> },
+    // Those of the main platform are the ones everybody else starts from: Admin > Settings.
+    tenant.can.rules.level !== 'HIDDEN' && !tenant.isMain && { id: 'rules', name: 'Business rules', content: <Configuration tenant={tenant} area="rules" /> },
     tenant.addresses && { id: 'addresses', name: 'Web addresses', content: <Addresses key={tenant.addresses.slug} tenant={tenant} addresses={tenant.addresses} /> },
     tenant.can.services.level !== 'HIDDEN' && !tenant.isMain && { id: 'services', name: 'Service keys', content: <Services tenant={tenant} /> },
     tenant.seesTotals && { id: 'totals', name: 'Totals', content: <Totals tenant={tenant} /> },

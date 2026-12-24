@@ -1134,6 +1134,7 @@ model Tenant {
   domains     TenantDomain[]
   proposals   TenantProposal[]
   settings    TenantSetting[]
+  legalTexts  TenantLegalText[]
 
   @@index([parentId])
   @@map("tenants")
@@ -1222,7 +1223,7 @@ model TenantDomain {
   @@map("tenant_domains")
 }
 
-/// A service key of its own; see settings-catalog.ts. Secrets are encrypted.
+/// A service key, a rule or a part of the brand of its own; see settings-catalog.ts. Secrets are encrypted.
 model TenantSetting {
   id        String   @id @default(uuid())
   tenantId  String   @map("tenant_id")
@@ -1234,6 +1235,20 @@ model TenantSetting {
 
   @@unique([tenantId, key])
   @@map("tenant_settings")
+}
+
+/// Every version of its own legal texts, for good. A text of null: back to the standard one.
+model TenantLegalText {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  key       String
+  text      String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, key, createdAt])
+  @@map("tenant_legal_texts")
 }
 
 /// A change that waits for somebody above the tenant to approve it.

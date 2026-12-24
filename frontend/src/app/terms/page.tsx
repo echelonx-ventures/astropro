@@ -1,18 +1,18 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { EmailLink, LegalContact, LegalPage } from '@/components/layout/legal-page';
-import { LEGAL } from '@/lib/legal';
+import { EmailLink, getCompany, LegalPage } from '@/components/layout/legal-page';
 
 export const metadata: Metadata = {
   title: 'Terms of Service',
   description: 'The rules for using the platform, booking consultants and offering consultations.',
 };
 
-export default function TermsPage() {
+export default async function TermsPage() {
+  const { site, legalName, law } = await getCompany();
   return (
-    <LegalPage title="Terms of Service">
+    <LegalPage page="terms" title="Terms of Service">
       <p>
-        {LEGAL.site} (“the platform”) is run by {LEGAL.company} (“we”, “us”). These terms are the agreement between you
+        {site} (“the platform”) is run by {legalName} (“we”, “us”). These terms are the agreement between you
         and us. By creating an account you accept them. If you do not agree, please do not use the platform.
       </p>
 
@@ -142,12 +142,10 @@ export default function TermsPage() {
 
       <h2>Law and disputes</h2>
       <p>
-        These terms follow the law of {LEGAL.law}, and its courts decide disputes. If you are a consumer, you also keep
+        These terms follow the law of {law}, and its courts decide disputes. If you are a consumer, you also keep
         the protection of the law where you live, and may go to court there. Please write to us first: most problems can
         be solved that way.
       </p>
-
-      <LegalContact />
     </LegalPage>
   );
 }

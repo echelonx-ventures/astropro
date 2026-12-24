@@ -24,7 +24,7 @@ function loadScript(): Promise<void> {
 /** Opens Razorpay's window. Resolves true when it reports a payment, false when closed. */
 export async function openRazorpay(
   options: NonNullable<Checkout['razorpay']>,
-  details: { description: string; email?: string },
+  details: { site?: string; description: string; email?: string },
 ): Promise<boolean> {
   await loadScript();
   return new Promise((resolve) => {
@@ -33,7 +33,7 @@ export async function openRazorpay(
       order_id: options.orderId,
       amount: options.amount,
       currency: options.currency,
-      name: 'Consultancy Platform',
+      name: details.site,
       description: details.description,
       prefill: { email: details.email },
       // After a failed attempt the customer can retry inside the same window.

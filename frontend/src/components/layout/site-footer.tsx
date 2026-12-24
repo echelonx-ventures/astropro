@@ -1,5 +1,7 @@
+'use client';
+
 import Link from 'next/link';
-import { LEGAL } from '@/lib/legal';
+import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 
 export function FooterLinks() {
   return (
@@ -31,7 +33,7 @@ export function SiteFooter() {
     <footer className="space-y-2 border-t px-4 py-6 text-center text-sm text-muted-foreground">
       <FooterLinks />
       <p>
-        © {new Date().getFullYear()} {LEGAL.site}
+        © {new Date().getFullYear()} {useSiteSettings()?.name}
       </p>
     </footer>
   );
