@@ -1,3 +1,4 @@
+import { ConsentGuard } from './common/guards/consent.guard';
 import { Module, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { APP_GUARD } from '@nestjs/core';
@@ -132,6 +133,7 @@ import {
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: ActingTenantGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: ConsentGuard },
     { provide: APP_GUARD, useClass: VersioningGuard },
   ],
 })

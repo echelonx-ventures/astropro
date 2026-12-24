@@ -36,6 +36,16 @@ export interface MessageJob extends AnyNotification {
   message: { id: MessageId; values?: Values };
 }
 
+/** For an address or number whose owner may have no account yet. Goes there and nowhere else, and is not kept. */
+export interface DirectJob {
+  userId?: undefined;
+  to: { email: string } | { phone: string };
+  /** Of the page it was asked for on. */
+  language?: string;
+  message: { id: MessageId; values?: Values };
+  priority?: 'high';
+}
+
 /** For people who run the platform: always in English, as given. */
 export interface TextJob extends AnyNotification {
   message?: undefined;
@@ -45,7 +55,7 @@ export interface TextJob extends AnyNotification {
   channels: ('email' | 'push' | 'sms' | 'in_app')[];
 }
 
-export type NotificationJob = MessageJob | TextJob;
+export type NotificationJob = MessageJob | TextJob | DirectJob;
 
 export interface DocumentProcessingJob {
   documentId: string;
@@ -100,7 +110,7 @@ export class QueueService {
       // BullMQ takes the smallest number first.
       priority: job.priority === 'high' ? 1 : job.priority === 'low' ? 10 : 5,
     });
-    this.logger.log(`Queued notification for user ${job.userId} (${job.message?.id ?? (job as TextJob).type})`);
+    this.logger.log(`Queued notification for ${job.userId ? `user ${job.userId}` : 'an address'} (${job.message?.id ?? (job as TextJob).type})`);
   }
 
   async addDocumentProcessing(job: DocumentProcessingJob, delay = 0): Promise<void> {

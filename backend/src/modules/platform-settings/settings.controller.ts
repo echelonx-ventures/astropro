@@ -36,7 +36,7 @@ export class SettingsController {
     return {
       ...this.settings.site(),
       messaging: await this.settings.getBoolean('feature.enable_messaging', true),
-      googleSignIn: Boolean(this.config.get('oauth.googleClientId') && this.config.get('oauth.googleClientSecret')),
+      signIn: this.settings.signIn(),
       aiChat:
         Boolean(this.config.get('ai.openrouterApiKey') || this.config.get('ai.openaiApiKey')) &&
         this.settings.fields().some((field) => field.aiChat !== false) &&

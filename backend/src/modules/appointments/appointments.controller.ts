@@ -1,3 +1,4 @@
+import { NeedsConsent } from '../../common/guards/consent.guard';
 import {
   Controller,
   Get,
@@ -34,6 +35,7 @@ export class AppointmentsController {
   ) {}
 
   @Post()
+  @NeedsConsent()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Book a new appointment' })
   async create(

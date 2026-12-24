@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
+import { ConsentsService } from '../platform-settings/consents.service';
 import { DocumentsService } from '../documents/documents.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 
@@ -15,6 +16,7 @@ export class UsersService {
     private prisma: PrismaService,
     private platformSettings: PlatformSettingsService,
     private documents: DocumentsService,
+    private consents: ConsentsService,
   ) {}
 
   async findById(id: string) {
@@ -32,7 +34,7 @@ export class UsersService {
     }
 
     // Decides only whether the menu shows "Tenants".
-    return { ...this.mapUserResponse(user), managesTenants: Boolean(user.tenantMemberships?.length) };
+    return { ...this.mapUserResponse(user), managesTenants: Boolean(user.tenantMemberships?.length), pendingConsents: await this.consents.pending(user) };
   }
 
   async findByEmail(email: string) {
@@ -107,7 +109,9 @@ export class UsersService {
       currency: this.platformSettings.currencyCodes().includes(user.currency) ? user.currency : this.platformSettings.defaultCurrency(user.country),
       country: user.country,
       twoFactorEnabled: user.twoFactorEnabled,
-      hasPassword: Boolean(user.passwordHash),
+      hasPassword: Boolean(user.passwordHash) && this.platformSettings.signIn().password,
+      /** Confirmed, and can be used to sign in. */
+      signInPhone: user.signInPhone,
       preferences: user.preferences || null,
       consultant: user.consultant
         ? {

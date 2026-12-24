@@ -35,6 +35,10 @@ interface User {
   twoFactorEnabled: boolean;
   hasPassword: boolean;
   managesTenants: boolean;
+  /** Can be used to sign in. */
+  signInPhone: string | null;
+  /** What they still have to accept. */
+  pendingConsents?: Array<{ page: 'terms' | 'privacy'; version: string }>;
   consultant?: ConsultantProfile;
 }
 

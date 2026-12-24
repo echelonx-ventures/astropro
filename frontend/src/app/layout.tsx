@@ -6,6 +6,7 @@ import { SiteGate } from '@/components/providers/site-gate';
 import { AuthProvider } from '@/components/providers/auth-provider';
 import { NotificationProvider } from '@/components/providers/notification-provider';
 import { Toaster } from '@/components/ui/toaster';
+import { ConsentDialog } from '@/components/consent-dialog';
 import { VerifyEmailBanner } from '@/components/verify-email-banner';
 import { SentryErrorBoundary } from '@/components/SentryErrorBoundary';
 import { API_URL } from '@/lib/api-url';
@@ -70,6 +71,7 @@ export default async function RootLayout({
                     <SentryErrorBoundary>
                       <AccountLanguage />
                       <VerifyEmailBanner />
+                      <ConsentDialog />
                       <main id="main-content" role="main">
                         {children}
                       </main>

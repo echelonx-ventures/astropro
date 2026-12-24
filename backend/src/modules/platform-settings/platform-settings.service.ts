@@ -21,7 +21,7 @@ const CHANGED_CHANNEL = 'settings:changed';
 const RELOAD_MS = 60_000;
 
 /** Areas in which a tenant that decided nothing gets what the platform has. */
-const INHERITED = new Set<SettingGroup['area']>(['rules', 'fields', 'currencies', 'languages', 'messages', 'ai']);
+const INHERITED = new Set<SettingGroup['area']>(['rules', 'fields', 'currencies', 'languages', 'messages', 'ai', 'signin']);
 
 interface Saved {
   values: Map<string, unknown>;
@@ -55,6 +55,18 @@ interface Identity {
   countries: string[];
 }
 
+export interface SignIn {
+  password: boolean;
+  google: boolean;
+  emailCode: boolean;
+  phone: boolean;
+  /** Country codes; none: all. */
+  phonePrefixes: string[];
+  registration: boolean;
+  /** Only people who were invited to manage a tenant can create an account. */
+  byInvitation: boolean;
+}
+
 export interface SettingChange {
   setting: SettingDefinition;
   value: unknown;
@@ -83,6 +95,8 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
   private identities = new Map<string, Identity>();
   /** When a tenant last changed a legal text of its own, by "tenant key". */
   private legalChanges = new Map<string, Date>();
+  /** What people were last asked to accept again, by "tenant page". */
+  private consentRequests = new Map<string, { version: string; createdAt: Date }>();
   private readonly fromEnvironment = new Map<string, unknown>();
   private timer?: NodeJS.Timeout;
 
@@ -369,6 +383,50 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
     return { text, version: text && changed ? changed.toISOString() : LEGAL_VERSION };
   }
 
+  /** Set while customers who have not accepted this version yet are asked to. */
+  consentRequest(page: LegalPage): { version: string; createdAt: Date } | null {
+    return this.consentRequests.get(`${this.tenantOfTheMoment()} ${page}`) ?? null;
+  }
+
+  /** The ways to sign in that the tenant of the moment allows and that work. */
+  signIn(): SignIn {
+    const isMain = this.tenantOfTheMoment() === MAIN_TENANT_ID;
+    const isOnAndSet = (key: string, ...services: string[]) => this.valueOrDefault(`signin.${key}`) === true && services.every((path) => Boolean(this.config.get(path)));
+    // In development, codes are written to the log.
+    const mayLog = process.env.NODE_ENV === 'development';
+    const google = isOnAndSet('google', 'oauth.googleClientId', 'oauth.googleClientSecret');
+    const emailCode = isOnAndSet('email_code', ...(mayLog ? [] : ['email.sendgridApiKey']));
+    const phone = isOnAndSet('phone', ...(mayLog ? [] : ['sms.twilioAccountSid', 'sms.twilioAuthToken', 'sms.twilioPhoneNumber']));
+    const registration = this.valueOrDefault('signin.registration') === true;
+    return {
+      // When a service that everything else needs is gone, people must not be locked out.
+      password: isMain || isOnAndSet('password') || !(google || emailCode || phone),
+      google,
+      emailCode,
+      phone,
+      phonePrefixes: String(this.valueOrDefault('signin.phone_prefixes') ?? '').split(',').map((prefix) => prefix.trim()).filter(Boolean),
+      registration,
+      byInvitation: isMain && !registration,
+    };
+  }
+
+  /** Refuses to leave a tenant without any way to sign in. */
+  checkSignIn(tenantId: string, changes: SettingChange[]): void {
+    const changed = new Map(changes.map(({ setting, value }) => [setting.key, value]));
+    if (![...changed.keys()].some((key) => key.startsWith('signin.'))) return;
+    if (tenantId === MAIN_TENANT_ID && changed.get('signin.password') === false) {
+      throw new BadRequestException('The password stays on at the main platform: whoever manages tenants signs in there');
+    }
+    const isOnAfter = (key: string) => {
+      const inherited = (tenantId === MAIN_TENANT_ID ? undefined : this.platform.values.get(key)) ?? SETTINGS.get(key)!.default;
+      const saved = tenantId === MAIN_TENANT_ID ? this.platform.values.get(key) : this.savedOf(tenantId).values.get(key);
+      return (changed.has(key) ? (changed.get(key) ?? inherited) : (saved ?? inherited)) === true;
+    };
+    if (!['signin.password', 'signin.google', 'signin.email_code', 'signin.phone'].some(isOnAfter)) {
+      throw new BadRequestException('At least one way to sign in has to stay on');
+    }
+  }
+
   /** For the settings page. A secret is only ever described, never included. */
   describe() {
     return ADMIN_GROUPS.map((group) => ({
@@ -508,17 +566,22 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
 
   private async load(): Promise<void> {
     try {
-      const { platformSetting, tenantSetting, tenant, tenantLegalText } = this.prisma.platform;
-      const [rows, tenantRows, tenants, legalTexts] = await Promise.all([
+      const { platformSetting, tenantSetting, tenant, tenantLegalText, tenantConsentRequest } = this.prisma.platform;
+      const [rows, tenantRows, tenants, legalTexts, requests] = await Promise.all([
         platformSetting.findMany({ select: { key: true, value: true } }),
         tenantSetting.findMany({ select: { tenantId: true, key: true, value: true } }),
         tenant.findMany({ include: { permissions: true } }),
         tenantLegalText.groupBy({ by: ['tenantId', 'key'], _max: { createdAt: true } }),
+        tenantConsentRequest.findMany({ distinct: ['tenantId', 'page'], orderBy: { createdAt: 'desc' } }),
       ]);
       this.platform = this.read(rows, this.platform);
 
       this.identities = new Map(tenants.map(({ id, name, company, countries }) => [id, { name, company: company as Company, countries }]));
       this.legalChanges = new Map(legalTexts.map(({ tenantId, key, _max }) => [`${tenantId} ${key}`, _max.createdAt!]));
+
+      this.consentRequests = new Map(
+        requests.flatMap(({ tenantId, page, version, createdAt }) => (version === null ? [] : [[`${tenantId} ${page}`, { version, createdAt }] as const])),
+      );
 
       const byId = new Map(tenants.map((item) => [item.id, item]));
       const rowsOf = new Map<string, typeof tenantRows>();

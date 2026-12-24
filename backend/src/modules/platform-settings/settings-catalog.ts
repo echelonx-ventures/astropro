@@ -75,7 +75,7 @@ export interface SettingGroup {
    * A brand, a page or a legal text is never that of somebody else: then the
    * default counts.
    */
-  area?: 'brand' | 'pages' | 'fields' | 'currencies' | 'languages' | 'messages' | 'ai' | 'legal' | 'rules';
+  area?: 'brand' | 'pages' | 'fields' | 'currencies' | 'languages' | 'messages' | 'ai' | 'signin' | 'legal' | 'rules';
   /** Fills in several values at once; nothing is saved by that. */
   presets?: Preset[];
   settings: SettingDefinition[];
@@ -408,6 +408,21 @@ SETTING_GROUPS.push(
     description: 'They count for every tenant, after its own instructions. Tenants cannot see or change them.',
     settings: [{ key: 'ai.rules', label: 'Rules', type: 'long', max: AI_LENGTH, default: STARTER_AI_RULES }],
   },
+  {
+    id: 'signin',
+    area: 'signin',
+    title: 'How people sign in',
+    description: 'What is switched off is refused, also for accounts that used it so far. Everybody has an email address, so a code by email works for every account.',
+    settings: [
+      { key: 'signin.password', label: 'Email address and password', hint: 'Always on at the main platform, where tenants are managed', type: 'boolean', default: true },
+      { key: 'signin.google', label: 'Google', hint: 'Needs the keys of Google under Service keys', type: 'boolean', default: true },
+      { key: 'signin.email_code', label: 'A code by email, without a password', hint: 'Needs an email service', type: 'boolean', default: false },
+      { key: 'signin.phone', label: 'Mobile number with a code by SMS', hint: 'Needs an SMS service, and costs money for each code. In India, the sender and the text have to be registered first', type: 'boolean', default: false },
+      { key: 'signin.phone_prefixes', label: 'Only numbers from these countries', hint: 'Country codes, such as +91, +971. Empty: all. A limit keeps strangers from causing SMS costs', type: 'text' },
+      { key: 'signin.sms_per_day', label: 'Codes by SMS a day, at most', type: 'number', default: 200, min: 1, max: 100_000 },
+      { key: 'signin.registration', label: 'New people can create an account', type: 'boolean', default: true },
+    ],
+  },
   legalText('terms', 'Terms of Service'),
   legalText('privacy', 'Privacy Policy'),
   legalText('refunds', 'Cancellation and Refund Policy'),
@@ -424,6 +439,8 @@ export const TENANT_GROUPS = SETTING_GROUPS.filter(({ forTenants }) => forTenant
 export const SETTINGS = new Map(SETTING_GROUPS.flatMap(({ settings }) => settings).map((setting) => [setting.key, setting]));
 
 /** What is wrong with the value, or null. */
+const PHONE_PREFIXES = /^\+[1-9]\d{0,5}(\s*,\s*\+[1-9]\d{0,5})*$/;
+
 export function settingProblem(setting: SettingDefinition, value: unknown): string | null {
   const { type, label, min = 0, max = Number.MAX_SAFE_INTEGER } = setting;
   if (type === 'boolean') return typeof value === 'boolean' ? null : `${label} must be on or off`;
@@ -444,5 +461,6 @@ export function settingProblem(setting: SettingDefinition, value: unknown): stri
   if (type === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? null : `${label} must be an email address`;
   // A line break or a space inside a key comes from copying too much.
   if (type === 'secret' && /\s/.test(value.trim())) return `${label} must not contain spaces`;
+  if (setting.key === 'signin.phone_prefixes' && !PHONE_PREFIXES.test(value.trim())) return `${label} must be country codes such as +91, +971`;
   return null;
 }

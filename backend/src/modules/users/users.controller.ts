@@ -24,8 +24,11 @@ import { ChangePasswordDto } from '../auth/dto/password.dto';
 import { DocumentsService } from '../documents/documents.service';
 import { UsersService } from './users.service';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { AcceptConsentsDto } from './dto/accept-consents.dto';
+import { ConsentsService } from '../platform-settings/consents.service';
+import { RequestCodeDto, UseCodeDto } from '../auth/dto/sign-in-code.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { AuthenticatedUser, JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Public } from '../../common/decorators/public.decorator';
 
 /** The website sends about 50 KB: it makes the picture smaller first. */
@@ -40,6 +43,7 @@ export class UsersController {
     private usersService: UsersService,
     private authService: AuthService,
     private documentsService: DocumentsService,
+    private consents: ConsentsService,
   ) {}
 
   @Get('me')
@@ -69,6 +73,39 @@ export class UsersController {
   ) {
     const updated = await this.usersService.updatePreferences(ctx.id, preferences);
     return { data: updated };
+  }
+
+  @Post('me/consents')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Accept new versions of the terms or the privacy policy' })
+  async acceptConsents(@CurrentUser() user: AuthenticatedUser, @Body() dto: AcceptConsentsDto, @Req() req: Request) {
+    await this.consents.accept(user.id, dto, req.ip, req.headers['user-agent']);
+    return this.getMe(user);
+  }
+
+  @Post('me/phone/code')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send a code to a mobile number to sign in with from now on' })
+  async requestPhoneCode(@CurrentUser() user: AuthenticatedUser, @Body() { to, language }: RequestCodeDto) {
+    await this.authService.requestPhoneCode(user.id, to, language);
+    return { data: { sent: true } };
+  }
+
+  @Post('me/phone')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Use this mobile number to sign in' })
+  async addPhone(@CurrentUser() user: AuthenticatedUser, @Body() { to, code }: UseCodeDto) {
+    await this.authService.addPhone(user.id, to, code);
+    return this.getMe(user);
+  }
+
+  @Delete('me/phone')
+  @ApiOperation({ summary: 'Stop signing in with the mobile number' })
+  async removePhone(@CurrentUser() user: AuthenticatedUser) {
+    await this.authService.removePhone(user.id);
+    return this.getMe(user);
   }
 
   @Post('me/change-password')

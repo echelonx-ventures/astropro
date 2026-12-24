@@ -1,3 +1,4 @@
+import { NeedsConsent } from '../../common/guards/consent.guard';
 import {
   Controller,
   Get,
@@ -38,6 +39,7 @@ export class PaymentsController {
   }
 
   @Post('checkout')
+  @NeedsConsent()
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Start paying for an appointment' })
   createCheckout(@Req() req: { user: AuthenticatedUser }, @Body() dto: CreateCheckoutDto) {

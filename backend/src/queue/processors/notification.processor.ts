@@ -28,11 +28,11 @@ export class NotificationProcessor extends TenantWorker<NotificationJob> {
 
   @OnWorkerEvent('completed')
   onCompleted(job: Job<NotificationJob>) {
-    this.logger.debug(`Notification job completed for user ${job.data.userId}`);
+    this.logger.debug(`Notification job completed for ${job.data.userId ?? 'an address'}`);
   }
 
   @OnWorkerEvent('failed')
   onFailed(job: Job<NotificationJob>, error: Error) {
-    this.logger.error(`Notification job failed for user ${job.data.userId}: ${error.message}`);
+    this.logger.error(`Notification job failed for ${job.data.userId ?? 'an address'}: ${error.message}`);
   }
 }

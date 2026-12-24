@@ -257,7 +257,16 @@ beforeAll(async () => {
       setex: async (key: string, _: number, value: string) => void redis.set(key, value),
       del: async (key: string) => void redis.delete(key),
       ttl: async () => -1,
-      increment: async () => 1,
+      take: async (key: string) => {
+        const value = redis.get(key) ?? null;
+        redis.delete(key);
+        return value;
+      },
+      increment: async (key: string) => {
+        if (!key.startsWith('codes:')) return 1;
+        redis.set(key, String(Number(redis.get(key) ?? 0) + 1));
+        return Number(redis.get(key));
+      },
       ping: async () => 'PONG',
       publish: async () => undefined,
       subscribe: async () => undefined,
@@ -683,8 +692,8 @@ describe('addresses and service keys', () => {
     expect(to.searchParams.get('redirect_uri')).toBe(`http://${made.host}/api/v1/auth/oauth/google/callback`);
     expect((await start(other.host)).href).toBe(`http://${other.host}/login?error=oauth_unavailable`);
     expect((await start('platform.test')).searchParams.get('client_id')).toBe('platform-client');
-    expect((await call('get', '/settings', { host: made.host })).text).toContain('"googleSignIn":true');
-    expect((await call('get', '/settings', { host: other.host })).text).toContain('"googleSignIn":false');
+    expect((await call('get', '/settings', { host: made.host })).text).toContain('"google":true');
+    expect((await call('get', '/settings', { host: other.host })).text).toContain('"google":false');
     // Somebody who refuses at Google comes back to the site they started from.
     expect((await call('get', '/auth/oauth/google/callback?error=access_denied', { host: made.host })).headers.location).toBe(`http://${made.host}/login?error=oauth_failed`);
   });
@@ -1169,5 +1178,125 @@ describe('messages and AI instructions', () => {
     await permit(made.id, 'ai', { level: 'HIDDEN' });
     expect((await call('get', `/tenants/${made.id}/settings`, { user: userId })).text).not.toContain('Our secret tone');
     expect((await change(userId, made.id, { settings })).status).toBe(403);
+  });
+});
+
+describe('signing in with a code, and accepting new terms', () => {
+  const change = (user: string, id: string, settings: object) => call('patch', `/tenants/${id}`, { user }, { settings });
+  const body = (answer: request.Response) => JSON.parse(answer.text).data ?? JSON.parse(answer.text);
+  const lastCode = (tenantId: string) => {
+    const job = jobs.filter((item) => item.tenantId === tenantId && item.data?.message?.id === 'sign_in_code').at(-1)!;
+    return { to: job.data.to, code: job.data.message.values.code as string };
+  };
+  const setUp = async () => {
+    const made = await tenant();
+    const { userId } = await member(made.id);
+    await db.tenantPermission.updateMany({ where: { tenantId: made.id, area: { startsWith: 'platform-' } }, data: { level: 'HIDDEN' } });
+    const keys = { 'email.sendgridApiKey': 'SG.theirs', 'email.fromEmail': 'a@b.co', 'sms.twilioAccountSid': 'AC1', 'sms.twilioAuthToken': 't', 'sms.twilioPhoneNumber': '+14155550100' };
+    expect((await call('patch', `/tenants/${made.id}/services`, { user: userId }, { changes: keys })).status).toBe(200);
+    const ways = await change(userId, made.id, { 'signin.password': false, 'signin.email_code': true, 'signin.phone': true, 'signin.phone_prefixes': '+91' });
+    expect([ways.status, ways.text]).toEqual([200, expect.any(String)]);
+    return { ...made, owner: userId };
+  };
+  const person1 = { firstName: 'New', lastName: 'Person', consentTerms: true, consentPrivacy: true };
+
+  it('creates an account by number, which counts on this site only', async () => {
+    const [made, other] = [await setUp(), await setUp()];
+    const to = '+919876500001';
+    const at = { host: made.host };
+    expect((await call('post', '/auth/login', at, { email: 'a@b.co', password: 'x' })).status).toBe(403);
+    expect((await call('post', '/auth/code', { host: 'platform.test' }, { to })).status).toBe(403);
+    expect((await call('post', '/auth/code', at, { to })).status).toBe(200);
+    const sent = lastCode(made.id);
+    expect(sent.to).toEqual({ phone: to });
+    expect((await call('post', '/auth/code/verify', { host: other.host }, { to, code: sent.code })).status).toBe(400);
+    const { signUpToken: token } = body(await call('post', '/auth/code/verify', at, { to, code: sent.code }));
+    const details = { ...person1, token, email: `phone-${run}@test.invalid` };
+    expect((await call('post', '/auth/code/register', { host: other.host }, details)).status).toBe(400);
+    expect((await call('post', '/auth/code/register', at, details)).status).toBe(201);
+    expect((await call('post', '/auth/code/register', at, details)).status).toBe(400);
+
+    const user = await db.user.findFirstOrThrow({ where: { tenantId: made.id, signInPhone: to } });
+    expect(user).toMatchObject({ email: details.email, emailVerifiedAt: null, passwordHash: null });
+    await call('post', '/auth/code', at, { to });
+    expect(body(await call('post', '/auth/code/verify', at, { to, code: lastCode(made.id).code })).user.id).toBe(user.id);
+
+    // The same number is free at the neighbour, and taken here.
+    const second = await person(made.id);
+    const add = async (host: string, id: string, tenantId: string) => {
+      await call('post', '/users/me/phone/code', { host, user: id }, { to });
+      return (await call('post', '/users/me/phone', { host, user: id }, { to, code: lastCode(tenantId).code })).status;
+    };
+    expect(await add(made.host, second, made.id)).toBe(409);
+    const neighbour = await person(other.id);
+    expect(await add(other.host, neighbour, other.id)).toBe(200);
+    expect(body(await call('get', '/users/me', { host: other.host, user: neighbour })).signInPhone).toBe(to);
+    expect((await call('delete', '/users/me/phone', { host: other.host, user: neighbour })).status).toBe(200);
+    expect(await db.user.count({ where: { signInPhone: to } })).toBe(1);
+  });
+
+  it('lets nobody new in where registration is closed, except somebody invited to manage', async () => {
+    const made = await setUp();
+    expect((await change(made.owner, made.id, { 'signin.registration': false })).status).toBe(200);
+    const before = jobs.length;
+    const to = `nobody-${run}@test.invalid`;
+    expect((await call('post', '/auth/code', { host: made.host }, { to })).status).toBe(200);
+    expect(jobs.length).toBe(before);
+
+    const boss = await person(MAIN_TENANT_ID, 'SUPER_ADMIN');
+    expect((await call('patch', '/admin/settings', { user: boss }, { changes: { 'signin.registration': false } })).status).toBe(400);
+    expect((await change(boss, MAIN_TENANT_ID, { 'signin.password': false })).status).toBe(400);
+    expect((await change(boss, MAIN_TENANT_ID, { 'signin.registration': false })).status).toBe(200);
+    try {
+      const signUp = { ...person1, email: `guest-${run}@test.invalid`, password: 'Long-enough-1!' };
+      expect((await call('post', '/auth/register', {}, signUp)).status).toBe(403);
+      const invitation = { tenantId: made.id, email: signUp.email, role: 'ADMIN' as const };
+      const { id } = await db.tenantInvitation.create({ data: { ...invitation, expiresAt: new Date(Date.now() - HOUR) } });
+      expect((await call('post', '/auth/register', {}, signUp)).status).toBe(403);
+      await db.tenantInvitation.update({ where: { id }, data: { expiresAt: new Date(Date.now() + HOUR) } });
+      // The invitation is accepted at the main platform, so it opens nothing on the closed site itself.
+      await call('post', '/auth/code', { host: made.host }, { to: signUp.email });
+      expect(jobs.filter((item) => item.tenantId === made.id && item.data?.to?.email === signUp.email)).toEqual([]);
+      expect((await call('post', '/auth/register', {}, signUp)).status).toBe(201);
+    } finally {
+      expect((await change(boss, MAIN_TENANT_ID, { 'signin.registration': null })).status).toBe(200);
+    }
+  });
+
+  it('asks again for consent, and refuses new things until then', async () => {
+    const made = await setUp();
+    const at = { host: made.host, user: await person(made.id) };
+    const me = async () => body(await call('get', '/users/me', at));
+    const book = async () => (await call('post', '/appointments', at, { consultantId: randomUUID() })).text;
+    const refused = 'accept the new terms first';
+    expect((await me()).pendingConsents).toEqual([]);
+
+    const ask = (user: string, page = 'terms', what = 'ask') => call('post', `/tenants/${made.id}/consents/${page}/${what}`, { user }, {});
+    await db.tenantPermission.updateMany({ where: { tenantId: made.id, area: 'legal' }, data: { level: 'PROPOSE' } });
+    expect((await ask(made.owner)).status).toBe(403);
+    await db.tenantPermission.updateMany({ where: { tenantId: made.id, area: 'legal' }, data: { level: 'CHANGE' } });
+    expect((await ask(made.owner, 'refunds')).status).toBe(404);
+    expect((await change(made.owner, made.id, { 'legal.terms': '## New' })).status).toBe(200);
+    expect(await book()).not.toContain(refused);
+    const [terms] = body(await ask(made.owner));
+    expect(terms).toMatchObject({ page: 'terms', people: 1, accepted: 0, askedAt: expect.any(String) });
+
+    expect((await me()).pendingConsents).toEqual([{ page: 'terms', version: terms.version }]);
+    expect(await book()).toContain(refused);
+    expect((await call('get', '/appointments', at)).status).toBe(200);
+    expect((await call('post', '/users/me/consents', at, { terms: 'old' })).status).toBe(409);
+    expect((await call('post', '/users/me/consents', at, { terms: terms.version })).status).toBe(200);
+    expect((await me()).pendingConsents).toEqual([]);
+    expect(await book()).not.toContain(refused);
+    expect(body(await call('get', `/tenants/${made.id}/consents`, { user: made.owner }))[0].accepted).toBe(1);
+
+    // The next text can be asked for again, and the asking be stopped.
+    await change(made.owner, made.id, { 'legal.terms': '## Newer' });
+    expect((await me()).pendingConsents).toEqual([]);
+    await ask(made.owner);
+    expect((await me()).pendingConsents).toHaveLength(1);
+    await ask(made.owner, 'terms', 'stop');
+    expect((await me()).pendingConsents).toEqual([]);
+    expect((await call('get', `/tenants/${made.id}/history`, { user: made.owner })).text).toContain('TENANT_CONSENT_ASKED');
   });
 });

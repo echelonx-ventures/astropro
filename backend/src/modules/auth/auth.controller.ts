@@ -9,6 +9,7 @@ import { clearSessionCookies, sessionCookieOptions } from './session-cookies';
 import { AuthService, OAuthResult } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { RegisterWithCodeDto, RequestCodeDto, UseCodeDto } from './dto/sign-in-code.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/password.dto';
@@ -66,6 +67,43 @@ export class AuthController {
       return { data: result };
     }
 
+    this.setCookies(res, result.tokens);
+    return { data: result };
+  }
+
+  @Public()
+  @Post('code')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send a code to sign in with, to an email address or a mobile number' })
+  async requestCode(@Body() { to, language }: RequestCodeDto) {
+    await this.authService.requestCode(to, language);
+    return { data: { sent: true } };
+  }
+
+  @Public()
+  @Post('code/verify')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Sign in with the code, or get a token to create an account with' })
+  async useCode(@Body() { to, code }: UseCodeDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const result = await this.authService.useCode(to, code, req.ip, req.headers['user-agent']);
+    if ('signUpToken' in result) return { data: result };
+    if ('twoFactorToken' in result) {
+      this.setTwoFactorCookie(res, result.twoFactorToken);
+      return { data: { requiresTwoFactor: true, passwordRemoved: result.passwordRemoved } };
+    }
+    this.setCookies(res, result.tokens);
+    return { data: result };
+  }
+
+  @Public()
+  @Post('code/register')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create an account after the code was right' })
+  async registerWithCode(@Body() dto: RegisterWithCodeDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const result = await this.authService.registerWithCode(dto, req.ip, req.headers['user-agent']);
     this.setCookies(res, result.tokens);
     return { data: result };
   }
@@ -212,7 +250,7 @@ export class AuthController {
     }
     if ('linked' in result) return res.redirect(`${frontendUrl}/settings?linked=google`);
     if ('twoFactorToken' in result) {
-      res.cookie(OAUTH_TWO_FACTOR_COOKIE, result.twoFactorToken, { ...sessionCookieOptions(), maxAge: 5 * 60 * 1000 });
+      this.setTwoFactorCookie(res, result.twoFactorToken);
       return res.redirect(`${frontendUrl}/2fa-verify`);
     }
 
@@ -225,7 +263,7 @@ export class AuthController {
   @Post('oauth/2fa')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Finish a Google sign-in with a two-factor code' })
+  @ApiOperation({ summary: 'Finish a sign-in with Google or a code with the second factor' })
   async oauthTwoFactor(
     @Body() dto: SecondFactorDto,
     @Req() req: Request,
@@ -282,6 +320,10 @@ export class AuthController {
   async regenerateBackupCodes(@Req() req: Request, @Body() dto: SecondFactorDto) {
     const result = await this.authService.regenerateBackupCodes(req.user!.id, dto.code);
     return { data: result };
+  }
+
+  private setTwoFactorCookie(res: Response, token: string) {
+    res.cookie(OAUTH_TWO_FACTOR_COOKIE, token, { ...sessionCookieOptions(), maxAge: 5 * 60 * 1000 });
   }
 
   private setCookies(res: Response, tokens: { accessToken: string; refreshToken: string; expiresIn: number }) {

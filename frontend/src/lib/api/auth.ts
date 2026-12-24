@@ -10,6 +10,37 @@ export const authApi = {
     return api.post('/auth/register', data);
   },
 
+  /** `to`: an email address or a mobile number. */
+  async requestCode(to: string, language: string): Promise<void> {
+    await api.post('/auth/code', { to, language });
+  },
+
+  /** Signs in, or gives a token for registerWithCode to somebody without an account. */
+  async useCode(to: string, code: string): Promise<Partial<LoginResponse> & { signUpToken?: string; passwordRemoved?: boolean }> {
+    return api.post('/auth/code/verify', { to, code });
+  },
+
+  async registerWithCode(data: Omit<RegisterData, 'email' | 'password' | 'phone'> & { token: string; email?: string }): Promise<LoginResponse> {
+    return api.post('/auth/code/register', data);
+  },
+
+  async requestPhoneCode(to: string, language: string): Promise<void> {
+    await api.post('/users/me/phone/code', { to, language });
+  },
+
+  async addPhone(to: string, code: string): Promise<void> {
+    await api.post('/users/me/phone', { to, code });
+  },
+
+  async removePhone(): Promise<void> {
+    await api.delete('/users/me/phone');
+  },
+
+  /** By page, the version that was shown. */
+  async acceptConsents(versions: Record<string, string>): Promise<void> {
+    await api.post('/users/me/consents', versions);
+  },
+
   async logout(allDevices = false): Promise<void> {
     await api.post('/auth/logout', { refreshToken: '', allDevices });
   },
@@ -67,7 +98,7 @@ export const authApi = {
     return api.post('/auth/2fa/backup-codes/regenerate', { code });
   },
 
-  /** Second step of a Google sign-in. */
+  /** Second step of a sign-in with Google or a code. */
   async completeOAuthTwoFactor(code: string): Promise<LoginResponse> {
     return api.post('/auth/oauth/2fa', { code });
   },

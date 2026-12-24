@@ -5,7 +5,7 @@ export type Level = 'HIDDEN' | 'VIEW' | 'PROPOSE' | 'CHANGE';
 export type TenantStatus = 'PREPARING' | 'LIVE' | 'PAUSED' | 'CLOSED';
 export type TenantRole = 'OWNER' | 'ADMIN';
 /** Parts of the configuration that are drawn from a list of the server. */
-export type ConfigurationArea = 'brand' | 'pages' | 'fields' | 'currencies' | 'languages' | 'messages' | 'ai' | 'legal' | 'rules';
+export type ConfigurationArea = 'brand' | 'pages' | 'fields' | 'currencies' | 'languages' | 'messages' | 'ai' | 'signin' | 'legal' | 'rules';
 export type AreaId = ConfigurationArea | 'company' | 'countries' | 'staff' | 'addresses' | 'tenants' | 'history' | 'services' | PlatformServiceArea | DataAreaId;
 /** Whether the tenant may use the platform's own account at a service. */
 type PlatformServiceArea = `platform-${'email' | 'sms' | 'video' | 'ai'}`;
@@ -69,6 +69,16 @@ export interface Company {
   contactEmail?: string;
   law?: string;
   complaintsOfficer?: string;
+}
+
+/** Who has accepted a legal text. */
+export interface ConsentState {
+  page: 'terms' | 'privacy';
+  version: string;
+  /** null: nobody is asked. */
+  askedAt: string | null;
+  people: number;
+  accepted: number;
 }
 
 export interface TenantChanges {
@@ -203,6 +213,9 @@ export const tenantsApi = {
   setMainAddress: (id: string, domainId: string | null) => api.put(at(id, '/main-address'), { domainId }),
 
   settings: (id: string) => api.get<SettingGroup[]>(at(id, '/settings')),
+  consents: (id: string) => api.get<ConsentState[]>(at(id, '/consents')),
+  askForConsent: (id: string, page: ConsentState['page']) => api.post<ConsentState[]>(at(id, `/consents/${page}/ask`), {}),
+  stopAskingForConsent: (id: string, page: ConsentState['page']) => api.post<ConsentState[]>(at(id, `/consents/${page}/stop`), {}),
   presets: () => api.get<string[]>('/tenants/presets'),
   addPicture: (id: string, file: File) => {
     const form = new FormData();

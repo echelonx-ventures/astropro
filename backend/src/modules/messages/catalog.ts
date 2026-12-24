@@ -56,6 +56,15 @@ export const MESSAGES = define({
     channels: { email: true },
     isRequired: true,
   },
+  sign_in_code: {
+    label: 'Code to sign in',
+    to: 'both',
+    subject: '{code} is your code',
+    text: 'Your code for {site} is {code}. It works for {minutes} minutes.\n\nNever give it to anybody. If you did not ask for it, please ignore this message.',
+    values: { code: '482913', minutes: '10' },
+    channels: { email: true, sms: true },
+    isRequired: true,
+  },
   welcome: {
     label: 'Welcome, after the address was confirmed',
     to: 'both',
