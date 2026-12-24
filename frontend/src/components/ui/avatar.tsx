@@ -1,5 +1,6 @@
 'use client';
 
+import { API_URL } from '@/lib/api-url';
 import * as React from 'react';
 import * as AvatarPrimitive from '@radix-ui/react-avatar';
 import { cn } from '@/lib/utils/cn';
@@ -18,8 +19,6 @@ const Avatar = React.forwardRef<
   />
 ));
 Avatar.displayName = AvatarPrimitive.Root.displayName;
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
 
 /** An uploaded picture is stored as a path of the API, one from Google as a whole address. */
 const AvatarImage = React.forwardRef<

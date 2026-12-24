@@ -87,3 +87,13 @@ export class VisitDto {
 export class DecideDto {
   @IsBoolean() approve: boolean;
 }
+
+export class SetMainAddressDto {
+  /** Left out or null: the sub-domain. */
+  @IsOptional() @IsUUID() domainId?: string | null;
+}
+
+export class ChangeServicesDto {
+  /** Key and new value; null removes what was saved. */
+  @IsObject() changes: Record<string, unknown>;
+}

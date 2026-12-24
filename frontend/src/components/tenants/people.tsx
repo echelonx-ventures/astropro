@@ -136,7 +136,7 @@ function AdminPermissions({ tenant, member, mayGive }: { tenant: Tenant; member:
   });
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {tenant.areas.map(({ id, label, levels }) => {
+      {tenant.areas.filter((area) => !area.isForWholeTenant).map(({ id, label, levels }) => {
         const limit = mayGive[id];
         const fieldId = `${member.id}-${id}`;
         return (

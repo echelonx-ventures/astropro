@@ -3,8 +3,11 @@ import { PassportStrategy } from '@nestjs/passport';
 import { Request } from 'express';
 import { Strategy, Profile } from 'passport-google-oauth20';
 import { ConfigService } from '@nestjs/config';
+import { currentScope } from '../../database/tenant-scope';
 import { AuthService, OAuthResult } from './auth.service';
 import { isLinkRequest, OAuthStateStore } from './oauth-state.store';
+
+export const GOOGLE_CALLBACK = '/auth/oauth/google/callback';
 
 /**
  * Google OAuth 2.0 strategy. Always registered; GoogleOAuthGuard keeps it from
@@ -26,12 +29,17 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     } as any);
   }
 
-  /** The keys can change while the site runs (Admin > Settings). */
+  /** Every tenant has its own keys and address, and they can change while the site runs. */
   authenticate(req: Request, options?: object): void {
-    const client = (this as any)._oauth2; // Passport's documented hook for subclasses.
-    client._clientId = this.configService.get<string>('oauth.googleClientId');
-    client._clientSecret = this.configService.get<string>('oauth.googleClientSecret');
-    super.authenticate(req as any, options as any);
+    // Passport makes a new object of this class for every request, so nothing here is shared with other tenants.
+    const self = this as any;
+    self._oauth2 = Object.assign(Object.create(self._oauth2), {
+      _clientId: this.configService.get<string>('oauth.googleClientId'),
+      _clientSecret: this.configService.get<string>('oauth.googleClientSecret'),
+    });
+    const { siteUrl } = currentScope();
+    const callbackURL = siteUrl ? `${siteUrl}/api/v1${GOOGLE_CALLBACK}` : this.configService.get<string>('oauth.googleCallbackUrl');
+    super.authenticate(req as any, { ...options, callbackURL } as any);
   }
 
   /** The return value becomes req.user in the callback route. */

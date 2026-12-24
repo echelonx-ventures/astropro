@@ -8,7 +8,8 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { EmailProvider } from '../notifications/providers/channel.providers';
 import { CreateTenantDto, InviteDto, SetPermissionDto, UpdateTenantDto } from './dto';
 import { Area, AreaId, AREAS, findArea, isCountry, Limits, NOTHING, readLimits, reasonAgainst } from './permissions';
-import { idsInPath, RESERVED_SLUGS, statusOf } from '../../database/tenant-sites.service';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
+import { idsInPath, RESERVED_SLUGS, statusOf, TenantSites } from '../../database/tenant-sites.service';
 import { MAIN_TENANT_ID } from '../../database/tenant-scope';
 import { Access, Actor, permissionOf, TenantAccessService, VISIT, VISIT_HOURS } from './tenant-access.service';
 
@@ -33,6 +34,8 @@ export class TenantsService {
     private readonly access: TenantAccessService,
     private readonly config: ConfigService,
     private readonly notifications: NotificationsService,
+    private readonly settings: PlatformSettingsService,
+    private readonly sites: TenantSites,
   ) {
     this.mailer = new EmailProvider(config);
   }
@@ -83,6 +86,7 @@ export class TenantsService {
       status: tenant.status,
       effectiveStatus: statusOf(chain),
       createdAt: tenant.createdAt,
+      isMain: tenantId === MAIN_TENANT_ID,
       isSuperAdmin: access.isSuperAdmin,
       managesFromAbove: access.managesFromAbove,
       areas: AREAS,
@@ -95,7 +99,10 @@ export class TenantsService {
       addresses: sees('addresses')
         ? {
             slug: tenant.slug,
-            domains: full.domains.map(({ id, host, proof, verifiedAt }) => ({ id, host, verifiedAt, record: { name: `${DNS_NAME}.${host}`, type: 'TXT', value: proof } })),
+            host: this.sites.hostOf(tenant.slug),
+            /** An own domain has to point here. */
+            target: this.sites.mainHost,
+            domains: full.domains.map(({ id, host, proof, verifiedAt, isMain }) => ({ id, host, verifiedAt, isMain, record: { name: `${DNS_NAME}.${host}`, type: 'TXT', value: proof } })),
           }
         : null,
       people: sees('staff')
@@ -283,6 +290,7 @@ export class TenantsService {
       await db.tenant.update({ where: { id: tenant.id }, data: { parentId } });
       await this.log(db, actor, tenant.id, 'TENANT_MOVED', { parentId: tenant.parentId }, { parentId });
     });
+    await this.settings.changed();
   }
 
   async setStatus(actor: Actor, tenantId: string, status: TenantStatus) {
@@ -419,6 +427,8 @@ export class TenantsService {
         { area: areaId, ...data },
       );
     });
+    // It may have been about the platform's service keys.
+    await this.settings.changed();
   }
 
   async setMemberPermission(actor: Actor, tenantId: string, memberId: string, areaId: string, level: SetPermissionDto['level']) {
@@ -593,6 +603,21 @@ export class TenantsService {
     });
   }
 
+  /** null: the sub-domain. */
+  async setMainAddress(actor: Actor, tenantId: string, domainId: string | null) {
+    this.checkNotMain(tenantId);
+    await this.change(async (db) => {
+      const access = await this.access.open(actor, tenantId, db);
+      access.require('addresses', 'CHANGE');
+      const domain = domainId ? await db.tenantDomain.findFirst({ where: { id: domainId, tenantId } }) : null;
+      if (domainId && !domain) throw new NotFoundException('Domain not found');
+      if (domain && !domain.verifiedAt) throw new BadRequestException('Confirm the domain first');
+      await db.tenantDomain.updateMany({ where: { tenantId }, data: { isMain: false } });
+      if (domain) await db.tenantDomain.update({ where: { id: domain.id }, data: { isMain: true } });
+      await this.log(db, actor, tenantId, 'TENANT_MAIN_ADDRESS', null, { host: domain ? domain.host : this.sites.hostOf(access.tenant.slug) });
+    });
+  }
+
   async removeDomain(actor: Actor, tenantId: string, domainId: string) {
     await this.change(async (db) => {
       const access = await this.access.open(actor, tenantId, db);
@@ -625,7 +650,7 @@ export class TenantsService {
   }
 
   /** One change at a time, with its rights read and its history written in the same step. */
-  private change<T>(run: (db: Db) => Promise<T>): Promise<T> {
+  change<T>(run: (db: Db) => Promise<T>): Promise<T> {
     return this.prisma.platform.$transaction(async (db) => {
       await db.$executeRaw`SELECT pg_advisory_xact_lock(${TREE_LOCK}::bigint)`;
       return run(db);
@@ -641,7 +666,7 @@ export class TenantsService {
     }
   }
 
-  private log(db: Db, actor: Actor, tenantId: string, action: string, oldValues: object | null, newValues: object | null) {
+  log(db: Db, actor: Actor, tenantId: string, action: string, oldValues: object | null, newValues: object | null) {
     return db.auditLog.create({
       data: {
         userId: actor.id,

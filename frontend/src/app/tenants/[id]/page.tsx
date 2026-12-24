@@ -14,6 +14,7 @@ import { Details, Proposals } from '@/components/tenants/details';
 import { History } from '@/components/tenants/history';
 import { People } from '@/components/tenants/people';
 import { Permissions } from '@/components/tenants/permissions';
+import { Services } from '@/components/tenants/services';
 import { Totals } from '@/components/tenants/totals';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -60,6 +61,7 @@ function Content({ tenant }: { tenant: Tenant }) {
     tenant.people && { id: 'people', name: 'People', content: <People tenant={tenant} people={tenant.people} /> },
     tenant.permissions && { id: 'permissions', name: 'Permissions', content: <Permissions tenant={tenant} permissions={tenant.permissions} /> },
     tenant.addresses && { id: 'addresses', name: 'Web addresses', content: <Addresses key={tenant.addresses.slug} tenant={tenant} addresses={tenant.addresses} /> },
+    tenant.can.services.level !== 'HIDDEN' && !tenant.isMain && { id: 'services', name: 'Service keys', content: <Services tenant={tenant} /> },
     tenant.seesTotals && { id: 'totals', name: 'Totals', content: <Totals tenant={tenant} /> },
     tenant.can.history.level !== 'HIDDEN' && { id: 'history', name: 'History', content: <History tenant={tenant} /> },
   ].filter((tab) => tab !== null && tab !== false);
@@ -125,7 +127,7 @@ function StatusButtons({ tenant: { id, name, status, missing, isSuperAdmin } }: 
         <Button
           disabled={missing.length > 0}
           onClick={() =>
-            setRequest({ title: `Make "${name}" live?`, description: 'It counts as open for business from now on.', confirm: 'Go live', run: run('LIVE') })
+            setRequest({ title: `Make "${name}" live?`, description: 'Its website opens for visitors at its web addresses.', confirm: 'Go live', run: run('LIVE') })
           }
         >
           Go live
@@ -137,7 +139,7 @@ function StatusButtons({ tenant: { id, name, status, missing, isSuperAdmin } }: 
           onClick={() =>
             setRequest({
               title: `Pause "${name}"?`,
-              description: 'Its Owners and Admins, and those of every tenant below it, can then look at it but change nothing.',
+              description: 'Visitors read that it is closed for the moment. Its Owners and Admins can look at it but change nothing. The same goes for every tenant below it.',
               confirm: 'Pause',
               run: run('PAUSED'),
             })
@@ -153,7 +155,7 @@ function StatusButtons({ tenant: { id, name, status, missing, isSuperAdmin } }: 
             setRequest({
               title: `Close "${name}"?`,
               description:
-                'Its Owners and Admins, and those of every tenant below it, can no longer open it. Nothing is deleted, and the Super Admin can open it again.',
+                'Its website is gone, and its Owners and Admins can no longer open it. The same goes for every tenant below it. Nothing is deleted, and the Super Admin can open it again.',
               confirm: 'Close tenant',
               destructive: true,
               run: run('CLOSED'),

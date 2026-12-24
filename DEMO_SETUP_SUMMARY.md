@@ -240,7 +240,7 @@ docker compose exec backend npm run db:reset
 
 1. **Use production compose file** — `docker-compose.prod.yml`
 2. **Set real secrets** — Environment variables
-3. **Configure TLS** — SSL certificates in `nginx/ssl/`
+3. **Configure TLS** — point the domain and `*.` the domain to the server; Caddy gets the certificates
 
 ---
 

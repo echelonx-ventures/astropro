@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import { ThemeProvider } from '@/components/providers/theme-provider';
 import { QueryProvider } from '@/components/providers/query-provider';
+import { SiteGate } from '@/components/providers/site-gate';
 import { AuthProvider } from '@/components/providers/auth-provider';
 import { NotificationProvider } from '@/components/providers/notification-provider';
 import { Toaster } from '@/components/ui/toaster';
@@ -66,6 +67,7 @@ export default function RootLayout({
         </a>
         <ThemeProvider>
           <QueryProvider>
+            <SiteGate>
             <AuthProvider>
               <NotificationProvider>
                 <SentryErrorBoundary>
@@ -77,6 +79,7 @@ export default function RootLayout({
                 <Toaster />
               </NotificationProvider>
             </AuthProvider>
+            </SiteGate>
           </QueryProvider>
         </ThemeProvider>
       </body>

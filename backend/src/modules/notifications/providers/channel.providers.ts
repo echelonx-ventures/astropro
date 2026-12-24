@@ -55,7 +55,9 @@ export class EmailProvider extends ChannelProvider {
       return { ok: true };
     }
     try {
-      const sgMail = require('@sendgrid/mail');
+      // One of its own: the shared one would keep the key of another tenant.
+      const { MailService } = require('@sendgrid/mail');
+      const sgMail = new MailService();
       sgMail.setApiKey(this.config.get<string>('email.sendgridApiKey'));
       await sgMail.send({
         to,
@@ -88,7 +90,9 @@ export class EmailProvider extends ChannelProvider {
       return { ok: true };
     }
     try {
-      const sgMail = require('@sendgrid/mail');
+      // One of its own: the shared one would keep the key of another tenant.
+      const { MailService } = require('@sendgrid/mail');
+      const sgMail = new MailService();
       sgMail.setApiKey(this.config.get<string>('email.sendgridApiKey'));
       await sgMail.send({
         to,

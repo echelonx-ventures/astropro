@@ -68,9 +68,39 @@ export class TenantSites {
     if (tenantId === MAIN_TENANT_ID) return { tenantId };
     const { slug, domains } = await this.prisma.platform.tenant.findUniqueOrThrow({
       where: { id: tenantId },
-      select: { slug: true, domains: { where: { verifiedHost: { not: null } }, orderBy: { verifiedAt: 'asc' }, take: 1 } },
+      select: { slug: true, domains: { where: { verifiedHost: { not: null }, isMain: true } } },
     });
-    return { tenantId, siteUrl: this.urlOf(domains[0]?.host ?? `${slug}.${this.baseHost}`) };
+    return { tenantId, siteUrl: this.urlOf(domains[0]?.host ?? this.hostOf(slug)) };
+  }
+
+  /** Every address of a tenant that visitors can use, the one for links first. */
+  async addressesOf(tenantId: string): Promise<string[]> {
+    const { siteUrl } = await this.scopeOf(tenantId);
+    const { slug, domains } = await this.prisma.platform.tenant.findUniqueOrThrow({
+      where: { id: tenantId },
+      select: { slug: true, domains: { where: { verifiedHost: { not: null } }, orderBy: { verifiedAt: 'asc' } } },
+    });
+    return [...new Set([siteUrl!, this.urlOf(this.hostOf(slug)), ...domains.map(({ host }) => this.urlOf(host))])];
+  }
+
+  get mainHost() {
+    return this.mainUrl.hostname;
+  }
+
+  hostOf(slug: string) {
+    return `${slug}.${this.baseHost}`;
+  }
+
+  /** Whether a certificate may be fetched for this name: anybody can point a domain to this server. */
+  async mayHaveCertificate(host: string): Promise<boolean> {
+    try {
+      const { tenantId } = await this.find(host);
+      return tenantId !== MAIN_TENANT_ID || host.toLowerCase() === this.mainHost;
+    } catch (error) {
+      // While it is paused, visitors should be able to read that.
+      if (error instanceof HttpException) return error.getStatus() === HttpStatus.SERVICE_UNAVAILABLE;
+      throw error;
+    }
   }
 
   async run<T>(tenantId: string, work: () => Promise<T>): Promise<T> {

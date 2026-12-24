@@ -20,6 +20,10 @@ export interface SettingDefinition {
   /** Whole numbers only, unless this is set. */
   decimals?: boolean;
   options?: string[];
+  /** A tenant that has not chosen this itself gets what the platform uses. Never for keys or accounts. */
+  isPreset?: boolean;
+  /** Counts for a tenant also while it uses the platform's keys. */
+  isOwnAlways?: boolean;
 }
 
 export interface SettingGroup {
@@ -30,6 +34,12 @@ export interface SettingGroup {
   address?: { label: string; path: string };
   /** service-check.ts can try out whether the keys work. */
   canTest?: boolean;
+  /**
+   * Whether tenants have this for themselves. own: only with their own keys.
+   * shared: with their own keys, or with the platform's where that is allowed
+   * (permissions.ts, "platform-" and the id). Left out: the same for everybody.
+   */
+  forTenants?: 'own' | 'shared';
   settings: SettingDefinition[];
 }
 
@@ -46,6 +56,7 @@ const webhook = (gateway: string) => ({ label: 'Webhook address', path: `/paymen
 export const SETTING_GROUPS: SettingGroup[] = [
   {
     id: 'stripe',
+    forTenants: 'own',
     title: 'Stripe',
     description: 'Card payments. Customers can choose Stripe as soon as the secret key is saved.',
     address: webhook('stripe'),
@@ -57,6 +68,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     id: 'razorpay',
+    forTenants: 'own',
     title: 'Razorpay',
     description: 'Cards, UPI and net banking in India.',
     address: webhook('razorpay'),
@@ -69,6 +81,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     id: 'paypal',
+    forTenants: 'own',
     title: 'PayPal',
     description: 'PayPal accounts and cards.',
     address: webhook('paypal'),
@@ -82,18 +95,20 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     id: 'email',
+    forTenants: 'shared',
     title: 'Email (SendGrid)',
     description: 'Password resets, receipts, reminders and the contact form.',
     canTest: true,
     settings: [
       service('email.sendgridApiKey', 'API key'),
       service('email.fromEmail', 'Sender address', 'email', { hint: 'Has to be verified at SendGrid' }),
-      service('email.fromName', 'Sender name', 'text'),
-      service('email.supportEmail', 'Contact form goes to', 'email'),
+      service('email.fromName', 'Sender name', 'text', { isOwnAlways: true }),
+      service('email.supportEmail', 'Contact form goes to', 'email', { isOwnAlways: true }),
     ],
   },
   {
     id: 'sms',
+    forTenants: 'shared',
     title: 'SMS (Twilio)',
     description: 'Text messages.',
     canTest: true,
@@ -105,6 +120,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     id: 'video',
+    forTenants: 'shared',
     title: 'Video meetings (Daily.co)',
     description: 'Each paid appointment gets its own room.',
     canTest: true,
@@ -112,20 +128,22 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     id: 'ai',
+    forTenants: 'shared',
     title: 'AI chat',
     description: 'OpenRouter is used when both keys are saved.',
     canTest: true,
     settings: [
       service('ai.openaiApiKey', 'OpenAI API key'),
-      service('ai.openaiModel', 'OpenAI model', 'text'),
+      service('ai.openaiModel', 'OpenAI model', 'text', { isPreset: true }),
       service('ai.openrouterApiKey', 'OpenRouter API key'),
-      service('ai.openrouterModel', 'OpenRouter model', 'text'),
-      service('ai.maxTokensPerMessage', 'Longest answer, in tokens', 'number', { min: 100, max: 16_000 }),
-      service('ai.temperature', 'Temperature', 'number', { min: 0, max: 2, decimals: true, hint: 'Low is precise, high is creative' }),
+      service('ai.openrouterModel', 'OpenRouter model', 'text', { isPreset: true }),
+      service('ai.maxTokensPerMessage', 'Longest answer, in tokens', 'number', { min: 100, max: 16_000, isPreset: true }),
+      service('ai.temperature', 'Temperature', 'number', { min: 0, max: 2, decimals: true, hint: 'Low is precise, high is creative', isPreset: true }),
     ],
   },
   {
     id: 'google',
+    forTenants: 'own',
     title: 'Google sign-in',
     description: 'The Google button appears when both values are saved.',
     address: { label: 'Authorized redirect URI', path: '/auth/oauth/google/callback' },
@@ -217,6 +235,8 @@ export const SETTING_GROUPS: SettingGroup[] = [
     ],
   },
 ];
+
+export const TENANT_GROUPS = SETTING_GROUPS.filter(({ forTenants }) => forTenants);
 
 export const SETTINGS = new Map(SETTING_GROUPS.flatMap(({ settings }) => settings).map((setting) => [setting.key, setting]));
 

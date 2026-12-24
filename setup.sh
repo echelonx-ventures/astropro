@@ -13,7 +13,7 @@ cd "$(dirname "$0")"
 
 ENV_FILE=.env
 SECRETS="POSTGRES_PASSWORD REDIS_PASSWORD APP_SECRET JWT_ACCESS_SECRET JWT_REFRESH_SECRET CRYPTO_MASTER_KEY DOCUMENTS_ENCRYPTION_KEY"
-ANSWERS="APP_URL NEXT_PUBLIC_APP_URL NEXT_PUBLIC_API_URL NEXT_PUBLIC_WS_URL CORS_ORIGINS EMAIL_FROM NEXT_PUBLIC_LEGAL_NAME NEXT_PUBLIC_LEGAL_ADDRESS NEXT_PUBLIC_LEGAL_EMAIL NEXT_PUBLIC_LEGAL_JURISDICTION"
+ANSWERS="APP_URL NEXT_PUBLIC_APP_URL CORS_ORIGINS EMAIL_FROM NEXT_PUBLIC_LEGAL_NAME NEXT_PUBLIC_LEGAL_ADDRESS NEXT_PUBLIC_LEGAL_EMAIL NEXT_PUBLIC_LEGAL_JURISDICTION"
 
 say() { printf '%s\n' "$*"; }
 stop() { printf 'Stopped: %s\n' "$*" >&2; exit 1; }
@@ -73,12 +73,6 @@ yes_no() {
   [[ "$answer" =~ ^[Yy] ]]
 }
 
-# Present, and valid for at least another day.
-has_certificate() {
-  [ -s nginx/ssl/privkey.pem ] && [ -s nginx/ssl/fullchain.pem ] &&
-    openssl x509 -checkend 86400 -noout -in nginx/ssl/fullchain.pem >/dev/null 2>&1
-}
-
 check() {
   local key bad=0
   [ -f "$ENV_FILE" ] || stop "there is no .env yet. Run ./setup.sh"
@@ -119,8 +113,7 @@ while true; do
   say "  Please enter a domain without spaces, for example consult.example.com"
 done
 domain=$answer
-for key in APP_URL NEXT_PUBLIC_APP_URL NEXT_PUBLIC_WS_URL CORS_ORIGINS; do save "$key" "https://$domain"; done
-save NEXT_PUBLIC_API_URL "https://$domain/api/v1"
+for key in APP_URL NEXT_PUBLIC_APP_URL CORS_ORIGINS; do save "$key" "https://$domain"; done
 if is_sample "$(read_value EMAIL_FROM | sed 's/^no-reply@//')"; then save EMAIL_FROM "no-reply@$domain"; fi
 
 say ""
@@ -160,25 +153,12 @@ check
 
 say ""
 say "4 of 4: Start the site"
-if ! has_certificate; then
-  say "The site needs a certificate for $domain. Let's Encrypt gives one for free, and it is"
-  say "renewed automatically. The domain has to point to this server already, and port 80 has"
-  say "to be open. Their terms: https://letsencrypt.org/repository/"
-  if yes_no "Do you accept their terms and want to get one now?"; then
-    mkdir -p nginx/ssl
-    # Port 80 has to be free for a moment.
-    compose stop nginx >/dev/null 2>&1 || true
-    compose run --rm --no-deps -p 80:80 --entrypoint certbot certbot certonly --standalone \
-      --non-interactive --agree-tos --email "$(read_value NEXT_PUBLIC_LEGAL_EMAIL)" \
-      -d "$domain" --deploy-hook /install-certificate.sh ||
-      say "That did not work. The lines above say why."
-  fi
-fi
-if ! has_certificate; then
-  say "Without that, put a certificate for $domain into nginx/ssl/ as fullchain.pem and privkey.pem"
-  say "(README, \"Production deployment\"). Then run ./setup.sh again."
-  exit 0
-fi
+say "Before that, two entries where you manage the domain have to point to this server, and"
+say "ports 80 and 443 have to be open:"
+say "  $domain      the platform itself"
+say "  *.$domain    the sub-domains of the tenants"
+say "Certificates come from Let's Encrypt for free, and are renewed automatically. By going on"
+say "you accept their terms: https://letsencrypt.org/repository/"
 yes_no "Build and start it now? This takes several minutes." || exit 0
 compose up -d --build
 

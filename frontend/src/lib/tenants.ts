@@ -1,4 +1,4 @@
-import type { Level, TenantListItem } from '@/lib/api/tenants';
+import type { Area, Level, TenantListItem } from '@/lib/api/tenants';
 
 export const LEVEL_NAMES: Record<Level, string> = {
   HIDDEN: 'Hidden',
@@ -6,6 +6,9 @@ export const LEVEL_NAMES: Record<Level, string> = {
   PROPOSE: 'Propose changes',
   CHANGE: 'Change',
 };
+export const levelName = (level: Level, area: Pick<Area, 'isForWholeTenant'>) =>
+  area.isForWholeTenant ? (level === 'HIDDEN' ? 'No' : 'Yes') : LEVEL_NAMES[level];
+
 const ORDER: Level[] = ['HIDDEN', 'VIEW', 'PROPOSE', 'CHANGE'];
 export const isAtLeast = (level: Level, wanted: Level) => ORDER.indexOf(level) >= ORDER.indexOf(wanted);
 

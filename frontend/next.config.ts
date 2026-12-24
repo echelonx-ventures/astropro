@@ -49,8 +49,9 @@ const nextConfig: NextConfig = {
       'geolocation=()',
     ].join(', ');
 
-    // The API can be on another host than the website.
-    const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1').origin;
+    // In development the API is on another host than the website.
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
+    const apiOrigin = apiUrl.startsWith('/') ? '' : new URL(apiUrl).origin;
     const connectSrc = [
       "connect-src 'self' ws://localhost:* wss://* https://*.razorpay.com",
       apiOrigin,
@@ -66,8 +67,8 @@ const nextConfig: NextConfig = {
           },
           {
             key: 'Strict-Transport-Security',
-            // preload removed until production is live and verified.
-            value: 'max-age=63072000; includeSubDomains',
+            // Not for sub-domains: a tenant's own domain can have some that are not ours.
+            value: 'max-age=63072000',
           },
           {
             key: 'X-Content-Type-Options',

@@ -42,7 +42,7 @@ export class SettingsController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'All settings; secrets are never included' })
   list() {
-    return this.settings.describe();
+    return this.describe();
   }
 
   @Patch('admin/settings')
@@ -51,7 +51,14 @@ export class SettingsController {
   @ApiOperation({ summary: 'Change settings' })
   async update(@Body() { changes }: UpdateSettingsDto, @CurrentUser() admin: AuthenticatedUser) {
     await this.settings.update(changes, admin.id);
-    return this.settings.describe();
+    return this.describe();
+  }
+
+  private describe() {
+    return this.settings.describe().map(({ address, ...group }) => ({
+      ...group,
+      address: address && { label: address.label, urls: [`${this.config.get('app.appUrl')}/api/v1${address.path}`] },
+    }));
   }
 
   @Post('admin/settings/test/:service')

@@ -669,7 +669,8 @@ export interface SettingGroup {
   id: string;
   title: string;
   description: string;
-  address?: { label: string; path: string };
+  /** Has to be entered at the service. */
+  address?: { label: string; urls: string[] };
   canTest?: boolean;
   settings: Setting[];
 }

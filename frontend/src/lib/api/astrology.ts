@@ -1,3 +1,4 @@
+import { API_URL } from '@/lib/api-url';
 import { api } from './client';
 import type { WesternChart, BaZiChart, TarotReading, TarotDeck, PhysiognomyReading, PalmistryReading, ChineseCompatibility, AstrologyConfig } from './types';
 
@@ -115,7 +116,6 @@ export async function palmReadingPhoto(file: Blob, filename = 'palm.jpg'): Promi
 
 /** Shared multipart upload: raw fetch with FormData, unwraps the {data} envelope. */
 async function uploadPhoto<T>(path: string, file: Blob, filename: string): Promise<T> {
-  const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
   const form = new FormData();
   form.append('file', file, filename);
 

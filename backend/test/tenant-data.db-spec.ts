@@ -5,6 +5,8 @@
 process.env.FRONTEND_URL = 'http://platform.test';
 process.env.CORS_ORIGINS = 'http://platform.test';
 process.env.CRYPTO_MASTER_KEY = 'only-for-this-test';
+process.env.GOOGLE_CLIENT_ID = 'platform-client';
+process.env.GOOGLE_CLIENT_SECRET = 'platform-secret';
 // Nothing here needs Redis, and nobody's own one should be touched.
 process.env.REDIS_URL = 'redis://127.0.0.1:1';
 
@@ -30,6 +32,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { GlobalExceptionFilter } from '../src/common/filters/global-exception.filter';
 import { PrismaService } from '../src/database/prisma.service';
+import { TenantSites } from '../src/database/tenant-sites.service';
 import { MAIN_TENANT_ID, runInTenant } from '../src/database/tenant-scope';
 import { AnalyticsProcessor } from '../src/modules/analytics/analytics.processor';
 import { AppointmentsService } from '../src/modules/appointments/appointments.service';
@@ -600,7 +603,7 @@ describe('work that no visitor started', () => {
   });
 
   it('handles an event of a payment service in the tenant of the payment', async () => {
-    const { id, rows } = await site();
+    const { id, rows, host } = await site();
     const externalId = `ext-${randomUUID()}`;
     await db.payment.update({ where: { id: rows.Payment }, data: { status: 'PENDING', paymentGateway: 'STRIPE', gatewayPaymentId: externalId, platformFee: 0 } });
     await db.appointment.update({ where: { id: rows.Appointment }, data: { status: 'PENDING' } });
@@ -611,13 +614,111 @@ describe('work that no visitor started', () => {
     };
     jest.spyOn(app.get(PaymentProviderRegistryService), 'get').mockReturnValue(provider as never);
     jobs.length = 0;
-    // From the payment service, which knows the main address only.
-    const answer = await call('post', '/payments/webhooks/stripe', {}, {});
+    // At any other address nobody knows this payment.
+    const elsewhere = await call('post', '/payments/webhooks/stripe', { host: (await tenant()).host }, {});
+    expect(elsewhere.text).toContain('"matched":false');
+    const answer = await call('post', '/payments/webhooks/stripe', { host }, {});
     expect([answer.status, answer.text]).toEqual([expect.any(Number), expect.stringContaining('"matched":true')]);
     expect((await db.payment.findUniqueOrThrow({ where: { id: rows.Payment } })).status).toBe('SUCCEEDED');
     const told = jobs.filter(({ data }) => data?.userId === rows.User);
     expect(told.length).toBeGreaterThan(0);
     expect(told.every((job) => job.tenantId === id)).toBe(true);
-    await db.webhookEvent.deleteMany({ where: { eventId: externalId } });
+    await db.webhookEvent.deleteMany({ where: { eventId: { endsWith: externalId } } });
+  });
+});
+
+describe('addresses and service keys', () => {
+  const save = (user: string, id: string, changes: object) => call('patch', `/tenants/${id}/services`, { user }, { changes });
+  const google = { 'oauth.googleClientId': 'their-client', 'oauth.googleClientSecret': 'their-secret' };
+
+  it('gets a certificate only for addresses that have a site', async () => {
+    const made = await tenant();
+    const own = `own-${run}.example.com`;
+    const ask = async (domain: string) => (await call('get', `/sites/certificate?domain=${domain}`, { host: 'backend:3001' })).status;
+    expect(await ask('platform.test')).toBe(200);
+    expect(await ask(made.host)).toBe(200);
+    expect(await ask(own)).toBe(404);
+    const domain = await db.tenantDomain.create({ data: { tenantId: made.id, host: own, proof: 'x' } });
+    expect(await ask(own)).toBe(404); // Claimed is not proven.
+    await db.tenantDomain.update({ where: { id: domain.id }, data: { verifiedHost: own, verifiedAt: new Date() } });
+    expect(await ask(own)).toBe(200);
+    for (const none of ['admin.platform.test', 'nobody.platform.test', '127.0.0.1', 'localhost', '']) expect([none, await ask(none)]).toEqual([none, 404]);
+    await db.tenant.update({ where: { id: made.id }, data: { status: 'PAUSED' } });
+    expect(await ask(own)).toBe(200);
+    await db.tenant.update({ where: { id: made.id }, data: { status: 'CLOSED' } });
+    expect(await ask(own)).toBe(404);
+  });
+
+  it('uses the main address in links, and only a confirmed one can be it', async () => {
+    const made = await tenant();
+    const { userId } = await member(made.id);
+    const sites = app.get(TenantSites);
+    const own = `main-${run}.example.com`;
+    const domain = await db.tenantDomain.create({ data: { tenantId: made.id, host: own, proof: 'x' } });
+    const choose = async (domainId: string | null) => (await call('put', `/tenants/${made.id}/main-address`, { user: userId }, { domainId })).status;
+    expect(await choose(domain.id)).toBe(400);
+    await db.tenantDomain.update({ where: { id: domain.id }, data: { verifiedHost: own, verifiedAt: new Date() } });
+    expect((await sites.scopeOf(made.id)).siteUrl).toBe(`http://${made.host}`);
+    expect(await choose(domain.id)).toBe(200);
+    expect((await sites.scopeOf(made.id)).siteUrl).toBe(`http://${own}`);
+    expect(await sites.addressesOf(made.id)).toEqual([`http://${own}`, `http://${made.host}`]);
+    expect(await choose(null)).toBe(200);
+    expect((await sites.scopeOf(made.id)).siteUrl).toBe(`http://${made.host}`);
+  });
+
+  it('signs in with Google by the keys and the address of the tenant', async () => {
+    const made = await tenant();
+    const other = await tenant();
+    const { userId } = await member(made.id);
+    const start = async (host: string) => new URL((await call('get', '/auth/oauth/google', { host })).headers.location);
+    expect((await start(made.host)).search).toBe('?error=oauth_unavailable');
+    const saved = await save(userId, made.id, google);
+    expect(saved.status).toBe(200);
+    expect(saved.text).not.toContain('their-secret');
+    const to = await start(made.host);
+    expect(to.host).toBe('accounts.google.com');
+    expect(to.searchParams.get('client_id')).toBe('their-client');
+    expect(to.searchParams.get('redirect_uri')).toBe(`http://${made.host}/api/v1/auth/oauth/google/callback`);
+    expect((await start(other.host)).href).toBe(`http://${other.host}/login?error=oauth_unavailable`);
+    expect((await start('platform.test')).searchParams.get('client_id')).toBe('platform-client');
+    expect((await call('get', '/settings', { host: made.host })).text).toContain('"googleSignIn":true');
+    expect((await call('get', '/settings', { host: other.host })).text).toContain('"googleSignIn":false');
+    // Somebody who refuses at Google comes back to the site they started from.
+    expect((await call('get', '/auth/oauth/google/callback?error=access_denied', { host: made.host })).headers.location).toBe(`http://${made.host}/login?error=oauth_failed`);
+  });
+
+  it('lets only members with the permission, and the Super Admin, near the keys', async () => {
+    const top = await tenant();
+    const made = await tenant(top.path, top.id);
+    const owner = await member(made.id);
+    const above = await member(top.id);
+    const admin = await member(made.id, 'ADMIN');
+    const stranger = await member((await tenant()).id);
+    const boss = await person(MAIN_TENANT_ID, 'SUPER_ADMIN');
+    const staff = await person(MAIN_TENANT_ID, 'ADMIN');
+    const read = async (user: string) => (await call('get', `/tenants/${made.id}/services`, { user })).status;
+    const statuses = await Promise.all([owner.userId, boss, above.userId, admin.userId, stranger.userId, staff].map(read));
+    expect(statuses).toEqual([200, 200, 403, 403, 404, 404]);
+
+    await db.tenantMemberPermission.create({ data: { memberId: admin.memberId, area: 'services', level: 'VIEW' } });
+    expect(await read(admin.userId)).toBe(200);
+    expect((await save(admin.userId, made.id, google)).status).toBe(403);
+    expect((await call('post', `/tenants/${made.id}/services/test/stripe`, { user: admin.userId }, {})).status).toBe(403);
+    expect((await save(above.userId, made.id, google)).status).toBe(403);
+    expect(await db.tenantSetting.count({ where: { tenantId: made.id } })).toBe(0);
+
+    // The rules of the whole platform are not theirs.
+    expect((await save(owner.userId, made.id, { 'payment.platform_fee_percentage': 0 })).status).toBe(400);
+    expect((await save(owner.userId, made.id, { 'payment.stripeSecretKey': 'sk_test_theirs' })).status).toBe(200);
+    const stored = await db.tenantSetting.findFirstOrThrow({ where: { tenantId: made.id } });
+    expect(JSON.stringify(stored)).not.toContain('sk_test_theirs');
+    const history = await call('get', `/tenants/${made.id}/history`, { user: owner.userId });
+    expect(history.text).toContain('"service":"Stripe","setting":"Secret key"');
+    expect(history.text).not.toContain('sk_test_theirs');
+
+    const gateways = (host: string) => runInTenant({ tenantId: host }, () => app.get(PaymentProviderRegistryService).getEnabledGateways());
+    expect(gateways(made.id)).toEqual(['STRIPE']);
+    expect(gateways(top.id)).toEqual([]);
+    expect((await call('get', `/tenants/${MAIN_TENANT_ID}/services`, { user: boss })).status).toBe(400);
   });
 });

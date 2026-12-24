@@ -63,9 +63,9 @@ export class SecurityHeadersMiddleware implements NestMiddleware {
     // ============================================
     // HTTP Strict Transport Security (HSTS)
     // ============================================
-    // Force HTTPS for 1 year, include subdomains, preload
+    // Force HTTPS for 1 year. Not for sub-domains: a tenant's own domain can have some that are not ours.
     if (isProduction) {
-      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     }
 
     // ============================================

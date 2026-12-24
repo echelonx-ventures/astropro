@@ -1,0 +1,32 @@
+# Takes every visitor from the internet, and gets and renews the certificates.
+# Everything else (limits, headers, where a request goes) is in nginx/nginx.conf.
+#
+# Tenants add web addresses while the site runs. Caddy gets the certificate for
+# a new one at its first visit, after asking the API whether a tenant has it.
+{
+	email {$ACME_EMAIL}
+	on_demand_tls {
+		ask http://backend:3001/api/v1/sites/certificate
+	}
+}
+
+(site) {
+	reverse_proxy nginx:80
+}
+
+# The platform's own address. Its certificate does not depend on the API.
+{$APP_URL} {
+	tls {
+		# Your own certificates, if you have some (README, "Production deployment").
+		load /certificates
+	}
+	import site
+}
+
+# The addresses of the tenants.
+https:// {
+	tls {
+		on_demand
+	}
+	import site
+}
