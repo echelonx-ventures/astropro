@@ -1235,6 +1235,13 @@ describe('signing in with a code, and accepting new terms', () => {
     expect(await db.user.count({ where: { signInPhone: to } })).toBe(1);
   });
 
+  it('makes one account of two sign-ups at the same moment', async () => {
+    const signUp = { ...person1, email: `twice-${run}@test.invalid`, password: 'Long-enough-1!' };
+    const answers = await Promise.all([1, 2, 3].map(() => call('post', '/auth/register', {}, signUp)));
+    expect(answers.map(({ status }) => status).sort()).toEqual([201, 409, 409]);
+    expect(await db.user.count({ where: { email: signUp.email } })).toBe(1);
+  });
+
   it('lets nobody new in where registration is closed, except somebody invited to manage', async () => {
     const made = await setUp();
     expect((await change(made.owner, made.id, { 'signin.registration': false })).status).toBe(200);

@@ -66,6 +66,8 @@ export interface Site {
   design: { font: string; headingFont: string; corners: string; mode: string; homeLayout: string; picture: string | null };
   /** Only those that are switched on. */
   fields: SiteField[];
+  /** Names of others that were shown before, by code. Missing for a moment during an update, when the API is still the old one. */
+  fieldNames?: Record<string, string>;
   /** Those that prices can be in; the first one is the default. */
   currencies: Array<{ code: string; countries?: string[]; payoutMinimum?: number }>;
   /** Where customers can book from. None: everywhere. */

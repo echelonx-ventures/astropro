@@ -52,9 +52,12 @@ const nextConfig: NextConfig = {
     // In development the API is on another host than the website.
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
     const apiOrigin = apiUrl.startsWith('/') ? '' : new URL(apiUrl).origin;
+    const sentryDsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
     const connectSrc = [
       "connect-src 'self' ws://localhost:* wss://* https://*.razorpay.com",
       apiOrigin,
+      // Without this, the browser does not let error reports out.
+      ...(sentryDsn ? [new URL(sentryDsn).origin] : []),
       ...extraOrigins(process.env.NEXT_PUBLIC_CSP_CONNECT_SRC),
     ].join(' ');
     return [

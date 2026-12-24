@@ -718,6 +718,24 @@ describe('AuthService', () => {
       mockRedis.get.mockReset();
     });
 
+    it('says that there is an account when two sign-ups come at the same moment', async () => {
+      const taken = Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
+      const details = { email: 'a@b.co', password: 'x', firstName: 'A', lastName: 'B', consentTerms: true, consentPrivacy: true } as any;
+      mockPrisma.user.findFirst.mockResolvedValue(null);
+      mockTx.user.create.mockRejectedValueOnce(taken);
+      await expect(service.register(details)).rejects.toThrow(ConflictException);
+      mockTx.user.create.mockRejectedValueOnce(new Error('database away'));
+      await expect(service.register(details)).rejects.toThrow('database away');
+
+      mockPrisma.oauthAccount.findFirst.mockResolvedValueOnce(null);
+      mockTx.user.create.mockRejectedValueOnce(taken);
+      const google = { provider: 'google', providerId: 'g', email: 'n@b.co', emailVerified: true, firstName: 'N', lastName: 'B', accessToken: 'at' };
+      expect(await service.validateOAuthUser(google)).toEqual({ error: 'oauth_failed' });
+
+      mockPrisma.user.update.mockRejectedValueOnce(taken);
+      await expect(service.addPhone('me', '+919876543210', '123456')).rejects.toThrow('Another account');
+    });
+
     it('creates no account with Google where nobody can join', async () => {
       signIn = { ...everyWay, registration: false };
       mockPrisma.oauthAccount.findFirst.mockResolvedValueOnce(null);

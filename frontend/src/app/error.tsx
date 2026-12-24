@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import * as Sentry from '@sentry/nextjs';
 import { useT } from '@/lib/i18n/use-t';
 
 export default function Error({
@@ -12,8 +13,8 @@ export default function Error({
 }) {
   const t = useT();
   useEffect(() => {
-    // Log the error to an error reporting service (e.g. Sentry)
     console.error('App error:', error);
+    Sentry.captureException(error);
   }, [error]);
 
   return (
