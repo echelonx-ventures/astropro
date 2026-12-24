@@ -10,8 +10,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from '@/components/ui/use-toast';
 import { Loader2, Lock, ArrowLeft, Eye, EyeOff } from 'lucide-react';
+import { useT } from '@/lib/i18n/use-t';
 
 function ResetPasswordContent() {
+  const t = useT();
   const searchParams = useSearchParams();
   const router = useRouter();
   const token = searchParams.get('token');
@@ -26,8 +28,8 @@ function ResetPasswordContent() {
     if (!token) {
       setValidToken(false);
       toast({
-        title: 'Invalid link',
-        description: 'Password reset token is missing',
+        title: t('Invalid link'),
+        description: t('Password reset token is missing'),
         variant: 'destructive',
       });
     } else {
@@ -39,23 +41,23 @@ function ResetPasswordContent() {
     e.preventDefault();
     if (!token) return;
     if (password !== confirmPassword) {
-      toast({ title: 'Error', description: 'Passwords do not match', variant: 'destructive' });
+      toast({ title: t('Error'), description: t('Passwords do not match'), variant: 'destructive' });
       return;
     }
     const problem = passwordProblem(password);
     if (problem) {
-      toast({ title: 'Error', description: problem, variant: 'destructive' });
+      toast({ title: t('Error'), description: problem, variant: 'destructive' });
       return;
     }
 
     try {
       setIsLoading(true);
       await authApi.resetPassword({ token, password });
-      toast({ title: 'Success', description: 'Password reset successfully' });
+      toast({ title: t('Success'), description: t('Password reset successfully') });
       router.push('/login');
     } catch (error: unknown) {
       const err = error as { data?: { message?: string } };
-      toast({ title: 'Error', description: err.data?.message || 'Failed to reset password', variant: 'destructive' });
+      toast({ title: t('Error'), description: t.message(err.data?.message || 'Failed to reset password'), variant: 'destructive' });
     } finally {
       setIsLoading(false);
     }
@@ -66,10 +68,10 @@ function ResetPasswordContent() {
       <main className="flex min-h-screen items-center justify-center px-4">
         <div className="w-full max-w-sm space-y-6 text-center">
           <Lock className="mx-auto h-12 w-12 text-muted-foreground" />
-          <h1 className="text-2xl font-semibold">Invalid Reset Link</h1>
-          <p className="text-muted-foreground">This password reset link is invalid or has expired.</p>
+          <h1 className="text-2xl font-semibold">{t('Invalid Reset Link')}</h1>
+          <p className="text-muted-foreground">{t('This password reset link is invalid or has expired.')}</p>
           <Link href="/forgot-password">
-            <Button>Request New Link</Button>
+            <Button>{t('Request New Link')}</Button>
           </Link>
         </div>
       </main>
@@ -89,19 +91,19 @@ function ResetPasswordContent() {
       <div className="w-full max-w-sm space-y-6">
         <Link href="/login" className="flex items-center gap-2 text-sm text-muted-foreground hover:underline mb-4 inline-flex">
           <ArrowLeft className="h-4 w-4" />
-          Back to Sign in
+          {t('Back to Sign in')}
         </Link>
 
         <div className="space-y-2 text-center">
-          <h1 className="text-2xl font-semibold">Reset your password</h1>
+          <h1 className="text-2xl font-semibold">{t('Reset your password')}</h1>
           <p className="text-sm text-muted-foreground">
-            Enter your new password below.
+            {t('Enter your new password below.')}
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="password">New Password</Label>
+            <Label htmlFor="password">{t('New Password')}</Label>
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
@@ -114,7 +116,7 @@ function ResetPasswordContent() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="pl-10 pr-10"
-                placeholder="Enter new password"
+                placeholder={t('Enter new password')}
                 disabled={isLoading}
               />
               <button
@@ -127,7 +129,7 @@ function ResetPasswordContent() {
             </div>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="confirmPassword">Confirm Password</Label>
+            <Label htmlFor="confirmPassword">{t('Confirm Password')}</Label>
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
@@ -139,22 +141,19 @@ function ResetPasswordContent() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 className="pl-10"
-                placeholder="Confirm new password"
+                placeholder={t('Confirm new password')}
                 disabled={isLoading}
               />
             </div>
           </div>
           <Button type="submit" className="w-full" disabled={isLoading}>
             {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-            Reset Password
+            {t('Reset Password')}
           </Button>
         </form>
 
         <p className="text-center text-sm text-muted-foreground">
-          Remember your password?{' '}
-          <Link href="/login" className="underline">
-            Sign in
-          </Link>
+          {t.rich('Remember your password? <1>Sign in</1>', [<Link href="/login" className="underline" />])}
         </p>
       </div>
     </main>

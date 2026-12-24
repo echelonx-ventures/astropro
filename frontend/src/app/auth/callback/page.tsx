@@ -6,12 +6,14 @@ import { Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { homePathForRole } from '@/lib/constants/roles';
+import { useT } from '@/lib/i18n/use-t';
 
 /**
  * Landing page after Google sign-in: the API has set the session cookies and
  * redirected here. Send the user to the home page for their role.
  */
 function AuthCallbackContent() {
+  const t = useT();
   const router = useRouter();
   const searchParams = useSearchParams();
   const error = searchParams.get('error');
@@ -29,7 +31,7 @@ function AuthCallbackContent() {
   }, [error, isLoading, user, router]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center" role="status" aria-label="Signing you in">
+    <div className="flex min-h-screen items-center justify-center" role="status" aria-label={t('Signing you in')}>
       <Loader2 className="h-8 w-8 animate-spin text-primary" />
     </div>
   );

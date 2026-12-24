@@ -1,11 +1,15 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { EmailLink, LegalPage } from '@/components/layout/legal-page';
+import { getT } from '@/lib/server/language';
 
-export const metadata: Metadata = {
-  title: 'Cancellation and Refund Policy',
-  description: 'When you can change or cancel an appointment, and when you get your money back.',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return {
+    title: t('Cancellation and Refund Policy'),
+    description: t('When you can change or cancel an appointment, and when you get your money back.'),
+  };
+}
 
 export default function RefundsPage() {
   return (

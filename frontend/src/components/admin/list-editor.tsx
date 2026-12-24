@@ -10,12 +10,12 @@ import type { Column, Item, Setting } from '@/lib/api/types';
 import { CountryPicker } from '@/components/tenants/country-picker';
 import { currencyName } from '@/lib/currencies';
 import { newItem, toCode } from '@/lib/list-setting';
-import { toSlug } from '@/lib/tenants';
+import { languageName, toSlug } from '@/lib/tenants';
 import { humanize } from '@/lib/utils/format';
 import { PictureInput, type Upload } from './picture-input';
 
 const BOX = 'w-full rounded-md border border-input bg-background px-3 text-sm';
-const nameOf = (item: Item) => String(item.name || item.title || (item.kind ? humanize(String(item.kind)) : '') || (item.code ? currencyName(String(item.code)) : '') || 'New');
+const codeName = (type: Column['type'] | undefined, code: string) => (type === 'language' ? languageName(code) : currencyName(code));
 
 /** Edits a list of things that all have the same columns, in their order. */
 export function ListEditor({ setting, items, disabled, onChange, onUpload }: { setting: Setting; items: Item[]; disabled?: boolean; onChange: (items: Item[]) => void; onUpload?: Upload }) {
@@ -52,7 +52,8 @@ export function ListEditor({ setting, items, disabled, onChange, onUpload }: { s
       {items.length === 0 && <p className="text-sm text-muted-foreground">There are none yet.</p>}
       <ol className="space-y-2">
         {items.map((item, index) => {
-          const name = nameOf(item);
+          const codeType = columns.find(({ key }) => key === 'code')?.type;
+          const name = String(item.name || item.title || (item.kind ? humanize(String(item.kind)) : '') || (item.code ? codeName(codeType, String(item.code)) : '') || 'New');
           const isOpen = open === index;
           const panelId = `${setting.key}-${index}`;
           return (
@@ -166,12 +167,12 @@ function Cell({ id, column, value, onChange, onUpload }: { id: string; column: C
           ))}
         </select>
       )}
-      {type === 'currency' && (
+      {(type === 'currency' || type === 'language') && (
         <select {...common} required={isRequired} value={text} onChange={(e) => onChange(e.target.value)} className={`${BOX} h-10`}>
-          <option value="">Choose a currency</option>
+          <option value="">Choose a {type}</option>
           {options?.map((option) => (
             <option key={option} value={option}>
-              {currencyName(option)}
+              {codeName(type, option)}
             </option>
           ))}
         </select>

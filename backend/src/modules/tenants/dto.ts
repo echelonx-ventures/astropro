@@ -47,6 +47,8 @@ export class UpdateTenantDto {
   @IsOptional() @IsArray() @ArrayMaxSize(300) @IsString({ each: true }) countries?: string[];
   /** Brand, legal texts and rules: key and new value; null goes back to what counts without it. */
   @IsOptional() @IsObject() settings?: Record<string, unknown>;
+  /** By language and original text; null goes back to the text that comes with the website. */
+  @IsOptional() @IsObject() texts?: Record<string, Record<string, string | null>>;
 }
 
 export class SetStatusDto {

@@ -9,7 +9,13 @@ import { Toaster } from '@/components/ui/toaster';
 import { VerifyEmailBanner } from '@/components/verify-email-banner';
 import { SentryErrorBoundary } from '@/components/SentryErrorBoundary';
 import { API_URL } from '@/lib/api-url';
-import { getSite } from '@/lib/server/site';
+import { directionOf } from '@/lib/i18n/choose';
+import { createT } from '@/lib/i18n/translate';
+import { LanguageProvider } from '@/lib/i18n/use-t';
+import { getLanguage } from '@/lib/server/language';
+import { languageLinks } from '@/lib/server/language-links';
+import { getRawSite, getSite } from '@/lib/server/site';
+import { AccountLanguage } from '@/components/language-switch';
 import '@/styles/globals.css';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
@@ -26,6 +32,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const title = [name, site?.headline].filter(Boolean).join(' - ');
   const description = site?.intro;
   return {
+    ...(await languageLinks()),
     title: { default: title, template: name ? `%s | ${name}` : '%s' },
     description,
     icons: { icon: site?.logo ? API_URL + site.logo : '/favicon.svg' },
@@ -45,31 +52,35 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const site = await getSite();
+  const [site, { language, dictionary }] = await Promise.all([getRawSite(), getLanguage()]);
+  const t = createT(language, dictionary);
   const mode = site?.design.mode;
   return (
-    <html lang="en" className={fonts} suppressHydrationWarning>
+    <html lang={language} dir={directionOf(language)} className={fonts} suppressHydrationWarning>
       <body className="font-sans antialiased">
-        <a href="#main-content" className="skip-link">
-          Skip to main content
-        </a>
-        <ThemeProvider forcedTheme={mode === 'light' || mode === 'dark' ? mode : undefined}>
-          <QueryProvider>
-            <SiteGate initial={site}>
-              <AuthProvider>
-                <NotificationProvider>
-                  <SentryErrorBoundary>
-                    <VerifyEmailBanner />
-                    <main id="main-content" role="main">
-                      {children}
-                    </main>
-                  </SentryErrorBoundary>
-                  <Toaster />
-                </NotificationProvider>
-              </AuthProvider>
-            </SiteGate>
-          </QueryProvider>
-        </ThemeProvider>
+        <LanguageProvider language={language} dictionary={dictionary}>
+          <a href="#main-content" className="skip-link">
+            {t('Skip to main content')}
+          </a>
+          <ThemeProvider forcedTheme={mode === 'light' || mode === 'dark' ? mode : undefined}>
+            <QueryProvider>
+              <SiteGate initial={site}>
+                <AuthProvider>
+                  <NotificationProvider>
+                    <SentryErrorBoundary>
+                      <AccountLanguage />
+                      <VerifyEmailBanner />
+                      <main id="main-content" role="main">
+                        {children}
+                      </main>
+                    </SentryErrorBoundary>
+                    <Toaster />
+                  </NotificationProvider>
+                </AuthProvider>
+              </SiteGate>
+            </QueryProvider>
+          </ThemeProvider>
+        </LanguageProvider>
       </body>
     </html>
   );

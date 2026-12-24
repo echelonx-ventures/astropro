@@ -6,8 +6,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/api';
+import { useT } from '@/lib/i18n/use-t';
 
 export function ContactForm() {
+  const t = useT();
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
   const [state, setState] = useState<'editing' | 'sending' | 'sent'>('editing');
@@ -25,10 +27,10 @@ export function ContactForm() {
       const { status, message: reason } = cause as Error & { status?: number };
       setError(
         status === 429
-          ? 'You have sent several messages already. Please try again in an hour, or write to us by email.'
+          ? t('You have sent several messages already. Please try again in an hour, or write to us by email.')
           : status
             ? reason
-            : 'Your message could not be sent. Please check your connection and try again.',
+            : t('Your message could not be sent. Please check your connection and try again.'),
       );
       setState('editing');
     }
@@ -37,7 +39,7 @@ export function ContactForm() {
   if (state === 'sent') {
     return (
       <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-6 text-green-800">
-        Your message has been sent. We will answer at {email}.
+        {t('Your message has been sent. We will answer at {email}.', { email })}
       </p>
     );
   }
@@ -45,7 +47,7 @@ export function ContactForm() {
   return (
     <form onSubmit={submit} className="space-y-4">
       <div className="space-y-2">
-        <Label htmlFor="email">Your email</Label>
+        <Label htmlFor="email">{t('Your email')}</Label>
         <Input
           id="email"
           type="email"
@@ -57,7 +59,7 @@ export function ContactForm() {
         />
       </div>
       <div className="space-y-2">
-        <Label htmlFor="message">Message</Label>
+        <Label htmlFor="message">{t('Message')}</Label>
         <Textarea
           id="message"
           rows={6}
@@ -73,7 +75,7 @@ export function ContactForm() {
         </p>
       )}
       <Button type="submit" disabled={state === 'sending' || !message.trim()}>
-        {state === 'sending' ? 'Sending...' : 'Send'}
+        {state === 'sending' ? t('Sending...') : t('Send')}
       </Button>
     </form>
   );

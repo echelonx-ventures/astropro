@@ -4,6 +4,9 @@ import { cache } from 'react';
 import { headers } from 'next/headers';
 import type { Site } from '@/lib/api/site';
 import { API_URL } from '@/lib/api-url';
+import { SOURCE_LANGUAGE, type Dictionary } from '@/lib/i18n/translate';
+import { translateSite } from '@/lib/i18n/translate-site';
+import { getT } from './language';
 
 /**
  * Where the server of the website reaches the API. In production the two are
@@ -53,11 +56,28 @@ async function askOnce(path: string): Promise<unknown> {
 }
 
 /** The site at the address of this visitor; null when there is none, or when the API does not answer. */
-export const getSite = cache(async () => (await askOnce('/settings')) as Site | null);
+export const getRawSite = cache(async () => (await askOnce('/settings')) as Site | null);
 
-export const getLegalText = cache(
-  async (page: 'terms' | 'privacy' | 'refunds') => (await askOnce(`/settings/legal/${page}`)) as { text: string | null; version: string } | null,
-);
+/** The same with its texts in the language of the visitor. */
+export const getSite = cache(async () => {
+  const site = await getRawSite();
+  return site && translateSite(site, await getT());
+});
+
+/** What the site says in its own words. */
+export const getTexts = async (language: string) => ((await askOnce(`/settings/texts/${encodeURIComponent(language)}`)) ?? {}) as Dictionary;
+
+/** isOriginal: not in the language of the visitor. */
+export const getLegalText = cache(async (page: 'terms' | 'privacy' | 'refunds') => {
+  const legal = (await askOnce(`/settings/legal/${page}`)) as { text: string | null; version: string } | null;
+  const t = await getT();
+  const text = legal?.text ? t(legal.text) : null;
+  return legal && { ...legal, text, isOriginal: t.language !== SOURCE_LANGUAGE && text === legal.text };
+});
 
 /** null: the site has not written this page. */
-export const getOwnPage = cache(async (slug: string) => (await askOnce(`/settings/pages/${encodeURIComponent(slug)}`)) as { title: string; text: string } | null);
+export const getOwnPage = cache(async (slug: string) => {
+  const page = (await askOnce(`/settings/pages/${encodeURIComponent(slug)}`)) as { title: string; text: string } | null;
+  const t = await getT();
+  return page && { title: t(page.title), text: t(page.text) };
+});

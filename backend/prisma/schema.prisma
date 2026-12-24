@@ -301,7 +301,8 @@ model User {
   role                 UserRole   @default(USER)
   status               UserStatus @default(ACTIVE)
   timezone             String     @default("UTC")
-  locale               String     @default("en")
+  /// Null: the default language of the site.
+  locale               String?
   /// Null: that of the country, or the first one of the site.
   currency             String?
   /// Two letters, such as IN. Null: not known yet.
@@ -1131,6 +1132,7 @@ model Tenant {
   proposals   TenantProposal[]
   settings    TenantSetting[]
   legalTexts  TenantLegalText[]
+  translations TenantTranslation[]
 
   @@index([parentId])
   @@map("tenants")
@@ -1245,6 +1247,22 @@ model TenantLegalText {
 
   @@index([tenantId, key, createdAt])
   @@map("tenant_legal_texts")
+}
+
+/// A text of the website in one language, in the words of this tenant.
+model TenantTranslation {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  language  String
+  /// The original text, or its fingerprint where that is long (textKey of the website).
+  key       String
+  text      String
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, language, key])
+  @@map("tenant_translations")
 }
 
 /// A change that waits for somebody above the tenant to approve it.

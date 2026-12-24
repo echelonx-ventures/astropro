@@ -16,14 +16,17 @@ import type { ConsultantAppointmentDetails } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
 import { openVideoRoom } from '@/lib/open-video-room';
 import { formatDateTime, formatMoney } from '@/lib/utils/format';
+import { mark } from '@/lib/i18n/translate';
+import { useT } from '@/lib/i18n/use-t';
 
 const REFUND_TEXT = {
-  REFUNDED: 'Cancelled, and the customer was refunded',
-  PROCESSING: 'Cancelled. The refund is on its way',
-  NONE: 'Cancelled',
+  REFUNDED: mark('Cancelled, and the customer was refunded'),
+  PROCESSING: mark('Cancelled. The refund is on its way'),
+  NONE: mark('Cancelled'),
 };
 
 export default function ConsultantAppointmentPage() {
+  const t = useT();
   const { id } = useParams<{ id: string }>();
   const query = useQuery({
     queryKey: ['consultant', 'appointment', id],
@@ -33,7 +36,7 @@ export default function ConsultantAppointmentPage() {
   return (
     <div className="space-y-6">
       <Link href="/consultant/appointments" className="text-sm text-muted-foreground hover:underline">
-        ← All appointments
+        {t('← All appointments')}
       </Link>
       <DataView query={query}>{(appointment) => <Details appointment={appointment} />}</DataView>
     </div>
@@ -41,14 +44,15 @@ export default function ConsultantAppointmentPage() {
 }
 
 function Details({ appointment }: { appointment: ConsultantAppointmentDetails }) {
+  const t = useT();
   const { id, status, user, payment, review } = appointment;
   const [notes, setNotes] = useState(appointment.consultantNotes ?? '');
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
 
-  const saveNotes = useAction(() => appointmentsApi.saveConsultantNotes(id, notes), { success: 'Notes saved' });
-  const finish = useAction((outcome: 'complete' | 'no-show') => appointmentsApi.finish(id, outcome), { success: 'Saved' });
+  const saveNotes = useAction(() => appointmentsApi.saveConsultantNotes(id, notes), { success: t('Notes saved') });
+  const finish = useAction((outcome: 'complete' | 'no-show') => appointmentsApi.finish(id, outcome), { success: t('Saved') });
   const cancel = useAction((reason: string) => appointmentsApi.cancelAsConsultant(id, reason), {
-    success: ({ refund }) => REFUND_TEXT[refund],
+    success: ({ refund }) => t(REFUND_TEXT[refund]),
   });
 
   const now = new Date();
@@ -59,7 +63,7 @@ function Details({ appointment }: { appointment: ConsultantAppointmentDetails })
 
   return (
     <>
-      <PageHeader title={`${user.firstName} ${user.lastName}`} description={`Reference ${appointment.bookingReference}`}>
+      <PageHeader title={`${user.firstName} ${user.lastName}`} description={t('Reference {bookingReference}', { bookingReference: appointment.bookingReference })}>
         <StatusBadge status={status} />
       </PageHeader>
 
@@ -67,18 +71,18 @@ function Details({ appointment }: { appointment: ConsultantAppointmentDetails })
         <div className="space-y-6 lg:col-span-2">
           <Card>
             <CardHeader>
-              <CardTitle>Details</CardTitle>
+              <CardTitle>{t('Details')}</CardTitle>
             </CardHeader>
             <CardContent>
               <dl className="grid gap-4 text-sm sm:grid-cols-2 [&_dt]:text-muted-foreground">
                 <div>
-                  <dt>When</dt>
+                  <dt>{t('When')}</dt>
                   <dd>
-                    {formatDateTime(appointment.scheduledAt)}, {appointment.durationMinutes} min
+                    {t('{scheduledAt}, {durationMinutes} min', { scheduledAt: formatDateTime(appointment.scheduledAt), durationMinutes: appointment.durationMinutes })}
                   </dd>
                 </div>
                 <div>
-                  <dt>Customer</dt>
+                  <dt>{t('Customer')}</dt>
                   <dd className="break-words">
                     {user.email}
                     <br />
@@ -86,32 +90,32 @@ function Details({ appointment }: { appointment: ConsultantAppointmentDetails })
                   </dd>
                 </div>
                 <div>
-                  <dt>Payment</dt>
+                  <dt>{t('Payment')}</dt>
                   <dd>
                     {payment ? (
                       <>
                         {formatMoney(payment.amount, payment.currency)} <StatusBadge status={payment.status} />
                       </>
                     ) : (
-                      `${formatMoney(appointment.amountCharged, appointment.currency)}, not paid yet`
+                      t('{amount}, not paid yet', { amount: formatMoney(appointment.amountCharged, appointment.currency) })
                     )}
                   </dd>
                 </div>
                 {payment?.status === 'SUCCEEDED' && (
                   <div>
-                    <dt>Your share</dt>
+                    <dt>{t('Your share')}</dt>
                     <dd>{formatMoney(payment.consultantEarning, payment.currency)}</dd>
                   </div>
                 )}
                 {appointment.notes && (
                   <div className="sm:col-span-2">
-                    <dt>Message from the customer</dt>
+                    <dt>{t('Message from the customer')}</dt>
                     <dd className="whitespace-pre-wrap">{appointment.notes}</dd>
                   </div>
                 )}
                 {appointment.cancellationReason && (
                   <div className="sm:col-span-2">
-                    <dt>Reason for cancelling</dt>
+                    <dt>{t('Reason for cancelling')}</dt>
                     <dd>{appointment.cancellationReason}</dd>
                   </div>
                 )}
@@ -123,10 +127,10 @@ function Details({ appointment }: { appointment: ConsultantAppointmentDetails })
             <CardHeader>
               <CardTitle>
                 <Label htmlFor="notes" className="text-lg">
-                  Private notes
+                  {t('Private notes')}
                 </Label>
               </CardTitle>
-              <CardDescription>Only you can read these.</CardDescription>
+              <CardDescription>{t('Only you can read these.')}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <Textarea id="notes" rows={6} maxLength={5000} value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -135,7 +139,7 @@ function Details({ appointment }: { appointment: ConsultantAppointmentDetails })
                 disabled={saveNotes.isPending || notes === (appointment.consultantNotes ?? '')}
                 onClick={() => saveNotes.mutate(undefined)}
               >
-                {saveNotes.isPending ? 'Saving…' : 'Save notes'}
+                {saveNotes.isPending ? t('Saving…') : t('Save notes')}
               </Button>
             </CardContent>
           </Card>
@@ -143,13 +147,13 @@ function Details({ appointment }: { appointment: ConsultantAppointmentDetails })
           {review && (
             <Card>
               <CardHeader>
-                <CardTitle>Review: {review.rating} of 5</CardTitle>
+                <CardTitle>{t('Review: {rating} of 5', { rating: review.rating })}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 text-sm">
                 {review.title && <p className="font-medium">{review.title}</p>}
                 {review.comment && <p>{review.comment}</p>}
                 <Link href="/consultant/reviews" className="text-primary hover:underline">
-                  {review.response ? 'See your reply' : 'Reply to it'}
+                  {review.response ? t('See your reply') : t('Reply to it')}
                 </Link>
               </CardContent>
             </Card>
@@ -159,13 +163,13 @@ function Details({ appointment }: { appointment: ConsultantAppointmentDetails })
         {(isConfirmed || canCancel) && (
           <Card className="h-fit">
             <CardHeader>
-              <CardTitle>Actions</CardTitle>
+              <CardTitle>{t('Actions')}</CardTitle>
               {isConfirmed && !hasStarted && (
-                <CardDescription>The video room opens 15 minutes before the start.</CardDescription>
+                <CardDescription>{t('The video room opens 15 minutes before the start.')}</CardDescription>
               )}
             </CardHeader>
             <CardContent className="flex flex-col gap-2">
-              {isConfirmed && !isOver && <Button onClick={() => openVideoRoom(id)}>Join video call</Button>}
+              {isConfirmed && !isOver && <Button onClick={() => openVideoRoom(id)}>{t('Join video call')}</Button>}
               {isConfirmed && hasStarted && (
                 <>
                   <Button
@@ -173,23 +177,23 @@ function Details({ appointment }: { appointment: ConsultantAppointmentDetails })
                     disabled={finish.isPending}
                     onClick={() => finish.mutate('complete')}
                   >
-                    Mark as completed
+                    {t('Mark as completed')}
                   </Button>
                   <Button
                     variant="outline"
                     onClick={() =>
                       setConfirmation({
-                        title: 'The customer did not come?',
-                        description: 'The appointment is closed as a no-show. The customer is told and is not refunded.',
-                        confirm: 'Mark as no-show',
+                        title: t('The customer did not come?'),
+                        description: t('The appointment is closed as a no-show. The customer is told and is not refunded.'),
+                        confirm: t('Mark as no-show'),
                         run: () => finish.mutateAsync('no-show'),
                       })
                     }
                   >
-                    Customer did not come
+                    {t('Customer did not come')}
                   </Button>
                   <p className="text-xs text-muted-foreground">
-                    If you do nothing, it counts as completed 24 hours after the end.
+                    {t('If you do nothing, it counts as completed 24 hours after the end.')}
                   </p>
                 </>
               )}
@@ -198,16 +202,16 @@ function Details({ appointment }: { appointment: ConsultantAppointmentDetails })
                   variant="destructive"
                   onClick={() =>
                     setConfirmation({
-                      title: 'Cancel this appointment?',
-                      description: 'The customer is told the reason and gets back everything they paid. This cannot be undone.',
-                      confirm: 'Cancel appointment',
+                      title: t('Cancel this appointment?'),
+                      description: t('The customer is told the reason and gets back everything they paid. This cannot be undone.'),
+                      confirm: t('Cancel appointment'),
                       destructive: true,
-                      text: { label: 'Reason, shown to the customer', required: true },
+                      text: { label: t('Reason, shown to the customer'), required: true },
                       run: (reason) => cancel.mutateAsync(reason),
                     })
                   }
                 >
-                  Cancel appointment
+                  {t('Cancel appointment')}
                 </Button>
               )}
             </CardContent>

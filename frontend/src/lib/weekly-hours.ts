@@ -1,6 +1,7 @@
+import { mark } from '@/lib/i18n/translate';
 import type { AvailabilityWindow } from './api/types';
 
-export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const DAYS = [mark('Sunday'), mark('Monday'), mark('Tuesday'), mark('Wednesday'), mark('Thursday'), mark('Friday'), mark('Saturday')] as string[];
 
 /** What is wrong with the hours, or null. Times are HH:MM, so they compare as text. */
 export function weeklyHoursProblem(windows: AvailabilityWindow[]): string | null {

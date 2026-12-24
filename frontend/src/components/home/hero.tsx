@@ -3,9 +3,11 @@ import { Button } from '@/components/ui/button';
 import type { Site } from '@/lib/api/site';
 import { API_URL } from '@/lib/api-url';
 import { cn } from '@/lib/utils/cn';
+import { getT } from '@/lib/server/language';
 
 /** The top of the home page, in the layout that the site has chosen. */
-export function Hero({ site }: { site: Site }) {
+export async function Hero({ site }: { site: Site }) {
+  const t = await getT();
   const { homeLayout, picture } = site.design;
   const isBeside = homeLayout === 'picture_beside' && picture;
   const isBehind = homeLayout === 'picture_behind' && picture;
@@ -28,10 +30,10 @@ export function Hero({ site }: { site: Site }) {
           <p className={cn('max-w-xl', !isBehind && 'text-muted-foreground')}>{site.intro}</p>
           <div className={cn('flex flex-wrap gap-3', isCentred && 'justify-center')}>
             <Button asChild size="lg" className={cn(isBehind && 'border border-white/60')}>
-              <Link href="/consultants">Find a consultant</Link>
+              <Link href="/consultants">{t('Find a consultant')}</Link>
             </Button>
             <Button asChild size="lg" variant="outline" className="text-foreground">
-              <Link href="/register">Create an account</Link>
+              <Link href="/register">{t('Create an account')}</Link>
             </Button>
           </div>
         </div>

@@ -26,6 +26,9 @@ export function asTree(items: TenantListItem[]): Array<TenantListItem & { depth:
 const names = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
 export const countryName = (code: string) => names.of(code) ?? code;
 
+const languages = new Intl.DisplayNames(['en'], { type: 'language' });
+export const languageName = (code: string) => languages.of(code) ?? code;
+
 const NOT_COUNTRIES = new Set(['EU', 'EZ', 'UN', 'QO', 'ZZ', 'XA', 'XB']);
 const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
 /** Codes that were given up have the name of their successor, so only the first of each name is kept. */

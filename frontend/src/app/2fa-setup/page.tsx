@@ -15,8 +15,10 @@ import { Loader2, Shield, CheckCircle, Copy, Eye, EyeOff } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
+import { useT } from '@/lib/i18n/use-t';
 
 export default function TwoFactorSetupPage() {
+  const t = useT();
   const { user, isLoading: authLoading, refreshUser } = useAuth();
   const router = useRouter();
   const [setupData, setSetupData] = useState<TwoFactorSetupResponse | null>(null);
@@ -47,7 +49,7 @@ export default function TwoFactorSetupPage() {
       setSetupData(data);
     } catch (error) {
       console.error('Failed to fetch 2FA setup:', error);
-      toast({ title: 'Error', description: 'Failed to load 2FA setup', variant: 'destructive' });
+      toast({ title: t('Error'), description: t('Failed to load 2FA setup'), variant: 'destructive' });
     } finally {
       setIsLoading(false);
     }
@@ -55,18 +57,18 @@ export default function TwoFactorSetupPage() {
 
   const handleVerify = async () => {
     if (!code || code.length !== 6) {
-      toast({ title: 'Error', description: 'Enter a valid 6-digit code', variant: 'destructive' });
+      toast({ title: t('Error'), description: t('Enter a valid 6-digit code'), variant: 'destructive' });
       return;
     }
     try {
       setVerifying(true);
       await authApi.verifyTwoFactor({ code });
-      toast({ title: 'Success', description: 'Two-factor authentication enabled!' });
+      toast({ title: t('Success'), description: t('Two-factor authentication enabled!') });
       setEnabled(true);
       await refreshUser();
     } catch (error: unknown) {
       const err = error as { data?: { message?: string } };
-      toast({ title: 'Error', description: err.data?.message || 'Invalid code', variant: 'destructive' });
+      toast({ title: t('Error'), description: t.message(err.data?.message || 'Invalid code'), variant: 'destructive' });
     } finally {
       setVerifying(false);
     }
@@ -74,7 +76,7 @@ export default function TwoFactorSetupPage() {
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
-    toast({ title: 'Copied', description: 'Copied to clipboard' });
+    toast({ title: t('Copied'), description: t('Copied to clipboard') });
   };
 
   if (authLoading) {
@@ -97,11 +99,11 @@ export default function TwoFactorSetupPage() {
             <div className="p-3 bg-primary/10 rounded-full w-fit mx-auto mb-4">
               <Shield className="h-8 w-8 text-primary" />
             </div>
-            <h1 className="text-2xl font-bold">Two-Factor Authentication</h1>
+            <h1 className="text-2xl font-bold">{t('Two-Factor Authentication')}</h1>
             <p className="text-muted-foreground mt-2">
               {isStaff
-                ? 'The admin area needs it, because it opens other people\'s data'
-                : 'Add an extra layer of security to your account'}
+                ? t("The admin area needs it, because it opens other people's data")
+                : t('Add an extra layer of security to your account')}
             </p>
           </div>
 
@@ -116,28 +118,28 @@ export default function TwoFactorSetupPage() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <CheckCircle className="h-5 w-5 text-green-600" />
-                  Two-factor is on: save your backup codes
+                  {t('Two-factor is on: save your backup codes')}
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <BackupCodes codes={setupData.backupCodes} />
                 <Button className="w-full" onClick={() => router.push(isStaff ? '/admin' : '/settings')}>
-                  I have saved them
+                  {t('I have saved them')}
                 </Button>
               </CardContent>
             </Card>
           ) : setupData ? (
             <Card>
               <CardHeader>
-                <CardTitle>Setup Authenticator App</CardTitle>
+                <CardTitle>{t('Setup Authenticator App')}</CardTitle>
                 <CardDescription>
-                  In your authenticator app (Google Authenticator, Authy, etc.) add an account and enter this setup key. The key type is time-based.
+                  {t('In your authenticator app (Google Authenticator, Authy, etc.) add an account and enter this setup key. The key type is time-based.')}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
                 <div className="text-center space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="setup-key">Setup Key</Label>
+                    <Label htmlFor="setup-key">{t('Setup Key')}</Label>
                     <div className="flex items-center gap-2">
                       <Input
                         id="setup-key"
@@ -145,18 +147,15 @@ export default function TwoFactorSetupPage() {
                         readOnly
                         className="flex-1 font-mono text-center text-lg"
                       />
-                      <Button variant="outline" size="icon" aria-label={showSecret ? 'Hide the setup key' : 'Show the setup key'} onClick={() => setShowSecret(!showSecret)}>
+                      <Button variant="outline" size="icon" aria-label={showSecret ? t('Hide the setup key') : t('Show the setup key')} onClick={() => setShowSecret(!showSecret)}>
                         {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </Button>
-                      <Button variant="outline" size="icon" aria-label="Copy the setup key" onClick={() => copyToClipboard(setupData.secret)}>
+                      <Button variant="outline" size="icon" aria-label={t('Copy the setup key')} onClick={() => copyToClipboard(setupData.secret)}>
                         <Copy className="h-4 w-4" />
                       </Button>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Keep this key private. On your phone?{' '}
-                      <a href={setupData.otpauthUrl} className="underline">
-                        Open in your authenticator app
-                      </a>
+                      {t.rich('Keep this key private. On your phone? <1>Open in your authenticator app</1>', [<a href={setupData.otpauthUrl} className="underline" />])}
                     </p>
                   </div>
                 </div>
@@ -164,7 +163,7 @@ export default function TwoFactorSetupPage() {
                 <Separator />
 
                 <div className="space-y-4">
-                  <Label htmlFor="code">Enter 6-digit Code</Label>
+                  <Label htmlFor="code">{t('Enter 6-digit Code')}</Label>
                   <Input
                     id="code"
                     value={code}
@@ -178,14 +177,14 @@ export default function TwoFactorSetupPage() {
 
                 <Button className="w-full" onClick={handleVerify} disabled={verifying || code.length !== 6}>
                   {verifying ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                  Verify & Enable
+                  {t('Verify & Enable')}
                 </Button>
               </CardContent>
             </Card>
           ) : null}
 
           <p className="text-center text-sm text-muted-foreground mt-6">
-            <a href="/settings" className="underline">Back to Settings</a>
+            <a href="/settings" className="underline">{t('Back to Settings')}</a>
           </p>
         </div>
       </main>

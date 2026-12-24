@@ -10,14 +10,16 @@ import { consultantsApi } from '@/lib/api';
 import { currencyName, priceStep } from '@/lib/currencies';
 import { useAction } from '@/lib/hooks/use-action';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
+import { useT } from '@/lib/i18n/use-t';
 
 export function PriceForm() {
+  const t = useT();
   const { user, refreshUser } = useAuth();
   const saved = user?.consultant;
   const codes = useSiteSettings()?.currencies.map(({ code }) => code) ?? [];
   const [draft, setDraft] = useState<{ fee?: string; currency?: string }>({});
   const save = useAction(consultantsApi.setPrice, {
-    success: 'Price saved',
+    success: t('Price saved'),
     onSuccess: async () => {
       await refreshUser();
       setDraft({});
@@ -31,8 +33,8 @@ export function PriceForm() {
   return (
     <Card id="price">
       <CardHeader>
-        <CardTitle>Price</CardTitle>
-        <CardDescription>What a customer pays for one session. Appointments that are already booked keep their price.</CardDescription>
+        <CardTitle>{t('Price')}</CardTitle>
+        <CardDescription>{t('What a customer pays for one session. Appointments that are already booked keep their price.')}</CardDescription>
       </CardHeader>
       <CardContent>
         <form
@@ -43,11 +45,11 @@ export function PriceForm() {
           }}
         >
           <div className="space-y-2">
-            <Label htmlFor="own-fee">Price per session</Label>
+            <Label htmlFor="own-fee">{t('Price per session')}</Label>
             <Input id="own-fee" type="number" min={priceStep(currency)} max={1000000} step={priceStep(currency)} required value={fee} onChange={(e) => setDraft({ ...draft, fee: e.target.value })} />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="own-currency">Currency</Label>
+            <Label htmlFor="own-currency">{t('Currency')}</Label>
             <select
               id="own-currency"
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
@@ -56,7 +58,7 @@ export function PriceForm() {
             >
               {isOff && (
                 <option value={currency} disabled>
-                  {currencyName(currency)}, not offered now
+                  {t('{currency}, not offered now', { currency: currencyName(currency) })}
                 </option>
               )}
               {codes.map((code) => (
@@ -67,12 +69,12 @@ export function PriceForm() {
             </select>
           </div>
           <Button type="submit" className="w-fit" disabled={isOff || save.isPending || (Number(fee) === saved.consultationFee && currency === saved.currency)}>
-            {save.isPending ? 'Saving…' : 'Save price'}
+            {save.isPending ? t('Saving…') : t('Save price')}
           </Button>
         </form>
         {isOff && (
           <p role="alert" className="mt-4 text-sm text-destructive">
-            Prices in {currency} are not offered here now, so customers cannot find or book you. Please choose another currency and check your price.
+            {t('Prices in {currency} are not offered here now, so customers cannot find or book you. Please choose another currency and check your price.', { currency })}
           </p>
         )}
       </CardContent>

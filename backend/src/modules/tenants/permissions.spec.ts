@@ -54,6 +54,12 @@ describe('tenant permissions', () => {
     expect(readLimits(tenants, { maxTenants: 0, maxLevels: null })).toEqual({ limits: { maxTenants: 0 } });
   });
 
+  it('limits languages to those that exist', () => {
+    const languages = findArea('languages')!;
+    expect(readLimits(languages, { allowed: ['hi', 'en'] })).toEqual({ limits: { allowed: ['en', 'hi'] } });
+    expect(readLimits(languages, { allowed: ['IN'] })).toHaveProperty('error');
+  });
+
   it('knows countries', () => {
     expect(['IN', 'US', 'GB'].every(isCountry)).toBe(true);
     expect(['in', 'ZZZ', ''].some(isCountry)).toBe(false);

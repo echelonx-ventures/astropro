@@ -2,6 +2,7 @@ import { Column, COLOR, IMAGE, isOn, Item, listProblem } from './lists';
 import {
   CURRENCY_COLUMNS,
   FIELD_COLUMNS,
+  LANGUAGE_COLUMNS,
   MENU_COLUMNS,
   PAGE_COLUMNS,
   Preset,
@@ -10,6 +11,7 @@ import {
   STARTER_CURRENCIES,
   STARTER_FIELDS,
   STARTER_FOOTER,
+  STARTER_LANGUAGES,
   STARTER_MENU,
   STARTER_SECTIONS,
 } from './starter-data';
@@ -65,11 +67,11 @@ export interface SettingGroup {
   forTenants?: 'own' | 'shared';
   /**
    * Every tenant can have its own, if it is allowed this area (permissions.ts).
-   * A rule, or a list of fields or currencies, that it did not set is the one of the platform.
+   * A rule, or a list of fields, currencies or languages, that it did not set is the one of the platform.
    * A brand, a page or a legal text is never that of somebody else: then the
    * default counts.
    */
-  area?: 'brand' | 'pages' | 'fields' | 'currencies' | 'legal' | 'rules';
+  area?: 'brand' | 'pages' | 'fields' | 'currencies' | 'languages' | 'legal' | 'rules';
   /** Fills in several values at once; nothing is saved by that. */
   presets?: Preset[];
   settings: SettingDefinition[];
@@ -359,6 +361,16 @@ SETTING_GROUPS.push(
       'What prices can be in. The first one that is switched on is the default. Check that your payment service takes it. Existing bookings, payments and earnings keep their currency.',
     settings: [
       { key: 'currencies.list', label: 'Currencies', type: 'list', itemName: 'currency', columns: CURRENCY_COLUMNS, needsOne: true, default: STARTER_CURRENCIES },
+    ],
+  },
+  {
+    id: 'languages',
+    area: 'languages',
+    title: 'Languages',
+    description:
+      'What visitors can choose. The first one that is switched on is the default; others see the language of their browser if it is here. A text without a translation is shown as it was written.',
+    settings: [
+      { key: 'languages.list', label: 'Languages', type: 'list', itemName: 'language', columns: LANGUAGE_COLUMNS, needsOne: true, default: STARTER_LANGUAGES },
     ],
   },
   legalText('terms', 'Terms of Service'),

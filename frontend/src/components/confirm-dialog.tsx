@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useT } from '@/lib/i18n/use-t';
 
 export interface Confirmation {
   title: string;
@@ -33,6 +34,7 @@ export function ConfirmDialog({ request, onClose }: { request: Confirmation | nu
 }
 
 function Body({ request, onClose }: { request: Confirmation; onClose: () => void }) {
+  const t = useT();
   const [text, setText] = useState('');
   const [isBusy, setIsBusy] = useState(false);
 
@@ -60,14 +62,14 @@ function Body({ request, onClose }: { request: Confirmation; onClose: () => void
       )}
       <DialogFooter className="gap-2">
         <Button variant="outline" onClick={onClose}>
-          Back
+          {t('Back')}
         </Button>
         <Button
           variant={request.destructive ? 'destructive' : 'default'}
           disabled={isBusy || Boolean(request.text?.required && !text.trim())}
           onClick={confirm}
         >
-          {isBusy ? 'Please wait…' : request.confirm}
+          {isBusy ? t('Please wait…') : request.confirm}
         </Button>
       </DialogFooter>
     </DialogContent>

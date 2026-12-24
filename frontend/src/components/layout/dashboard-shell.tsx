@@ -2,13 +2,16 @@
 
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { SiteName } from './site-name';
 import { Button } from '@/components/ui/button';
 import { NotificationBell } from '@/components/ui/notification-bell';
 import { cn } from '@/lib/utils/cn';
+import { useT } from '@/lib/i18n/use-t';
+import { usePagePath } from '@/lib/hooks/use-page-path';
+import { LanguageSwitch } from '@/components/language-switch';
 
 export interface NavItem {
   name: string;
@@ -28,8 +31,9 @@ export function DashboardShell({
   navigation: NavItem[];
   children: ReactNode;
 }) {
+  const t = useT();
   const { user, logout } = useAuth();
-  const pathname = usePathname();
+  const pathname = usePagePath();
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
 
@@ -56,7 +60,7 @@ export function DashboardShell({
           <div className="hidden lg:block">
             <NotificationBell />
           </div>
-          <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Close menu" onClick={() => setIsOpen(false)}>
+          <Button variant="ghost" size="icon" className="lg:hidden" aria-label={t('Close menu')} onClick={() => setIsOpen(false)}>
             <X className="h-5 w-5" />
           </Button>
         </div>
@@ -74,10 +78,11 @@ export function DashboardShell({
               )}
             >
               <Icon className="h-5 w-5 flex-shrink-0" />
-              {name}
+              {t(name)}
             </Link>
           ))}
         </nav>
+        <LanguageSwitch className="px-4 pb-2" />
         <div className="flex items-center justify-between gap-2 border-t p-4">
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">
@@ -88,7 +93,7 @@ export function DashboardShell({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Log out"
+            aria-label={t('Log out')}
             onClick={async () => {
               await logout();
               router.push('/login');
@@ -101,7 +106,7 @@ export function DashboardShell({
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-16 items-center gap-2 border-b px-4 lg:hidden">
-          <Button variant="ghost" size="icon" aria-label="Open menu" aria-expanded={isOpen} onClick={() => setIsOpen(true)}>
+          <Button variant="ghost" size="icon" aria-label={t('Open menu')} aria-expanded={isOpen} onClick={() => setIsOpen(true)}>
             <Menu className="h-5 w-5" />
           </Button>
           <span className="flex-1 font-semibold">{title}</span>

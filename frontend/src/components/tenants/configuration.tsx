@@ -5,13 +5,15 @@ import { SettingsCard } from '@/components/admin/settings-card';
 import { DataView } from '@/components/data-view';
 import { tenantsApi } from '@/lib/api';
 import type { ConfigurationArea, Tenant } from '@/lib/api/tenants';
-import { isAtLeast } from '@/lib/tenants';
+import { isAtLeast, languageName } from '@/lib/tenants';
+import { Translations } from './translations';
 
 const NOTES: Record<ConfigurationArea, string> = {
   brand: 'What visitors see first. Changes show within some seconds.',
   pages: 'What visitors find on this site. Changes show within some seconds.',
   fields: 'Without a list of its own, a tenant has the fields of the platform. Consultants of a field that is off are not shown and cannot be booked.',
   currencies: 'Without a list of its own, a tenant has the currencies of the platform. Consultants whose price is in one that is off are not shown and cannot be booked.',
+  languages: 'Without a list of its own, a tenant has the languages of the platform. Have somebody who speaks a language read its texts before you switch it on.',
   legal: 'Every version is kept, and each customer’s consent says which one they accepted.',
   rules: 'What is not changed here follows the platform. Changes apply to new bookings and payments.',
 };
@@ -27,24 +29,28 @@ export function Configuration({ tenant, area }: { tenant: Tenant; area: Configur
         {NOTES[area]}
         {typeof limits.maxCommission === 'number' && ` The commission can be at most ${limits.maxCommission} percent.`}
         {typeof limits.maxFields === 'number' && ` At most ${limits.maxFields} fields can be switched on.`}
-        {Array.isArray(limits.allowed) && ` Only these can be switched on: ${limits.allowed.join(', ') || 'none'}.`}
+        {Array.isArray(limits.allowed) &&
+          ` Only these can be switched on: ${limits.allowed.map((code) => (area === 'languages' ? languageName(code) : code)).join(', ') || 'none'}.`}
       </p>
       <DataView query={query}>
-        {(groups) =>
-          groups
-            .filter((group) => group.area === area)
-            .map((group) => (
-              <SettingsCard
-                key={group.id}
-                group={group}
-                readOnly={!isAtLeast(level, 'PROPOSE')}
-                saveLabel={isProposal ? 'Send for approval' : 'Save'}
-                savedText={isProposal ? 'Sent for approval' : `${group.title} saved`}
-                onSave={(settings) => tenantsApi.update(tenant.id, { settings })}
-                onUpload={(file) => tenantsApi.addPicture(tenant.id, file)}
-              />
-            ))
-        }
+        {(groups) => (
+          <>
+            {groups
+              .filter((group) => group.area === area)
+              .map((group) => (
+                <SettingsCard
+                  key={group.id}
+                  group={group}
+                  readOnly={!isAtLeast(level, 'PROPOSE')}
+                  saveLabel={isProposal ? 'Send for approval' : 'Save'}
+                  savedText={isProposal ? 'Sent for approval' : `${group.title} saved`}
+                  onSave={(settings) => tenantsApi.update(tenant.id, { settings })}
+                  onUpload={(file) => tenantsApi.addPicture(tenant.id, file)}
+                />
+              ))}
+            {area === 'languages' && <Translations tenant={tenant} groups={groups} />}
+          </>
+        )}
       </DataView>
     </div>
   );

@@ -65,6 +65,7 @@ function Content({ tenant }: { tenant: Tenant }) {
     tenant.can.pages.level !== 'HIDDEN' && { id: 'pages', name: 'Pages and menus', content: <Configuration tenant={tenant} area="pages" /> },
     tenant.can.fields.level !== 'HIDDEN' && { id: 'fields', name: 'Fields', content: <Configuration tenant={tenant} area="fields" /> },
     tenant.can.currencies.level !== 'HIDDEN' && { id: 'currencies', name: 'Currencies', content: <Configuration tenant={tenant} area="currencies" /> },
+    tenant.can.languages.level !== 'HIDDEN' && { id: 'languages', name: 'Languages', content: <Configuration tenant={tenant} area="languages" /> },
     tenant.can.legal.level !== 'HIDDEN' && { id: 'legal', name: 'Legal texts', content: <Configuration tenant={tenant} area="legal" /> },
     // Those of the main platform are the ones everybody else starts from: Admin > Settings.
     tenant.can.rules.level !== 'HIDDEN' && !tenant.isMain && { id: 'rules', name: 'Business rules', content: <Configuration tenant={tenant} area="rules" /> },

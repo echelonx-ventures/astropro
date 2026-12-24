@@ -12,8 +12,10 @@ import { consultantsApi } from '@/lib/api';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { useAction } from '@/lib/hooks/use-action';
 import { formatDate, formatDateTime, formatMoney, saveFile } from '@/lib/utils/format';
+import { useT } from '@/lib/i18n/use-t';
 
 export default function ConsultantDashboardPage() {
+  const t = useT();
   const { user } = useAuth();
   const site = useSiteSettings();
   const currency = user?.consultant?.currency;
@@ -29,7 +31,7 @@ export default function ConsultantDashboardPage() {
       }),
   });
 
-  const setAvailable = useAction(consultantsApi.setAvailable, { success: 'Saved' });
+  const setAvailable = useAction(consultantsApi.setAvailable, { success: t('Saved') });
   const exportCalendar = useAction(consultantsApi.exportCalendar, {
     onSuccess: ({ content, filename }) => saveFile(content, 'text/calendar', filename),
   });
@@ -38,9 +40,9 @@ export default function ConsultantDashboardPage() {
     <DataView query={dashboard}>
       {({ consultant, appointments, earnings, recentReviews }) => (
         <div className="space-y-6">
-          <PageHeader title={`Welcome back, ${user?.firstName ?? ''}`} description="Your consultations at a glance">
+          <PageHeader title={t('Welcome back, {name}', { name: user?.firstName ?? '' })} description={t('Your consultations at a glance')}>
             <Button variant="outline" disabled={exportCalendar.isPending} onClick={() => exportCalendar.mutate(undefined)}>
-              Export calendar
+              {t('Export calendar')}
             </Button>
             {consultant.verificationStatus === 'VERIFIED' && (
               <Button
@@ -48,54 +50,51 @@ export default function ConsultantDashboardPage() {
                 disabled={setAvailable.isPending}
                 onClick={() => setAvailable.mutate(!consultant.isAvailable)}
               >
-                {consultant.isAvailable ? 'Pause new bookings' : 'Accept bookings again'}
+                {consultant.isAvailable ? t('Pause new bookings') : t('Accept bookings again')}
               </Button>
             )}
           </PageHeader>
 
           {consultant.verificationStatus === 'VERIFIED' && !consultant.isAvailable && (
-            <p className="rounded-lg border p-3 text-sm">New bookings are paused. Appointments you already have stay as they are.</p>
+            <p className="rounded-lg border p-3 text-sm">{t('New bookings are paused. Appointments you already have stay as they are.')}</p>
           )}
 
           {isCurrencyOff && (
             <p role="alert" className="rounded-lg border border-destructive p-3 text-sm">
-              Prices in {currency} are not offered here now, so customers cannot find or book you.{' '}
-              <Link href="/consultant/schedule#price" className="underline">
-                Choose another currency
-              </Link>
+              {t.rich('Prices in {currency} are not offered here now, so customers cannot find or book you. <1>Choose another currency</1>', [<Link href="/consultant/schedule#price" className="underline" />], { currency })}
             </p>
           )}
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard label="Upcoming" value={appointments.upcoming} hint={`${appointments.pending} waiting for payment`} />
-            <StatCard label="Appointments this month" value={appointments.thisMonth} hint={`${appointments.lastMonth} last month`} />
+            <StatCard label={t('Upcoming')} value={appointments.upcoming} hint={t('{pending} waiting for payment', { pending: appointments.pending })} />
+            <StatCard label={t('Appointments this month')} value={appointments.thisMonth} hint={t('{lastMonth} last month', { lastMonth: appointments.lastMonth })} />
             <StatCard
-              label="Paid this month, after fees"
+              label={t('Paid this month, after fees')}
               value={formatMoney(earnings.thisMonth, earnings.currency)}
-              hint={`${formatMoney(earnings.lastMonth, earnings.currency)} last month`}
+              hint={t('{lastMonth} last month', { lastMonth: formatMoney(earnings.lastMonth, earnings.currency) })}
             />
             <StatCard
-              label="Rating"
+              label={t('Rating')}
               value={consultant.ratingCount ? consultant.ratingAvg.toFixed(1) : '–'}
-              hint={`Reviews: ${consultant.ratingCount}, consultations: ${consultant.totalConsultations}`}
+              hint={t('Reviews: {ratingCount}, consultations: {totalConsultations}', { ratingCount: consultant.ratingCount, totalConsultations: consultant.totalConsultations })}
             />
           </div>
 
           <div className="grid gap-6 lg:grid-cols-3">
             <Card className="lg:col-span-2">
               <CardHeader className="flex-row items-center justify-between space-y-0">
-                <CardTitle>Next appointments</CardTitle>
+                <CardTitle>{t('Next appointments')}</CardTitle>
                 <Link href="/consultant/appointments" className="text-sm text-primary hover:underline">
-                  View all
+                  {t('View all')}
                 </Link>
               </CardHeader>
               <CardContent className="p-0">
                 <DataView query={upcoming}>
                   {({ items }) =>
                     items.length === 0 ? (
-                      <EmptyState title="No upcoming appointments">
+                      <EmptyState title={t('No upcoming appointments')}>
                         <Link href="/consultant/schedule" className={buttonVariants({ variant: 'outline', className: 'mt-3' })}>
-                          Check your hours
+                          {t('Check your hours')}
                         </Link>
                       </EmptyState>
                     ) : (
@@ -111,7 +110,7 @@ export default function ConsultantDashboardPage() {
                                   {appointment.user.firstName} {appointment.user.lastName}
                                 </p>
                                 <p className="text-sm text-muted-foreground">
-                                  {formatDateTime(appointment.scheduledAt)}, {appointment.durationMinutes} min
+                                  {t('{scheduledAt}, {durationMinutes} min', { scheduledAt: formatDateTime(appointment.scheduledAt), durationMinutes: appointment.durationMinutes })}
                                 </p>
                               </div>
                               <StatusBadge status={appointment.status} />
@@ -127,14 +126,14 @@ export default function ConsultantDashboardPage() {
 
             <Card>
               <CardHeader className="flex-row items-center justify-between space-y-0">
-                <CardTitle>Recent reviews</CardTitle>
+                <CardTitle>{t('Recent reviews')}</CardTitle>
                 <Link href="/consultant/reviews" className="text-sm text-primary hover:underline">
-                  View all
+                  {t('View all')}
                 </Link>
               </CardHeader>
               <CardContent>
                 {recentReviews.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No reviews yet.</p>
+                  <p className="text-sm text-muted-foreground">{t('No reviews yet.')}</p>
                 ) : (
                   <ul className="space-y-4">
                     {recentReviews.slice(0, 3).map((review) => (

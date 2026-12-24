@@ -16,51 +16,54 @@ import { useAction } from '@/lib/hooks/use-action';
 import { priceStep } from '@/lib/currencies';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { formatDate, formatMoney } from '@/lib/utils/format';
+import { mark } from '@/lib/i18n/translate';
+import { useT } from '@/lib/i18n/use-t';
 
 export default function EarningsPage() {
+  const t = useT();
   const [payoutFrom, setPayoutFrom] = useState<Balance | null>(null);
   const dashboard = useQuery({ queryKey: ['consultant', 'dashboard'], queryFn: consultantsApi.getDashboard });
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Earnings" description="Your share after the platform fee. It is yours once the consultation is over." />
+      <PageHeader title={t('Earnings')} description={t('Your share after the platform fee. It is yours once the consultation is over.')} />
 
       <DataView query={dashboard}>
         {({ earnings }) =>
           earnings.balances.length === 0 ? (
             <Card>
-              <EmptyState title="Nothing earned yet">Paid appointments show up here.</EmptyState>
+              <EmptyState title={t('Nothing earned yet')}>{t('Paid appointments show up here.')}</EmptyState>
             </Card>
           ) : (
             <>
               {earnings.balances.map((balance) => (
-                <section key={balance.currency} aria-label={`Balance in ${balance.currency}`} className="space-y-3">
+                <section key={balance.currency} aria-label={t('Balance in {currency}', { currency: balance.currency })} className="space-y-3">
                   <div className="flex items-center justify-between">
                     <h2 className="text-lg font-semibold">{balance.currency}</h2>
                     <Button disabled={balance.available <= 0} onClick={() => setPayoutFrom(balance)}>
-                      Request payout
+                      {t('Request payout')}
                     </Button>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <StatCard
-                      label="Available"
+                      label={t('Available')}
                       value={formatMoney(balance.available, balance.currency)}
                       hint={
                         balance.available < 0
-                          ? 'A refund came after you were paid. It comes off your next earnings.'
-                          : 'Ready to be paid out'
+                          ? t('A refund came after you were paid. It comes off your next earnings.')
+                          : t('Ready to be paid out')
                       }
                     />
                     <StatCard
-                      label="Upcoming"
+                      label={t('Upcoming')}
                       value={formatMoney(balance.upcoming, balance.currency)}
-                      hint="Paid, but the consultation is still to come"
+                      hint={t('Paid, but the consultation is still to come')}
                     />
-                    <StatCard label="Payouts in progress" value={formatMoney(balance.inPayout, balance.currency)} />
+                    <StatCard label={t('Payouts in progress')} value={formatMoney(balance.inPayout, balance.currency)} />
                     <StatCard
-                      label="Paid out"
+                      label={t('Paid out')}
                       value={formatMoney(balance.paidOut, balance.currency)}
-                      hint={`Earned in total: ${formatMoney(balance.earned, balance.currency)}`}
+                      hint={t('Earned in total: {earned}', { earned: formatMoney(balance.earned, balance.currency) })}
                     />
                   </div>
                 </section>
@@ -81,18 +84,19 @@ export default function EarningsPage() {
 }
 
 const BANK_FIELDS: Array<{ name: keyof BankDetails; label: string; pattern?: string; maxLength: number }> = [
-  { name: 'accountName', label: 'Account holder', maxLength: 120 },
-  { name: 'bankName', label: 'Bank', maxLength: 120 },
-  { name: 'accountNumber', label: 'Account number or IBAN', pattern: '[A-Za-z0-9 \\-]{4,42}', maxLength: 42 },
-  { name: 'bankCode', label: 'IFSC, SWIFT, routing or sort code', pattern: '[A-Za-z0-9 \\-]{4,20}', maxLength: 20 },
+  { name: 'accountName', label: mark('Account holder'), maxLength: 120 },
+  { name: 'bankName', label: mark('Bank'), maxLength: 120 },
+  { name: 'accountNumber', label: mark('Account number or IBAN'), pattern: '[A-Za-z0-9 \\-]{4,42}', maxLength: 42 },
+  { name: 'bankCode', label: mark('IFSC, SWIFT, routing or sort code'), pattern: '[A-Za-z0-9 \\-]{4,20}', maxLength: 20 },
 ];
 
 function PayoutForm({ balance, onDone }: { balance: Balance; onDone: () => void }) {
+  const t = useT();
   const step = priceStep(balance.currency);
   const minimum = useSiteSettings()?.currencies.find(({ code }) => code === balance.currency)?.payoutMinimum ?? step;
   const [amount, setAmount] = useState(String(balance.available));
   const [bank, setBank] = useState<BankDetails>({ accountName: '', accountNumber: '', bankName: '', bankCode: '' });
-  const request = useAction(consultantsApi.requestPayout, { success: 'Payout requested', onSuccess: onDone });
+  const request = useAction(consultantsApi.requestPayout, { success: t('Payout requested'), onSuccess: onDone });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -102,14 +106,16 @@ function PayoutForm({ balance, onDone }: { balance: Balance; onDone: () => void 
   return (
     <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
       <DialogHeader>
-        <DialogTitle>Request a payout</DialogTitle>
+        <DialogTitle>{t('Request a payout')}</DialogTitle>
         <DialogDescription>
-          {formatMoney(balance.available, balance.currency)} is available{minimum > step && `, and the smallest payout is ${formatMoney(minimum, balance.currency)}`}. We transfer it to your bank account after a check.
+          {t('{available} is available.', { available: formatMoney(balance.available, balance.currency) })}{' '}
+          {minimum > step && `${t('The smallest payout is {minimum}.', { minimum: formatMoney(minimum, balance.currency) })} `}
+          {t('We transfer it to your bank account after a check.')}
         </DialogDescription>
       </DialogHeader>
       <form onSubmit={submit} className="space-y-4">
         <div className="space-y-2">
-          <Label htmlFor="payout-amount">Amount in {balance.currency}</Label>
+          <Label htmlFor="payout-amount">{t('Amount in {currency}', { currency: balance.currency })}</Label>
           <Input
             id="payout-amount"
             type="number"
@@ -123,7 +129,7 @@ function PayoutForm({ balance, onDone }: { balance: Balance; onDone: () => void 
         </div>
         {BANK_FIELDS.map(({ name, label, pattern, maxLength }) => (
           <div key={name} className="space-y-2">
-            <Label htmlFor={name}>{label}</Label>
+            <Label htmlFor={name}>{t(label)}</Label>
             <Input
               id={name}
               required
@@ -137,10 +143,10 @@ function PayoutForm({ balance, onDone }: { balance: Balance; onDone: () => void 
         ))}
         <DialogFooter className="gap-2">
           <Button type="button" variant="outline" onClick={onDone}>
-            Back
+            {t('Back')}
           </Button>
           <Button type="submit" disabled={request.isPending}>
-            {request.isPending ? 'Sending…' : 'Request payout'}
+            {request.isPending ? t('Sending…') : t('Request payout')}
           </Button>
         </DialogFooter>
       </form>
@@ -149,6 +155,7 @@ function PayoutForm({ balance, onDone }: { balance: Balance; onDone: () => void 
 }
 
 function Payouts() {
+  const t = useT();
   const [page, setPage] = useState(1);
   const query = useQuery({
     queryKey: ['consultant', 'payouts', page],
@@ -158,15 +165,15 @@ function Payouts() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Payouts</CardTitle>
+        <CardTitle>{t('Payouts')}</CardTitle>
       </CardHeader>
       <DataView query={query}>
         {({ items, totalPages }) =>
           items.length === 0 ? (
-            <EmptyState title="No payouts yet" />
+            <EmptyState title={t('No payouts yet')} />
           ) : (
             <>
-              <DataTable head={['Requested', 'Amount', 'To', 'Status']}>
+              <DataTable head={[t('Requested'), t('Amount'), t('To'), t('Status')]}>
                 {items.map((payout) => (
                   <tr key={payout.id}>
                     <td className="whitespace-nowrap">{formatDate(payout.createdAt)}</td>
@@ -191,6 +198,7 @@ function Payouts() {
 }
 
 function Transactions() {
+  const t = useT();
   const [page, setPage] = useState(1);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -202,11 +210,11 @@ function Transactions() {
   return (
     <Card>
       <CardHeader className="flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
-        <CardTitle>Payments</CardTitle>
+        <CardTitle>{t('Payments')}</CardTitle>
         <div className="flex gap-2">
           <Input
             type="date"
-            aria-label="From date"
+            aria-label={t('From date')}
             value={fromDate}
             onChange={(event) => {
               setFromDate(event.target.value);
@@ -215,7 +223,7 @@ function Transactions() {
           />
           <Input
             type="date"
-            aria-label="To date"
+            aria-label={t('To date')}
             value={toDate}
             onChange={(event) => {
               setToDate(event.target.value);
@@ -227,10 +235,10 @@ function Transactions() {
       <DataView query={query}>
         {({ items, totalPages }) =>
           items.length === 0 ? (
-            <EmptyState title="No payments here" />
+            <EmptyState title={t('No payments here')} />
           ) : (
             <>
-              <DataTable head={['Paid', 'Customer', 'Appointment', 'Customer paid', 'Platform fee', 'Your share', 'Status']}>
+              <DataTable head={[t('Paid'), t('Customer'), t('Appointment'), t('Customer paid'), t('Platform fee'), t('Your share'), t('Status')]}>
                 {items.map((earning) => (
                   <tr key={earning.id}>
                     <td className="whitespace-nowrap">{earning.paidAt ? formatDate(earning.paidAt) : '–'}</td>

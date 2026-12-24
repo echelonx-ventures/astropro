@@ -12,7 +12,7 @@ import { API_URL } from '@/lib/api-url';
 import type { Company, Tenant, TenantChanges } from '@/lib/api/tenants';
 import type { Item } from '@/lib/api/types';
 import { useAction } from '@/lib/hooks/use-action';
-import { asTree, countryName, isAtLeast } from '@/lib/tenants';
+import { asTree, countryName, isAtLeast, languageName } from '@/lib/tenants';
 import { formatDate, humanize } from '@/lib/utils/format';
 
 const FIELDS: Array<{ key: keyof Company; label: string; type?: string; max: number }> = [
@@ -197,7 +197,7 @@ function ProposedImage({ path }: { path: string }) {
 
 export function Proposals({ tenant }: { tenant: Tenant }) {
   const decide = useAction(({ id, approve }: { id: string; approve: boolean }) => tenantsApi.decide(tenant.id, id, approve), { success: 'Saved' });
-  return tenant.proposals.map(({ id, changes, settings, createdAt }) => (
+  return tenant.proposals.map(({ id, changes, settings, texts, createdAt }) => (
     <Card key={id}>
       <CardContent className="flex flex-wrap items-end justify-between gap-4 pt-6">
         <div className="min-w-0">
@@ -216,6 +216,16 @@ export function Proposals({ tenant }: { tenant: Tenant }) {
                 <dt className="text-muted-foreground">{label}:</dt>
                 <dd className="max-h-60 min-w-0 overflow-y-auto whitespace-pre-wrap break-words">
                   {value === null ? 'Back to the standard' : type === 'image' ? <ProposedImage path={String(value)} /> : Array.isArray(value) ? <ProposedList items={value} /> : typeof value === 'boolean' ? (value ? 'On' : 'Off') : value}
+                </dd>
+              </div>
+            ))}
+            {Object.entries(texts).map(([language, lines]) => (
+              <div key={language} className="flex gap-2">
+                <dt className="text-muted-foreground">Texts in {languageName(language)}:</dt>
+                <dd className="max-h-60 min-w-0 overflow-y-auto whitespace-pre-wrap break-words">
+                  {Object.entries(lines)
+                    .map(([source, text]) => `${source}: ${text ?? 'back to the standard'}`)
+                    .join('\n')}
                 </dd>
               </div>
             ))}

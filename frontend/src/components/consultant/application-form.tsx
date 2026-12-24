@@ -17,6 +17,7 @@ import { useFields } from '@/lib/hooks/use-fields';
 import { useAction } from '@/lib/hooks/use-action';
 import { cn } from '@/lib/utils/cn';
 import { weeklyHoursProblem } from '@/lib/weekly-hours';
+import { useT } from '@/lib/i18n/use-t';
 
 const DURATIONS = [15, 30, 45, 60, 90, 120];
 const WORKING_WEEK = [1, 2, 3, 4, 5].map((dayOfWeek) => ({ dayOfWeek, startTime: '09:00', endTime: '17:00' }));
@@ -25,6 +26,7 @@ const SELECT = 'h-10 w-full rounded-md border border-input bg-background px-3 te
 
 /** Filled in once to apply, and again to correct a rejected application. */
 export function ApplicationForm({ previous, onSent }: { previous: Application | null; onSent: () => void }) {
+  const t = useT();
   const { user } = useAuth();
   const { fields, find } = useFields();
   const currencies = useSiteSettings()?.currencies ?? [];
@@ -47,13 +49,13 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
   const specialties = [...new Set([...(field?.specialties ?? []), ...form.specialties])];
   const set = (update: Partial<typeof form>) => setForm((current) => ({ ...current, ...update }));
 
-  const apply = useAction(consultantsApi.apply, { success: 'Application sent', onSuccess: onSent });
+  const apply = useAction(consultantsApi.apply, { success: t('Application sent'), onSuccess: onSent });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const found =
-      (specialties.length > 0 && form.specialties.length === 0 && 'Choose at least one specialty') ||
-      (hours.length === 0 && 'Add the hours you are available') ||
+      (specialties.length > 0 && form.specialties.length === 0 && t('Choose at least one specialty')) ||
+      (hours.length === 0 && t('Add the hours you are available')) ||
       weeklyHoursProblem(hours);
     setProblem(found || null);
     if (found) return;
@@ -72,13 +74,13 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
     <form onSubmit={submit} className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle>What you offer</CardTitle>
-          <CardDescription>Customers see this on your profile, next to your name.</CardDescription>
+          <CardTitle>{t('What you offer')}</CardTitle>
+          <CardDescription>{t('Customers see this on your profile, next to your name.')}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="domain">Field</Label>
+              <Label htmlFor="domain">{t('Field')}</Label>
               <select
                 id="domain"
                 className={SELECT}
@@ -93,7 +95,7 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
               </select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="experience">Years of experience</Label>
+              <Label htmlFor="experience">{t('Years of experience')}</Label>
               <Input
                 id="experience"
                 type="number"
@@ -107,7 +109,7 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
             </div>
           </div>
           <fieldset className="space-y-2" hidden={specialties.length === 0}>
-            <legend className="text-sm font-medium">Specialties</legend>
+            <legend className="text-sm font-medium">{t('Specialties')}</legend>
             <div className="flex flex-wrap gap-2">
               {specialties.map((name) => {
                 const isChosen = form.specialties.includes(name);
@@ -135,11 +137,11 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
             </div>
           </fieldset>
           <div className="space-y-2">
-            <Label htmlFor="tagline">Headline (optional)</Label>
+            <Label htmlFor="tagline">{t('Headline (optional)')}</Label>
             <Input id="tagline" maxLength={200} value={form.tagline} onChange={(e) => set({ tagline: e.target.value })} />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="bio">About you</Label>
+            <Label htmlFor="bio">{t('About you')}</Label>
             <Textarea
               id="bio"
               rows={6}
@@ -149,10 +151,10 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
               value={form.bio}
               onChange={(e) => set({ bio: e.target.value })}
             />
-            <p className="text-xs text-muted-foreground">Your background and how you help people, in at least 50 characters.</p>
+            <p className="text-xs text-muted-foreground">{t('Your background and how you help people, in at least 50 characters.')}</p>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="license">Licence number{field?.needsLicence ? '' : ' (optional)'}</Label>
+            <Label htmlFor="license">{field?.needsLicence ? t('Licence number') : t('Licence number (optional)')}</Label>
             <Input
               id="license"
               maxLength={100}
@@ -160,19 +162,19 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
               value={form.licenseNumber}
               onChange={(e) => set({ licenseNumber: e.target.value })}
             />
-            <p className="text-xs text-muted-foreground">Only our review team sees this.</p>
+            <p className="text-xs text-muted-foreground">{t('Only our review team sees this.')}</p>
           </div>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>Price</CardTitle>
-          <CardDescription>What a customer pays for one session. The platform fee comes off this.</CardDescription>
+          <CardTitle>{t('Price')}</CardTitle>
+          <CardDescription>{t('What a customer pays for one session. The platform fee comes off this.')}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-3">
           <div className="space-y-2">
-            <Label htmlFor="fee">Price per session</Label>
+            <Label htmlFor="fee">{t('Price per session')}</Label>
             <Input
               id="fee"
               type="number"
@@ -185,7 +187,7 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="currency">Currency</Label>
+            <Label htmlFor="currency">{t('Currency')}</Label>
             <select id="currency" className={SELECT} value={form.currency} onChange={(e) => set({ currency: e.target.value })}>
               {currencies.map(({ code }) => (
                 <option key={code} value={code}>
@@ -195,7 +197,7 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
             </select>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="duration">Session length</Label>
+            <Label htmlFor="duration">{t('Session length')}</Label>
             <select
               id="duration"
               className={SELECT}
@@ -204,7 +206,7 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
             >
               {[...new Set([...DURATIONS, form.appointmentDurationMinutes])].map((minutes) => (
                 <option key={minutes} value={minutes}>
-                  {minutes} minutes
+                  {t('{minutes} minutes', { minutes })}
                 </option>
               ))}
             </select>
@@ -214,12 +216,12 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
 
       <Card>
         <CardHeader>
-          <CardTitle>Weekly hours</CardTitle>
-          <CardDescription>Customers can book inside these hours. You can change them at any time.</CardDescription>
+          <CardTitle>{t('Weekly hours')}</CardTitle>
+          <CardDescription>{t('Customers can book inside these hours. You can change them at any time.')}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="max-w-sm space-y-2">
-            <Label htmlFor="timezone">Your timezone</Label>
+            <Label htmlFor="timezone">{t('Your timezone')}</Label>
             <TimezoneSelect id="timezone" value={form.timezone} onChange={(timezone) => set({ timezone })} />
           </div>
           <WeeklyHours value={hours} onChange={setHours} />
@@ -228,18 +230,14 @@ export function ApplicationForm({ previous, onSent }: { previous: Application | 
 
       {problem && (
         <p role="alert" className="text-sm text-destructive">
-          {problem}
+          {t.message(problem)}
         </p>
       )}
       <p className="text-sm text-muted-foreground">
-        By sending this you accept the{' '}
-        <Link href="/terms#consultants" target="_blank" className="underline">
-          terms for consultants
-        </Link>
-        .
+        {t.rich('By sending this you accept the <1>terms for consultants</1>.', [<Link href="/terms#consultants" target="_blank" className="underline" />])}
       </p>
       <Button type="submit" size="lg" disabled={apply.isPending}>
-        {apply.isPending ? 'Sending…' : previous ? 'Send again' : 'Send application'}
+        {apply.isPending ? t('Sending…') : previous ? t('Send again') : t('Send application')}
       </Button>
     </form>
   );

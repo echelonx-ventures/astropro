@@ -7,6 +7,7 @@ import { DashboardShell, type NavItem } from '@/components/layout/dashboard-shel
 import { useAuth } from '@/components/providers/auth-provider';
 import { homePathForRole } from '@/lib/constants/roles';
 import { STAFF_PAGES } from '@/lib/constants/staff-pages';
+import { SourceLanguage } from '@/lib/i18n/use-t';
 
 const NAVIGATION: NavItem[] = [
   ...STAFF_PAGES.map(({ name, path, icon }) => ({ name, href: `/admin${path}`, icon })),
@@ -36,8 +37,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     );
   }
   return (
-    <DashboardShell title="Admin" home="/admin" navigation={user.role === 'SUPER_ADMIN' ? [...NAVIGATION, ...SUPER_ADMIN_ONLY] : NAVIGATION}>
-      {children}
-    </DashboardShell>
+    <SourceLanguage>
+      <DashboardShell title="Admin" home="/admin" navigation={user.role === 'SUPER_ADMIN' ? [...NAVIGATION, ...SUPER_ADMIN_ONLY] : NAVIGATION}>
+        {children}
+      </DashboardShell>
+    </SourceLanguage>
   );
 }

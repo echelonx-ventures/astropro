@@ -10,18 +10,21 @@ import { Input } from '@/components/ui/input';
 import { consultantsApi } from '@/lib/api';
 import { useDebounced } from '@/lib/hooks/use-debounced';
 import { formatDateTime, formatMoney } from '@/lib/utils/format';
+import { mark } from '@/lib/i18n/translate';
+import { useT } from '@/lib/i18n/use-t';
 
 const VIEWS = [
-  { value: 'upcoming', label: 'Upcoming' },
-  { value: '', label: 'All' },
-  { value: 'PENDING', label: 'Waiting for payment' },
-  { value: 'CONFIRMED', label: 'Confirmed' },
-  { value: 'COMPLETED', label: 'Completed' },
-  { value: 'CANCELLED', label: 'Cancelled' },
-  { value: 'NO_SHOW', label: 'No show' },
+  { value: 'upcoming', label: mark('Upcoming') },
+  { value: '', label: mark('All') },
+  { value: 'PENDING', label: mark('Waiting for payment') },
+  { value: 'CONFIRMED', label: mark('Confirmed') },
+  { value: 'COMPLETED', label: mark('Completed') },
+  { value: 'CANCELLED', label: mark('Cancelled') },
+  { value: 'NO_SHOW', label: mark('No show') },
 ];
 
 export default function ConsultantAppointmentsPage() {
+  const t = useT();
   const [view, setView] = useState('upcoming');
   const [text, setText] = useState('');
   const [page, setPage] = useState(1);
@@ -42,12 +45,12 @@ export default function ConsultantAppointmentsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Appointments" description="Times are shown in your own timezone." />
+      <PageHeader title={t('Appointments')} description={t('Times are shown in your own timezone.')} />
       <div className="flex flex-col gap-2 sm:flex-row">
         <Input
           type="search"
-          aria-label="Search appointments"
-          placeholder="Search by name, email or reference"
+          aria-label={t('Search appointments')}
+          placeholder={t('Search by name, email or reference')}
           maxLength={100}
           value={text}
           onChange={(event) => {
@@ -56,7 +59,7 @@ export default function ConsultantAppointmentsPage() {
           }}
         />
         <FilterSelect
-          label="Show"
+          label={t('Show')}
           value={view}
           options={VIEWS}
           onChange={(value) => {
@@ -69,15 +72,15 @@ export default function ConsultantAppointmentsPage() {
         <DataView query={query}>
           {({ items, totalPages }) =>
             items.length === 0 ? (
-              <EmptyState title="No appointments here" />
+              <EmptyState title={t('No appointments here')} />
             ) : (
               <>
-                <DataTable head={['When', 'Customer', 'Reference', 'Price', 'Status', '']}>
+                <DataTable head={[t('When'), t('Customer'), t('Reference'), t('Price'), t('Status'), '']}>
                   {items.map((appointment) => (
                     <tr key={appointment.id}>
                       <td className="whitespace-nowrap">
                         {formatDateTime(appointment.scheduledAt)}
-                        <div className="text-muted-foreground">{appointment.durationMinutes} min</div>
+                        <div className="text-muted-foreground">{t('{durationMinutes} min', { durationMinutes: appointment.durationMinutes })}</div>
                       </td>
                       <td>
                         {appointment.user.firstName} {appointment.user.lastName}
@@ -93,7 +96,7 @@ export default function ConsultantAppointmentsPage() {
                           href={`/consultant/appointments/${appointment.id}`}
                           className="font-medium text-primary hover:underline"
                         >
-                          Open
+                          {t('Open')}
                         </Link>
                       </td>
                     </tr>

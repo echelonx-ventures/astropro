@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils/cn';
-import { format, startOfWeek, endOfDay, addDays, isSameDay } from 'date-fns';
+import { startOfWeek, endOfDay, addDays, isSameDay } from 'date-fns';
 import { useAuth } from '@/components/providers/auth-provider';
 import { toast } from '@/components/ui/use-toast';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -39,7 +39,8 @@ import { countryProblem } from '@/components/country-select';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
 import { useFields } from '@/lib/hooks/use-fields';
 import { Rating } from '@/components/rating';
-import { formatMoney } from '@/lib/utils/format';
+import { formatDate, formatLongDateTime, formatMoney, formatTime, formatWeekday } from '@/lib/utils/format';
+import { useT } from '@/lib/i18n/use-t';
 
 /** Monday to Sunday of the week containing `date`. */
 function getWeekDays(date: Date) {
@@ -48,6 +49,7 @@ function getWeekDays(date: Date) {
 }
 
 export default function ConsultantProfile() {
+  const t = useT();
   const params = useParams();
   const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
@@ -84,8 +86,8 @@ export default function ConsultantProfile() {
     } catch (error) {
       console.error('Failed to fetch consultant:', error);
       toast({
-        title: 'Error',
-        description: 'Failed to load consultant profile',
+        title: t('Error'),
+        description: t('Failed to load consultant profile'),
         variant: 'destructive',
       });
     } finally {
@@ -135,8 +137,8 @@ export default function ConsultantProfile() {
       });
 
       toast({
-        title: 'Success',
-        description: appointment.paymentDueAt ? 'The time is reserved for you. Pay now to confirm it.' : 'Appointment booked successfully!',
+        title: t('Success'),
+        description: appointment.paymentDueAt ? t('The time is reserved for you. Pay now to confirm it.') : t('Appointment booked successfully!'),
       });
       setShowBookingDialog(false);
       setSelectedSlot(null);
@@ -146,8 +148,8 @@ export default function ConsultantProfile() {
     } catch (error: unknown) {
       const err = error as { data?: { message?: string } };
       toast({
-        title: 'Error',
-        description: err.data?.message || 'Failed to book appointment',
+        title: t('Error'),
+        description: t.message(err.data?.message || 'Failed to book appointment'),
         variant: 'destructive',
       });
       // Someone else may have taken the slot: show what is still free.
@@ -171,21 +173,21 @@ export default function ConsultantProfile() {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <div className="text-center">
-          <h2 className="text-xl font-semibold mb-2">Consultant not found</h2>
-          <Button onClick={() => router.push('/consultants')}>Browse Consultants</Button>
+          <h2 className="text-xl font-semibold mb-2">{t('Consultant not found')}</h2>
+          <Button onClick={() => router.push('/consultants')}>{t('Browse Consultants')}</Button>
         </div>
       </div>
     );
   }
 
   const field = find(consultant.domain);
-  const fromHere = user ? countryProblem(user.country, served) : null;
+  const fromHere = user ? countryProblem(user.country, served, t) : null;
   const questions = field?.questions ?? [];
   const hasAnswered = questions.every((_, index) => answers[index]?.trim());
   const price = formatMoney(consultant.consultationFee, consultant.currency);
   const selectedDateTime = selectedSlot
-    ? format(new Date(selectedSlot.start), "EEEE, MMMM d, yyyy 'at' h:mm a")
-    : 'Not selected';
+    ? formatLongDateTime(selectedSlot.start)
+    : t('Not selected');
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -195,7 +197,7 @@ export default function ConsultantProfile() {
         <div className="w-full">
           <div className="mb-8">
             <Link href="/consultants" className="text-sm text-muted-foreground hover:underline mb-4 inline-block">
-              ← Back to Consultants
+              {t('← Back to Consultants')}
             </Link>
             <div className="flex flex-col md:flex-row gap-8">
               <Avatar className="h-32 w-32 flex-shrink-0">
@@ -211,11 +213,11 @@ export default function ConsultantProfile() {
                   {consultant.verificationStatus === 'VERIFIED' && (
                     <Badge variant="success" className="flex items-center gap-1">
                       <Shield className="h-3 w-3" />
-                      Verified
+                      {t('Verified')}
                     </Badge>
                   )}
                   {consultant.verificationStatus === 'PENDING' && (
-                    <Badge variant="warning">Pending Verification</Badge>
+                    <Badge variant="warning">{t('Pending Verification')}</Badge>
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-6 text-sm text-muted-foreground mb-4">
@@ -225,10 +227,10 @@ export default function ConsultantProfile() {
                     <span>{consultant.timezone}</span>
                   </div>
                   <div className="flex items-center gap-1">
-                    <span>{price} / {consultant.appointmentDurationMinutes} min session</span>
+                    <span>{t('{price} / {appointmentDurationMinutes} min session', { price, appointmentDurationMinutes: consultant.appointmentDurationMinutes })}</span>
                   </div>
                 </div>
-                <p className="text-muted-foreground">{consultant.bio || 'No description available'}</p>
+                <p className="text-muted-foreground">{consultant.bio || t('No description available')}</p>
                 {field?.disclaimer && <p className="mt-4 whitespace-pre-wrap rounded-md border p-3 text-sm">{field.disclaimer}</p>}
               </div>
             </div>
@@ -236,45 +238,45 @@ export default function ConsultantProfile() {
 
           <Tabs defaultValue="about" className="w-full">
             <TabsList className="grid w-full grid-cols-4">
-              <TabsTrigger value="about">About</TabsTrigger>
-              <TabsTrigger value="schedule">Schedule</TabsTrigger>
-              <TabsTrigger value="specialties">Specialties</TabsTrigger>
-              <TabsTrigger value="reviews">Reviews</TabsTrigger>
+              <TabsTrigger value="about">{t('About')}</TabsTrigger>
+              <TabsTrigger value="schedule">{t('Schedule')}</TabsTrigger>
+              <TabsTrigger value="specialties">{t('Specialties')}</TabsTrigger>
+              <TabsTrigger value="reviews">{t('Reviews')}</TabsTrigger>
             </TabsList>
 
             <TabsContent value="about" className="mt-6">
               <div className="grid gap-6 md:grid-cols-2">
                 <Card>
                   <CardHeader>
-                    <CardTitle>About</CardTitle>
+                    <CardTitle>{t('About')}</CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <p className="text-muted-foreground">{consultant.bio || 'No description available'}</p>
+                    <p className="text-muted-foreground">{consultant.bio || t('No description available')}</p>
                   </CardContent>
                 </Card>
                 <Card>
                   <CardHeader>
-                    <CardTitle>Details</CardTitle>
+                    <CardTitle>{t('Details')}</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="flex items-center gap-3">
                       <Clock className="h-5 w-5 text-muted-foreground" />
                       <div>
-                        <p className="text-sm text-muted-foreground">Experience</p>
-                        <p>{consultant.yearsOfExperience != null ? `${consultant.yearsOfExperience} years` : 'Not specified'}</p>
+                        <p className="text-sm text-muted-foreground">{t('Experience')}</p>
+                        <p>{consultant.yearsOfExperience != null ? t('{yearsOfExperience} years', { yearsOfExperience: consultant.yearsOfExperience }) : t('Not specified')}</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
                       <MapPin className="h-5 w-5 text-muted-foreground" />
                       <div>
-                        <p className="text-sm text-muted-foreground">Timezone</p>
+                        <p className="text-sm text-muted-foreground">{t('Timezone')}</p>
                         <p>{consultant.timezone}</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
                       <Award className="h-5 w-5 text-muted-foreground" />
                       <div>
-                        <p className="text-sm text-muted-foreground">Rating</p>
+                        <p className="text-sm text-muted-foreground">{t('Rating')}</p>
                         <Rating average={consultant.ratingAvg} count={consultant.ratingCount} />
                       </div>
                     </div>
@@ -288,15 +290,15 @@ export default function ConsultantProfile() {
                 <div className="lg:col-span-2">
                   <Card>
                     <CardHeader className="flex flex-row items-center justify-between">
-                      <CardTitle>Available Slots</CardTitle>
+                      <CardTitle>{t('Available Slots')}</CardTitle>
                       <div className="flex items-center gap-2">
-                        <Button variant="outline" size="sm" aria-label="Previous week" disabled={weekDays[0] <= new Date()} onClick={() => setCurrentWeek(addDays(currentWeek, -7))}>
+                        <Button variant="outline" size="sm" aria-label={t('Previous week')} disabled={weekDays[0] <= new Date()} onClick={() => setCurrentWeek(addDays(currentWeek, -7))}>
                           <ChevronLeft className="h-4 w-4" />
                         </Button>
                         <span className="text-sm font-medium">
-                          {format(weekDays[0], 'MMM d')} - {format(weekDays[6], 'MMM d, yyyy')}
+                          {formatDate(weekDays[0])} - {formatDate(weekDays[6])}
                         </span>
-                        <Button variant="outline" size="sm" aria-label="Next week" onClick={() => setCurrentWeek(addDays(currentWeek, 7))}>
+                        <Button variant="outline" size="sm" aria-label={t('Next week')} onClick={() => setCurrentWeek(addDays(currentWeek, 7))}>
                           <ChevronRight className="h-4 w-4" />
                         </Button>
                       </div>
@@ -304,9 +306,9 @@ export default function ConsultantProfile() {
                     <CardContent>
                       {slotsState === 'error' ? (
                         <div className="py-8 text-center">
-                          <p className="mb-3 text-muted-foreground">Could not load available times.</p>
+                          <p className="mb-3 text-muted-foreground">{t('Could not load available times.')}</p>
                           <Button variant="outline" size="sm" onClick={fetchAvailability}>
-                            Try again
+                            {t('Try again')}
                           </Button>
                         </div>
                       ) : slotsState === 'loading' ? (
@@ -316,14 +318,14 @@ export default function ConsultantProfile() {
                       ) : (
                         <div className="space-y-4">
                           {slots.length === 0 && (
-                            <p className="py-8 text-center text-muted-foreground">No available times this week.</p>
+                            <p className="py-8 text-center text-muted-foreground">{t('No available times this week.')}</p>
                           )}
                           {weekDays.map((day) => {
                             const daySlots = slots.filter((slot) => isSameDay(new Date(slot.start), day));
                             if (daySlots.length === 0) return null;
                             return (
                               <div key={day.toISOString()}>
-                                <h4 className="mb-2 text-sm font-medium">{format(day, 'EEEE, MMM d')}</h4>
+                                <h4 className="mb-2 text-sm font-medium">{formatWeekday(day)}</h4>
                                 <div className="flex flex-wrap gap-2">
                                   {daySlots.map((slot) => (
                                     <Button
@@ -334,7 +336,7 @@ export default function ConsultantProfile() {
                                       aria-pressed={selectedSlot?.start === slot.start}
                                       onClick={() => setSelectedSlot(slot)}
                                     >
-                                      {format(new Date(slot.start), 'h:mm a')}
+                                      {formatTime(slot.start)}
                                     </Button>
                                   ))}
                                 </div>
@@ -342,7 +344,7 @@ export default function ConsultantProfile() {
                             );
                           })}
                           <p className="text-xs text-muted-foreground">
-                            Times are shown in your timezone ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
+                            {t('Times are shown in your timezone ({timeZone}).', { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })}
                           </p>
                         </div>
                       )}
@@ -352,19 +354,19 @@ export default function ConsultantProfile() {
 
                 <Card>
                   <CardHeader>
-                    <CardTitle>Book Appointment</CardTitle>
+                    <CardTitle>{t('Book Appointment')}</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-2">
-                      <Label>Selected time</Label>
+                      <Label>{t('Selected time')}</Label>
                       <p className="font-medium">{selectedDateTime}</p>
                     </div>
                     <div className="space-y-2">
-                      <Label>Duration</Label>
-                      <p className="font-medium">{consultant.appointmentDurationMinutes} minutes</p>
+                      <Label>{t('Duration')}</Label>
+                      <p className="font-medium">{t('{appointmentDurationMinutes} minutes', { appointmentDurationMinutes: consultant.appointmentDurationMinutes })}</p>
                     </div>
                     <div className="space-y-2">
-                      <Label>Price</Label>
+                      <Label>{t('Price')}</Label>
                       <p className="text-2xl font-bold text-primary">{price}</p>
                     </div>
                     <Button
@@ -372,21 +374,19 @@ export default function ConsultantProfile() {
                       onClick={() => setShowBookingDialog(true)}
                       disabled={!selectedSlot || !user || field?.booking === false || fromHere !== null}
                     >
-                      {field?.booking === false ? 'Not bookable at the moment' : user ? 'Proceed to Booking' : 'Sign in to Book'}
+                      {field?.booking === false ? t('Not bookable at the moment') : user ? t('Proceed to Booking') : t('Sign in to Book')}
                     </Button>
                     {fromHere && (
                       <p className="text-center text-sm text-muted-foreground">
                         {fromHere}{' '}
                         <Link href="/settings" className="underline">
-                          Settings
+                          {t('Settings')}
                         </Link>
                       </p>
                     )}
                     {!user && (
                       <p className="text-center text-sm text-muted-foreground">
-                        <Link href={`/login?callbackUrl=/consultants/${consultantId}`} className="underline">
-                          Sign in
-                        </Link> or <Link href={`/register?callbackUrl=/consultants/${consultantId}`} className="underline"> create an account </Link> to book
+                        {t.rich('<1>Sign in</1> or <2>create an account</2> to book', [<Link href={`/login?callbackUrl=/consultants/${consultantId}`} className="underline" />, <Link href={`/register?callbackUrl=/consultants/${consultantId}`} className="underline" />])}
                       </p>
                     )}
                   </CardContent>
@@ -397,12 +397,12 @@ export default function ConsultantProfile() {
             <TabsContent value="specialties" className="mt-6">
               <Card>
                 <CardHeader>
-                  <CardTitle>Areas of Expertise</CardTitle>
+                  <CardTitle>{t('Areas of Expertise')}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="flex flex-wrap gap-2">
                     {consultant.specialties.map((specialty) => (
-                      <Badge key={specialty} variant="secondary">{specialty}</Badge>
+                      <Badge key={specialty} variant="secondary">{t(specialty)}</Badge>
                     ))}
                   </div>
                 </CardContent>
@@ -413,9 +413,9 @@ export default function ConsultantProfile() {
               <Card>
                 <CardContent className="py-12 text-center">
                   <MessageSquare className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-                  <h3 className="text-lg font-semibold mb-2">Reviews coming soon</h3>
+                  <h3 className="text-lg font-semibold mb-2">{t('Reviews coming soon')}</h3>
                   <p className="text-muted-foreground">
-                    Consultant reviews and ratings will be displayed here
+                    {t('Consultant reviews and ratings will be displayed here')}
                   </p>
                 </CardContent>
               </Card>
@@ -428,29 +428,29 @@ export default function ConsultantProfile() {
         <Dialog open={showBookingDialog} onOpenChange={setShowBookingDialog}>
           <DialogContent className="max-w-md">
             <DialogHeader>
-              <DialogTitle>Confirm Booking</DialogTitle>
+              <DialogTitle>{t('Confirm Booking')}</DialogTitle>
             </DialogHeader>
             <div className="space-y-4 py-4">
               <div className="space-y-2">
-                <Label>Consultant</Label>
+                <Label>{t('Consultant')}</Label>
                 <p className="font-medium">{consultant.displayName}</p>
               </div>
               <div className="space-y-2">
-                <Label>Date & Time</Label>
+                <Label>{t('Date & Time')}</Label>
                 <p className="font-medium">{selectedDateTime}</p>
               </div>
               <div className="space-y-2">
-                <Label>Duration</Label>
-                <p className="font-medium">{consultant.appointmentDurationMinutes} minutes</p>
+                <Label>{t('Duration')}</Label>
+                <p className="font-medium">{t('{appointmentDurationMinutes} minutes', { appointmentDurationMinutes: consultant.appointmentDurationMinutes })}</p>
               </div>
               <div className="space-y-2">
-                <Label>Price</Label>
+                <Label>{t('Price')}</Label>
                 <p className="text-2xl font-bold text-primary">{price}</p>
               </div>
               {field?.disclaimer && <p className="whitespace-pre-wrap rounded-md border p-3 text-sm">{field.disclaimer}</p>}
               {questions.map((question, index) => (
                 <div key={question} className="space-y-2">
-                  <Label htmlFor={`question-${index}`}>{question}</Label>
+                  <Label htmlFor={`question-${index}`}>{t(question)}</Label>
                   <Textarea
                     id={`question-${index}`}
                     rows={2}
@@ -461,29 +461,25 @@ export default function ConsultantProfile() {
                 </div>
               ))}
               <div className="space-y-2">
-                <Label htmlFor="notes">Notes (optional)</Label>
+                <Label htmlFor="notes">{t('Notes (optional)')}</Label>
                 <Textarea
                   id="notes"
-                  placeholder="Any specific topics or questions..."
+                  placeholder={t('Any specific topics or questions...')}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   rows={3}
                 />
               </div>
               <p className="text-sm text-muted-foreground">
-                Full refund if you cancel at least {consultant.cancellationPolicyHours ?? 24} hours before the start, none after
-                that.{' '}
-                <Link href="/refunds" target="_blank" className="underline">
-                  Refund policy
-                </Link>
+                {t.rich('Full refund if you cancel at least {hours} hours before the start, none after that. <1>Refund policy</1>', [<Link href="/refunds" target="_blank" className="underline" />], { hours: consultant.cancellationPolicyHours ?? 24 })}
               </p>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowBookingDialog(false)}>
-                Cancel
+                {t('Cancel')}
               </Button>
               <Button onClick={handleBooking} disabled={isBooking || !hasAnswered}>
-                {isBooking ? 'Booking...' : 'Confirm Booking'}
+                {isBooking ? t('Booking...') : t('Confirm Booking')}
               </Button>
             </DialogFooter>
           </DialogContent>

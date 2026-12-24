@@ -1,11 +1,43 @@
-import { format } from 'date-fns';
+import { SOURCE_LANGUAGE } from '@/lib/i18n/translate';
 
-export function formatMoney(amount: number | string, currency: string): string {
-  return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(Number(amount));
+/**
+ * How this page writes dates and amounts: in its language, and as in the
+ * country of the browser where that speaks it (en-IN rather than en).
+ */
+function pageLocale(): string {
+  if (typeof document === 'undefined') return SOURCE_LANGUAGE;
+  const language = document.documentElement.lang || SOURCE_LANGUAGE;
+  return navigator.languages?.find((item) => item.split('-')[0] === language.split('-')[0]) ?? language;
 }
 
-export const formatDate = (value: string) => format(new Date(value), 'MMM d, yyyy');
-export const formatDateTime = (value: string) => format(new Date(value), 'MMM d, yyyy, h:mm a');
+const dates = new Map<string, Intl.DateTimeFormat>();
+function write(value: string | Date, options: Intl.DateTimeFormatOptions): string {
+  const locale = pageLocale();
+  const key = locale + JSON.stringify(options);
+  if (!dates.has(key)) dates.set(key, new Intl.DateTimeFormat(locale, options));
+  return dates.get(key)!.format(new Date(value));
+}
+
+export function formatMoney(amount: number | string, currency: string): string {
+  return new Intl.NumberFormat(pageLocale(), { style: 'currency', currency }).format(Number(amount));
+}
+
+/** 24 Dec 2026 */
+export const formatDate = (value: string | Date) => write(value, { dateStyle: 'medium' });
+export const formatTime = (value: string | Date) => write(value, { timeStyle: 'short' });
+export const formatDateTime = (value: string | Date) => write(value, { dateStyle: 'medium', timeStyle: 'short' });
+/** Thursday, 24 December 2026 at 5:30 pm */
+export const formatLongDateTime = (value: string | Date) => write(value, { dateStyle: 'full', timeStyle: 'short' });
+/** Thursday 24 Dec */
+export const formatWeekday = (value: string | Date) => write(value, { weekday: 'long', month: 'short', day: 'numeric' });
+
+const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [['year', 31_536_000], ['month', 2_592_000], ['week', 604_800], ['day', 86_400], ['hour', 3_600], ['minute', 60]];
+/** 5 minutes ago */
+export function formatAgo(value: string | Date): string {
+  const seconds = (new Date(value).getTime() - Date.now()) / 1000;
+  const [unit, size] = UNITS.find(([, length]) => Math.abs(seconds) >= length) ?? ['minute', 60];
+  return new Intl.RelativeTimeFormat(pageLocale(), { numeric: 'auto' }).format(Math.round(seconds / size), unit);
+}
 
 /** NO_SHOW -> No show */
 export function humanize(value: string): string {

@@ -9,7 +9,8 @@ import { EmailProvider } from '../notifications/providers/channel.providers';
 import { CreateTenantDto, InviteDto, SetPermissionDto, UpdateTenantDto } from './dto';
 import { Area, AreaId, AREAS, findArea, isAtLeast, Limits, NOTHING, readLimits, reasonAgainst } from './permissions';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
-import { type Currency, Field, PRESETS } from '../platform-settings/starter-data';
+import { LANGUAGES } from '../../common/languages';
+import { type Currency, Field, type Language, PRESETS } from '../platform-settings/starter-data';
 import { isOn } from '../platform-settings/lists';
 import { isCountry } from '../../common/countries';
 import { AREA_GROUPS, groupOf, SETTINGS } from '../platform-settings/settings-catalog';
@@ -19,7 +20,7 @@ import { MAIN_TENANT_ID } from '../../database/tenant-scope';
 import { Access, Actor, permissionOf, TenantAccessService, VISIT, VISIT_HOURS } from './tenant-access.service';
 
 type Db = Prisma.TransactionClient;
-type Changes = Pick<UpdateTenantDto, 'name' | 'company' | 'countries' | 'settings'>;
+type Changes = Pick<UpdateTenantDto, 'name' | 'company' | 'countries' | 'settings' | 'texts'>;
 
 /** Any fixed number: everything that changes the tree or a permission waits for its turn. */
 const TREE_LOCK = 7_310_001;
@@ -144,9 +145,9 @@ export class TenantsService {
       proposals: full.proposals
         .filter(({ proposedBy }) => access.managesFromAbove || proposedBy === actor.id)
         .map(({ id, changes, createdAt }) => {
-          const { settings = {}, ...others } = changes as Changes;
+          const { settings = {}, texts = {}, ...others } = changes as Changes;
           const readable = Object.entries(settings).map(([key, value]) => ({ label: SETTINGS.get(key)?.label ?? key, type: SETTINGS.get(key)?.type ?? 'text', value }));
-          return { id, changes: others, settings: readable, createdAt };
+          return { id, changes: others, settings: readable, texts, createdAt };
         }),
       missing: this.missingToGoLive(full),
     };
@@ -372,6 +373,14 @@ export class TenantsService {
     return this.settings.describeAreas(tenantId, AREA_GROUPS.filter(({ area }) => access.can(area!).level !== 'HIDDEN'));
   }
 
+  /** Its own words in one language, and those of the platform that count without them. */
+  async listTexts(actor: Actor, tenantId: string, language: string) {
+    const access = await this.access.open(actor, tenantId);
+    access.require('languages', 'VIEW');
+    if (!LANGUAGES.includes(language)) throw new NotFoundException('There is no such language');
+    return this.settings.textsOf(tenantId, language);
+  }
+
   /** Checked for viruses and stored like a profile picture. It is shown once a setting with it is saved. */
   async addPicture(actor: Actor, tenantId: string, file: Buffer) {
     const access = await this.access.open(actor, tenantId);
@@ -403,18 +412,18 @@ export class TenantsService {
   }
 
   private areasOf(changes: Changes): AreaId[] {
-    const { name, company, countries } = changes;
+    const { name, company, countries, texts } = changes;
     const areas = this.settingChanges(changes).map(({ setting }) => groupOf(setting).area!);
-    return [...new Set([...(name !== undefined || company ? (['company'] as const) : []), ...(countries ? (['countries'] as const) : []), ...areas])];
+    return [...new Set([...(name !== undefined || company ? (['company'] as const) : []), ...(countries ? (['countries'] as const) : []), ...(texts ? (['languages'] as const) : []), ...areas])];
   }
 
   /** As the history shows it: with labels, and without long texts. */
   private forLog(changes: Changes) {
-    const { settings: _settings, ...rest } = changes;
-    return { ...rest, ...Object.fromEntries(this.settingChanges(changes).map(({ setting, value }) => [setting.label, this.settings.toLog(setting, value)])) };
+    const { settings: _settings, texts, ...rest } = changes;
+    return { ...rest, ...(texts && this.settings.textsToLog(texts)), ...Object.fromEntries(this.settingChanges(changes).map(({ setting, value }) => [setting.label, this.settings.toLog(setting, value)])) };
   }
 
-  private readChanges(access: Access, { name, company, countries, settings }: Changes): Changes {
+  private readChanges(access: Access, { name, company, countries, settings, texts }: Changes): Changes {
     if (countries) {
       const wrong = countries.filter((code) => !isCountry(code));
       if (wrong.length) throw new BadRequestException(`Not a country code: ${wrong.join(', ')}`);
@@ -440,21 +449,29 @@ export class TenantsService {
       const outside = currencies.filter((currency) => isOn(currency) && !allowedCurrencies.includes(currency.code)).map(({ code }) => code);
       if (outside.length) throw new ForbiddenException(`Not allowed for this tenant: ${outside.join(', ')}`);
     }
+    const { allowed: allowedLanguages } = permissionOf(access.chain, 'languages').limits;
+    const languages = checked.find(({ setting }) => setting.key === 'languages.list')?.value as Language[] | null | undefined;
+    if (Array.isArray(allowedLanguages) && languages) {
+      const outside = languages.filter((language) => isOn(language) && !allowedLanguages.includes(language.code)).map(({ code }) => code);
+      if (outside.length) throw new ForbiddenException(`Not allowed for this tenant: ${outside.join(', ')}`);
+    }
     const given = company && Object.fromEntries(Object.entries(company).filter(([, value]) => value !== undefined));
     return {
       ...(name !== undefined && { name }),
       ...(given && Object.keys(given).length && { company: given }),
       ...(countries && { countries: [...new Set(countries)].sort() }),
       ...(checked.length && { settings: Object.fromEntries(checked.map(({ setting, value }) => [setting.key, value])) }),
+      ...(texts && Object.keys(texts).length && { texts: this.settings.checkTexts(texts) }),
     };
   }
 
   private async apply(db: Db, actor: Actor, tenant: Tenant, changes: Changes, proposedBy?: string) {
     const before = tenant.company as Record<string, unknown>;
-    const { settings: _settings, ...details } = changes;
+    const { settings: _settings, texts, ...details } = changes;
     const settings = this.settingChanges(changes);
     const saved = settings.length ? await this.settings.savedForLog(db, tenant.id, settings) : new Map<string, unknown>();
     const old = {
+      ...(texts && (await this.settings.savedTextsForLog(db, tenant.id, texts))),
       ...Object.fromEntries(settings.map(({ setting: { key, label } }) => [label, saved.get(key) ?? null])),
       ...(changes.name !== undefined && { name: tenant.name }),
       ...(changes.company && { company: Object.fromEntries(Object.keys(changes.company).map((key) => [key, before[key] ?? null])) }),
@@ -465,6 +482,7 @@ export class TenantsService {
       data: { ...details, ...(changes.company && { company: { ...before, ...changes.company } as Prisma.InputJsonValue }) } as Prisma.TenantUpdateInput,
     });
     await this.settings.saveTenant(db, tenant.id, settings);
+    if (texts) await this.settings.saveTexts(db, tenant.id, texts);
     await this.log(db, actor, tenant.id, 'TENANT_CHANGED', old, { ...this.forLog(changes), ...(proposedBy && { proposedBy }) });
   }
 

@@ -56,6 +56,8 @@ export interface Site {
   currencies: Array<{ code: string; countries?: string[]; payoutMinimum?: number }>;
   /** Where customers can book from. None: everywhere. */
   countries: string[];
+  /** Codes such as hi; the first one is the default. */
+  languages: string[];
   sections: SiteSection[];
   menu: SiteLink[];
   footer: SiteLink[];

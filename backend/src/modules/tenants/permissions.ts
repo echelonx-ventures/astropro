@@ -1,5 +1,6 @@
 import type { PermissionLevel } from '@prisma/client';
 import { isCountry } from '../../common/countries';
+import { LANGUAGES } from '../../common/languages';
 import { CURRENCIES } from '../payments/money';
 
 /**
@@ -24,7 +25,7 @@ export interface LimitDefinition {
   /** list: only these. max: at most this number. */
   kind: 'list' | 'max';
   /** What a list has in it. */
-  of?: 'countries' | 'currencies';
+  of?: 'countries' | 'currencies' | 'languages';
   /** All there are, where the website does not know them. */
   options?: string[];
 }
@@ -102,6 +103,13 @@ export const AREAS = [
     description: 'What prices can be in, with the smallest payout and the default for each country',
     levels: LEVELS,
     limits: [{ key: 'allowed', label: 'Only these currencies', kind: 'list', of: 'currencies', options: CURRENCIES }],
+  },
+  {
+    id: 'languages',
+    label: 'Languages',
+    description: 'Which languages visitors can choose, and the words of every text',
+    levels: LEVELS,
+    limits: [{ key: 'allowed', label: 'Only these languages', kind: 'list', of: 'languages', options: LANGUAGES }],
   },
   {
     id: 'staff',
@@ -258,7 +266,7 @@ export function readLimits(area: Area, input: Record<string, unknown>): { limits
       }
       limits[key] = value;
     } else {
-      const isKnown = (item: unknown) => typeof item === 'string' && (definition.of === 'currencies' ? CURRENCIES.includes(item) : isCountry(item));
+      const isKnown = (item: unknown) => typeof item === 'string' && (definition.options?.includes(item) ?? isCountry(item));
       if (!Array.isArray(value) || value.length > 300 || !value.every(isKnown)) {
         return { error: `"${definition.label}" has to be a list of official codes` };
       }

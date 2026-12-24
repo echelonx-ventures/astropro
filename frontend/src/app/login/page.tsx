@@ -8,17 +8,21 @@ import { authApi } from '@/lib/api/auth';
 import { homePathForRole, safeCallbackUrl } from '@/lib/constants/roles';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
+import { mark } from '@/lib/i18n/translate';
+import { useT } from '@/lib/i18n/use-t';
+import { LanguageSwitch } from '@/components/language-switch';
 
 const OAUTH_ERRORS: Record<string, string> = {
-  oauth_failed: 'Google sign-in did not complete. Please try again or use your email and password.',
-  oauth_unavailable: 'Google sign-in is not available. Please use your email and password.',
-  oauth_unverified: 'Google has not verified your email address, so it cannot be used to sign in.',
+  oauth_failed: mark('Google sign-in did not complete. Please try again or use your email and password.'),
+  oauth_unavailable: mark('Google sign-in is not available. Please use your email and password.'),
+  oauth_unverified: mark('Google has not verified your email address, so it cannot be used to sign in.'),
   oauth_link_required:
-    'You already have an account with this email. Sign in with your password (or use "Forgot password"), then connect Google in Settings.',
-  account_inactive: 'This account is not active. Please contact support.',
+    mark('You already have an account with this email. Sign in with your password (or use "Forgot password"), then connect Google in Settings.'),
+  account_inactive: mark('This account is not active. Please contact support.'),
 };
 
 function LoginForm() {
+  const t = useT();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { refreshUser } = useAuth();
@@ -53,7 +57,7 @@ function LoginForm() {
       router.replace(target);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed');
+      setError(t.message(err instanceof Error ? err.message : 'Login failed'));
     } finally {
       setLoading(false);
     }
@@ -62,14 +66,15 @@ function LoginForm() {
   return (
     <div className="flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-sm space-y-6">
+        <LanguageSwitch className="flex justify-end" />
         <div className="space-y-2 text-center">
           <h1 className="text-2xl font-semibold">
-            {needsTwoFactor ? 'Two-factor verification' : 'Welcome back'}
+            {needsTwoFactor ? t('Two-factor verification') : t('Welcome back')}
           </h1>
           <p className="text-sm text-muted-foreground">
             {needsTwoFactor
-              ? 'Enter the 6-digit code from your authenticator app, or one of your backup codes.'
-              : 'Sign in to manage your appointments and consultations.'}
+              ? t('Enter the 6-digit code from your authenticator app, or one of your backup codes.')
+              : t('Sign in to manage your appointments and consultations.')}
           </p>
         </div>
 
@@ -98,19 +103,11 @@ function LoginForm() {
                   d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
                 />
               </svg>
-              Continue with Google
+              {t('Continue with Google')}
             </button>
             {/* The first Google sign-in creates an account, and records this consent. */}
             <p className="text-center text-xs text-muted-foreground">
-              If you are new here, continuing means you are at least 18 and accept the{' '}
-              <Link href="/terms" target="_blank" className="underline">
-                Terms
-              </Link>{' '}
-              and{' '}
-              <Link href="/privacy" target="_blank" className="underline">
-                Privacy Policy
-              </Link>
-              .
+              {t.rich('If you are new here, continuing means you are at least 18 and accept the <1>Terms</1> and <2>Privacy Policy</2>.', [<Link href="/terms" target="_blank" className="underline" />, <Link href="/privacy" target="_blank" className="underline" />])}
             </p>
 
             <div className="relative">
@@ -118,7 +115,7 @@ function LoginForm() {
                 <span className="w-full border-t" />
               </div>
               <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-background px-2 text-muted-foreground">Or continue with email</span>
+                <span className="bg-background px-2 text-muted-foreground">{t('Or continue with email')}</span>
               </div>
             </div>
           </>
@@ -127,14 +124,14 @@ function LoginForm() {
         <form className="space-y-4" onSubmit={handleSubmit}>
           {error && (
             <div role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-              {error}
+              {t.message(error)}
             </div>
           )}
 
           {needsTwoFactor ? (
             <div className="space-y-2">
               <label htmlFor="twoFactorCode" className="text-sm font-medium">
-                Verification code
+                {t('Verification code')}
               </label>
               <input
                 id="twoFactorCode"
@@ -152,7 +149,7 @@ function LoginForm() {
             <>
               <div className="space-y-2">
                 <label htmlFor="email" className="text-sm font-medium">
-                  Email
+                  {t('Email')}
                 </label>
                 <input
                   id="email"
@@ -167,7 +164,7 @@ function LoginForm() {
               </div>
               <div className="space-y-2">
                 <label htmlFor="password" className="text-sm font-medium">
-                  Password
+                  {t('Password')}
                 </label>
                 <input
                   id="password"
@@ -188,7 +185,7 @@ function LoginForm() {
             disabled={loading}
             className="h-10 w-full rounded-md bg-primary text-sm font-medium text-primary-foreground disabled:opacity-50"
           >
-            {loading ? 'Signing in…' : needsTwoFactor ? 'Verify and sign in' : 'Sign in'}
+            {loading ? t('Signing in…') : needsTwoFactor ? t('Verify and sign in') : t('Sign in')}
           </button>
 
           {needsTwoFactor && (
@@ -201,7 +198,7 @@ function LoginForm() {
               }}
               className="w-full text-center text-sm text-muted-foreground underline"
             >
-              Use a different account
+              {t('Use a different account')}
             </button>
           )}
         </form>
@@ -209,17 +206,11 @@ function LoginForm() {
         {!needsTwoFactor && (
           <>
             <p className="text-center text-sm text-muted-foreground">
-              No account yet?{' '}
-              <Link href="/register" className="underline">
-                Create one
-              </Link>
+              {t.rich('No account yet? <1>Create one</1>', [<Link href="/register" className="underline" />])}
             </p>
 
             <p className="text-center text-sm text-muted-foreground">
-              Forgot password?{' '}
-              <Link href="/forgot-password" className="underline">
-                Reset it
-              </Link>
+              {t.rich('Forgot password? <1>Reset it</1>', [<Link href="/forgot-password" className="underline" />])}
             </p>
           </>
         )}

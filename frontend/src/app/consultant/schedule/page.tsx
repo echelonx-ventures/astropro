@@ -15,6 +15,7 @@ import type { AvailabilityException, AvailabilityWindow } from '@/lib/api/types'
 import { useAction } from '@/lib/hooks/use-action';
 import { formatDate } from '@/lib/utils/format';
 import { weeklyHoursProblem } from '@/lib/weekly-hours';
+import { useT } from '@/lib/i18n/use-t';
 
 interface Schedule {
   timezone: string;
@@ -35,6 +36,7 @@ export default function SchedulePage() {
 }
 
 function Editor({ saved }: { saved: Schedule }) {
+  const t = useT();
   const [timezone, setTimezone] = useState(saved.timezone);
   const [hours, setHours] = useState(saved.availability);
   const [exceptions, setExceptions] = useState(saved.exceptions);
@@ -54,33 +56,33 @@ function Editor({ saved }: { saved: Schedule }) {
         })),
         exceptions,
       }),
-    { success: 'Schedule saved' },
+    { success: t('Schedule saved') },
   );
   const isChanged = JSON.stringify({ timezone, hours, exceptions }) !==
     JSON.stringify({ timezone: saved.timezone, hours: saved.availability, exceptions: saved.exceptions });
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Schedule and price" description="Changes here do not move appointments that are already booked.">
-        {isChanged && <span className="text-sm text-muted-foreground">Not saved yet</span>}
+      <PageHeader title={t('Schedule and price')} description={t('Changes here do not move appointments that are already booked.')}>
+        {isChanged && <span className="text-sm text-muted-foreground">{t('Not saved yet')}</span>}
         <Button disabled={!isChanged || problem !== null || save.isPending} onClick={() => save.mutate(undefined)}>
-          {save.isPending ? 'Saving…' : 'Save schedule'}
+          {save.isPending ? t('Saving…') : t('Save schedule')}
         </Button>
       </PageHeader>
       {problem && (
         <p role="alert" className="text-sm text-destructive">
-          {problem}
+          {t.message(problem)}
         </p>
       )}
 
       <Card>
         <CardHeader>
-          <CardTitle>Weekly hours</CardTitle>
-          <CardDescription>Customers see these hours in their own timezone.</CardDescription>
+          <CardTitle>{t('Weekly hours')}</CardTitle>
+          <CardDescription>{t('Customers see these hours in their own timezone.')}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="max-w-sm space-y-2">
-            <Label htmlFor="timezone">Your timezone</Label>
+            <Label htmlFor="timezone">{t('Your timezone')}</Label>
             <TimezoneSelect id="timezone" value={timezone} onChange={setTimezone} />
           </div>
           <WeeklyHours value={hours} onChange={setHours} />
@@ -89,8 +91,8 @@ function Editor({ saved }: { saved: Schedule }) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Days off</CardTitle>
-          <CardDescription>Nobody can book you on these dates.</CardDescription>
+          <CardTitle>{t('Days off')}</CardTitle>
+          <CardDescription>{t('Nobody can book you on these dates.')}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <form
@@ -108,19 +110,19 @@ function Editor({ saved }: { saved: Schedule }) {
             }}
           >
             <div className="space-y-2">
-              <Label htmlFor="day-off">Date</Label>
+              <Label htmlFor="day-off">{t('Date')}</Label>
               <Input id="day-off" type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
             </div>
             <div className="flex-1 space-y-2">
-              <Label htmlFor="day-off-reason">Reason (optional, only for you)</Label>
+              <Label htmlFor="day-off-reason">{t('Reason (optional, only for you)')}</Label>
               <Input id="day-off-reason" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
             </div>
             <Button type="submit" variant="outline">
-              Add day off
+              {t('Add day off')}
             </Button>
           </form>
           {exceptions.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No days off planned.</p>
+            <p className="text-sm text-muted-foreground">{t('No days off planned.')}</p>
           ) : (
             <ul className="divide-y rounded-lg border">
               {exceptions.map((exception) => (
@@ -132,7 +134,7 @@ function Editor({ saved }: { saved: Schedule }) {
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={`Remove ${exception.date}`}
+                    aria-label={t('Remove {date}', { date: exception.date })}
                     onClick={() => setExceptions(exceptions.filter((other) => other !== exception))}
                   >
                     <Trash2 className="h-4 w-4" />

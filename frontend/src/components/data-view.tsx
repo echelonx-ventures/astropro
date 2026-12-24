@@ -6,22 +6,24 @@ import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { errorMessage } from '@/lib/utils/format';
+import { useT } from '@/lib/i18n/use-t';
 
 /** Shows loading and failure in one way, so no page can forget either. */
 export function DataView<T>({ query, children }: { query: UseQueryResult<T>; children: (data: T) => ReactNode }) {
+  const t = useT();
   if (query.data !== undefined) return <>{children(query.data)}</>;
   if (query.isError) {
     return (
       <div className="py-12 text-center" role="alert">
-        <p className="mb-4 text-destructive">{errorMessage(query.error)}</p>
+        <p className="mb-4 text-destructive">{t.message(errorMessage(query.error))}</p>
         <Button variant="outline" onClick={() => query.refetch()}>
-          Try again
+          {t('Try again')}
         </Button>
       </div>
     );
   }
   return (
-    <div className="flex justify-center py-12" role="status" aria-label="Loading">
+    <div className="flex justify-center py-12" role="status" aria-label={t('Loading')}>
       <Loader2 className="h-8 w-8 animate-spin text-primary" />
     </div>
   );
@@ -64,9 +66,10 @@ export function StatCard({ label, value, hint }: { label: string; value: ReactNo
 
 /** A table that scrolls sideways on small screens instead of breaking the page. */
 export function DataTable({ head, children }: { head: string[]; children: ReactNode }) {
+  const t = useT();
   return (
     // In the tab order, so that the arrow keys can scroll it.
-    <div className="overflow-x-auto" role="region" aria-label="Table" tabIndex={0}>
+    <div className="overflow-x-auto" role="region" aria-label={t('Table')} tabIndex={0}>
       <table className="w-full text-left text-sm [&_td]:px-4 [&_td]:py-3 [&_th]:px-4 [&_th]:py-3">
         <thead className="border-b bg-muted/50 text-muted-foreground">
           <tr>
@@ -92,19 +95,20 @@ export function Pager({
   totalPages: number;
   onChange: (page: number) => void;
 }) {
+  const t = useT();
   if (totalPages <= 1) return null;
   return (
-    <nav className="flex items-center justify-center gap-2 border-t p-3" aria-label="Pages">
-      <Button variant="outline" size="sm" aria-label="Previous page" disabled={page <= 1} onClick={() => onChange(page - 1)}>
+    <nav className="flex items-center justify-center gap-2 border-t p-3" aria-label={t('Pages')}>
+      <Button variant="outline" size="sm" aria-label={t('Previous page')} disabled={page <= 1} onClick={() => onChange(page - 1)}>
         <ChevronLeft className="h-4 w-4" />
       </Button>
       <span className="px-2 text-sm">
-        Page {page} of {totalPages}
+        {t('Page {page} of {totalPages}', { page, totalPages })}
       </span>
       <Button
         variant="outline"
         size="sm"
-        aria-label="Next page"
+        aria-label={t('Next page')}
         disabled={page >= totalPages}
         onClick={() => onChange(page + 1)}
       >

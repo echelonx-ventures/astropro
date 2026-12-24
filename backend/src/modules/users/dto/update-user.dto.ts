@@ -1,6 +1,7 @@
 import { IsIn, IsOptional, IsString, IsTimeZone, MaxLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { IsCountry } from '../../../common/decorators/is-country.decorator';
+import { LANGUAGES } from '../../../common/languages';
 import { CURRENCIES } from '../../payments/money';
 
 export class UpdateUserDto {
@@ -27,8 +28,7 @@ export class UpdateUserDto {
   timezone?: string;
 
   @ApiProperty({ required: false })
-  @IsString()
-  @MaxLength(10)
+  @IsIn(LANGUAGES)
   @IsOptional()
   locale?: string;
 

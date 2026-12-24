@@ -1,6 +1,7 @@
 import { IsEmail, IsString, MinLength, IsBoolean, IsIn, IsOptional } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { IsCountry } from '../../../common/decorators/is-country.decorator';
+import { LANGUAGES } from '../../../common/languages';
 import { CURRENCIES } from '../../payments/money';
 import { IsStrongPassword } from './password.decorator';
 
@@ -33,8 +34,8 @@ export class RegisterDto {
   @IsOptional()
   timezone?: string;
 
-  @ApiProperty({ default: 'en' })
-  @IsString()
+  @ApiProperty({ required: false, description: 'Left out: the default language of the site' })
+  @IsIn(LANGUAGES)
   @IsOptional()
   locale?: string;
 

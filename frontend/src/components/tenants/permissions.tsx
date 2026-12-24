@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { tenantsApi } from '@/lib/api';
 import type { Area, Limits, Permission, Tenant, TenantPermission } from '@/lib/api/tenants';
 import { currencyName } from '@/lib/currencies';
+import { languageName } from '@/lib/tenants';
 import { useAction } from '@/lib/hooks/use-action';
 import { countryName, isAtLeast, levelName } from '@/lib/tenants';
 
@@ -30,6 +31,10 @@ export function Permissions({ tenant, permissions }: { tenant: Tenant; permissio
   );
 }
 
+/** An official code in words. */
+export const nameIn = (of: Area['limits'][number]['of'], code: string) =>
+  of === 'currencies' ? currencyName(code) : of === 'languages' ? languageName(code) : countryName(code);
+
 const same = (a: object, b: object) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
 
 const describeLimits = (area: Area, { limits }: Permission) =>
@@ -37,7 +42,7 @@ const describeLimits = (area: Area, { limits }: Permission) =>
     .filter(({ key }) => limits[key] !== undefined)
     .map(({ key, label, of }) => {
       const value = limits[key];
-      return `${label}: ${Array.isArray(value) ? value.map(of === 'currencies' ? currencyName : countryName).join(', ') || 'none' : value}`;
+      return `${label}: ${Array.isArray(value) ? value.map((code) => nameIn(of, code)).join(', ') || 'none' : value}`;
     });
 
 function AreaForm({ tenant, area, permission }: { tenant: Tenant; area: Area; permission: TenantPermission }) {
@@ -102,7 +107,7 @@ function AreaForm({ tenant, area, permission }: { tenant: Tenant; area: Area; pe
                     Limit to some {of ?? 'countries'}
                   </label>
                   {Array.isArray(limit) && (
-                    <CountryPicker id={id} label={label} options={options} value={limit} allowed={Array.isArray(above) ? above : undefined} disabled={isFixed} onChange={(list) => setLimit(key, list)} />
+                    <CountryPicker id={id} label={label} options={options} of={of} value={limit} allowed={Array.isArray(above) ? above : undefined} disabled={isFixed} onChange={(list) => setLimit(key, list)} />
                   )}
                 </div>
               );
