@@ -19,7 +19,6 @@ import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
 import { RedisService } from '../src/redis/redis.service';
 import { JwtAuthGuard } from '../src/common/guards/jwt-auth.guard';
-import { TemplateService } from '../src/modules/notifications/templates/template.service';
 import { ElasticsearchService } from '../src/modules/elasticsearch/elasticsearch.service';
 import { SearchIndexingProcessor } from '../src/modules/elasticsearch/search-indexing.processor';
 import { AnalyticsProcessor } from '../src/modules/analytics/analytics.processor';
@@ -94,9 +93,7 @@ describe('App (e2e)', () => {
   };
 
   const mockNotificationsService = {
-    sendTemplatedEmail: jest.fn().mockResolvedValue(undefined),
-    sendTemplatedSms: jest.fn().mockResolvedValue(undefined),
-    sendTemplatedMultiChannel: jest.fn().mockResolvedValue({}),
+    queueMessage: jest.fn().mockResolvedValue(undefined),
     send: jest.fn().mockResolvedValue({}),
     create: jest.fn().mockResolvedValue({ id: 'test-notification' }),
     updateDeliveryStatus: jest.fn().mockResolvedValue({}),
@@ -186,9 +183,7 @@ describe('App (e2e)', () => {
   // Mock QueueModule providers that have dependencies
   const mockNotificationsServiceForQueue = {
     create: jest.fn().mockResolvedValue({}),
-    sendTemplatedEmail: jest.fn().mockResolvedValue(undefined),
-    sendTemplatedSms: jest.fn().mockResolvedValue(undefined),
-    sendTemplatedMultiChannel: jest.fn().mockResolvedValue({}),
+    queueMessage: jest.fn().mockResolvedValue(undefined),
     send: jest.fn().mockResolvedValue({}),
     updateDeliveryStatus: jest.fn().mockResolvedValue({}),
     listUserNotifications: jest.fn().mockResolvedValue({ items: [], total: 0, unread: 0, page: 1, limit: 20, pages: 0 }),
@@ -217,17 +212,6 @@ describe('App (e2e)', () => {
     getCdnDownloadUrl: jest.fn().mockResolvedValue(null),
     updateProcessingStatus: jest.fn().mockResolvedValue({}),
     update: jest.fn().mockResolvedValue({}),
-  };
-
-  const mockTemplateService = {
-    getAvailableTemplates: jest.fn().mockReturnValue(['welcome', 'password-reset', 'appointment-reminder', 'booking-confirmation', 'payment-receipt']),
-    getDefaultData: jest.fn().mockReturnValue({ platformName: 'Test Platform', frontendUrl: 'http://localhost:3000', currentYear: 2024 }),
-    render: jest.fn().mockReturnValue('<html><body>Test Template</body></html>'),
-    renderWelcome: jest.fn().mockReturnValue('<html><body>Welcome</body></html>'),
-    renderPasswordReset: jest.fn().mockReturnValue('<html><body>Password Reset</body></html>'),
-    renderAppointmentReminder: jest.fn().mockReturnValue('<html><body>Appointment Reminder</body></html>'),
-    renderBookingConfirmation: jest.fn().mockReturnValue('<html><body>Booking Confirmation</body></html>'),
-    renderPaymentReceipt: jest.fn().mockReturnValue('<html><body>Payment Receipt</body></html>'),
   };
 
   beforeAll(async () => {
@@ -284,8 +268,6 @@ describe('App (e2e)', () => {
       .useValue(mockPaymentsServiceForQueue)
       .overrideProvider(DocumentsService)
       .useValue(mockDocumentsServiceForQueue)
-      .overrideProvider(TemplateService)
-      .useValue(mockTemplateService)
       .overrideProvider(Reflector)
       .useValue(new Reflector())
       .useMocker((token) => {

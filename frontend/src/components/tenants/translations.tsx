@@ -48,8 +48,7 @@ export function Translations({ tenant, groups }: { tenant: Tenant; groups: Setti
       <CardHeader>
         <CardTitle className="text-lg">Words and translations</CardTitle>
         <CardDescription>
-          Change any text that visitors read, also in {languageName(SOURCE_LANGUAGE)}. An empty box shows the text in grey. The pages for managing a site, and emails, are not part
-          of this.
+          Change any text that visitors read, also in {languageName(SOURCE_LANGUAGE)}. An empty box shows the text in grey. The pages for managing a site, are not part of this. Emails have their own page.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

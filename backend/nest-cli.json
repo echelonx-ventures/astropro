@@ -3,7 +3,6 @@
   "collection": "@nestjs/schematics",
   "sourceRoot": "src",
   "compilerOptions": {
-    "deleteOutDir": true,
-    "assets": ["modules/notifications/templates/*.hbs"]
+    "deleteOutDir": true
   }
 }

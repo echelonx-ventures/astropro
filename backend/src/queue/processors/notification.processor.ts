@@ -18,18 +18,8 @@ export class NotificationProcessor extends TenantWorker<NotificationJob> {
   }
 
   protected async work(job: Job<NotificationJob>): Promise<void> {
-    const { userId, type, title, body, data, channels, priority } = job.data;
-
-    this.logger.log(`Processing notification ${type} for user ${userId} (priority: ${priority ?? 'normal'})`);
-
-    const { notificationId, results } = await this.notificationsService.dispatch({
-      userId,
-      type,
-      title,
-      body,
-      data,
-      channels,
-    });
+    const { scope: _scope, ...notification } = job.data as NotificationJob & { scope?: unknown };
+    const { notificationId, results } = await this.notificationsService.dispatch(notification);
 
     for (const r of results.filter((x) => !x.ok)) {
       this.logger.warn(`${r.channel} delivery failed for notification ${notificationId}: ${r.error}`);

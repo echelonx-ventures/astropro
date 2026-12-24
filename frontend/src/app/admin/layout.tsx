@@ -2,7 +2,7 @@
 
 import { useEffect, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Loader2, Mail, Network, Settings } from 'lucide-react';
+import { Loader2, Network, Settings } from 'lucide-react';
 import { DashboardShell, type NavItem } from '@/components/layout/dashboard-shell';
 import { useAuth } from '@/components/providers/auth-provider';
 import { homePathForRole } from '@/lib/constants/roles';
@@ -11,7 +11,6 @@ import { SourceLanguage } from '@/lib/i18n/use-t';
 
 const NAVIGATION: NavItem[] = [
   ...STAFF_PAGES.map(({ name, path, icon }) => ({ name, href: `/admin${path}`, icon })),
-  { name: 'Email templates', href: '/admin/emails/preview', icon: Mail },
 ];
 const SUPER_ADMIN_ONLY: NavItem[] = [
   { name: 'Tenants', href: '/tenants', icon: Network },

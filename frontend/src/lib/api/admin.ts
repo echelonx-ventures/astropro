@@ -71,11 +71,6 @@ export const adminApi = {
   listAuditLogs: (filters: ListFilters & { fromDate?: string; toDate?: string }) =>
     list<AuditLog>('/admin/audit-logs', filters),
 
-  previewEmails: () =>
-    api.get<{ templates: Array<{ templateName: string; html: string; error?: string }> }>(
-      '/admin/emails/preview?format=json',
-    ),
-
   // Settings
   getSettings: () => api.get<SettingGroup[]>('/admin/settings'),
   /** null removes what was saved. */

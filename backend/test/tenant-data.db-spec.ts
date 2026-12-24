@@ -1,3 +1,5 @@
+import { PlatformSettingsService } from '../src/modules/platform-settings/platform-settings.service';
+import { NotificationsService } from '../src/modules/notifications/notifications.service';
 /**
  * Nobody reaches the data of another tenant, by any address of the API.
  * Runs against a real, migrated and disposable database: DATABASE_URL.
@@ -1083,5 +1085,89 @@ describe('languages', () => {
     expect(await me()).toBeNull();
     expect([await save('hindi'), await save('hi')]).toEqual([400, 200]);
     expect(await me()).toBe('hi');
+  });
+});
+
+describe('messages and AI instructions', () => {
+  const change = (user: string, id: string, changes: object) => call('patch', `/tenants/${id}`, { user }, changes);
+  const permit = (tenantId: string, area: string, data: object) => db.tenantPermission.updateMany({ where: { tenantId, area }, data });
+  const dispatch = (tenantId: string, job: object) => app.get(TenantSites).run(tenantId, () => app.get(NotificationsService).dispatch(job as never));
+  const key = 'message:payment_received.text';
+
+  it('writes to customers in the words and the language of their site, and leaves old messages alone', async () => {
+    const [made, other] = [await tenant(), await tenant()];
+    const { userId } = await member(made.id);
+    const boss = await person(MAIN_TENANT_ID, 'SUPER_ADMIN');
+    for (const { id } of [made, other]) await change(boss, id, { settings: { 'languages.list': [{ code: 'en' }, { code: 'hi' }] } });
+    const customers = { [made.id]: await person(made.id), [other.id]: await person(other.id) };
+    const tell = async ({ id }: { id: string }) => {
+      const job = { userId: customers[id], message: { id: 'payment_received', values: { amount: { amount: '900', currency: 'INR' }, reference: 'APT-1' } }, data: { appointmentId: 'a1' } };
+      const { notificationId } = await dispatch(id, job);
+      return notificationId && (await db.notification.findUniqueOrThrow({ where: { id: notificationId } }));
+    };
+    const first = await tell(made);
+    expect(first).toMatchObject({ tenantId: made.id, type: 'payment_received', message: 'We received your payment of ₹900.00. Your appointment APT-1 is confirmed.', metadata: { appointmentId: 'a1' } });
+
+    expect((await change(boss, MAIN_TENANT_ID, { texts: { en: { [key]: 'Platform: {amount}' } } })).status).toBe(200);
+    expect((await change(userId, made.id, { texts: { en: { [key]: 'Own: {amount}' } } })).status).toBe(200);
+    expect(await tell(made)).toMatchObject({ message: 'Own: ₹900.00' });
+    expect(await tell(other)).toMatchObject({ message: 'Platform: ₹900.00' });
+    await db.user.update({ where: { id: customers[made.id] }, data: { locale: 'hi' } });
+    expect(await tell(made)).toMatchObject({ title: 'भुगतान मिल गया' });
+    // The website has no use for them.
+    expect((await call('get', '/settings/texts/en', { host: made.host })).text).not.toContain('message:');
+    expect((await call('get', `/tenants/${made.id}/texts/en`, { user: userId })).text).not.toContain('message:');
+
+    const off = Object.fromEntries(['in_app', 'email', 'sms'].map((channel) => [`messages.payment_received.${channel}`, false]));
+    expect((await change(userId, made.id, { settings: off })).status).toBe(200);
+    expect(await tell(made)).toBeNull();
+    expect(await tell(other)).not.toBeNull();
+    expect((await change(userId, made.id, { settings: { 'messages.password_reset.email': false } })).status).toBe(400);
+    expect(await db.notification.findUnique({ where: { id: (first as { id: string }).id } })).toMatchObject({ message: expect.stringContaining('APT-1 is confirmed') });
+    await change(boss, MAIN_TENANT_ID, { texts: { en: { [key]: null } } });
+  });
+
+  it('keeps the words of messages apart from those of the website', async () => {
+    const made = await tenant();
+    const { userId } = await member(made.id);
+    const stranger = await member((await tenant()).id);
+    const write = (texts: object) => change(userId, made.id, { texts: { en: texts } });
+    const read = async (user: string) => (await call('get', `/tenants/${made.id}/messages/en`, { user })).status;
+    const preview = (user: string, texts: object) => call('post', `/tenants/${made.id}/messages/payment_received/preview`, { user }, { language: 'en', texts });
+    await permit(made.id, 'languages', { level: 'HIDDEN' });
+    expect([(await write({ Send: 'x' })).status, (await write({ Send: 'x', [key]: 'y' })).status, (await write({ [key]: 'y' })).status]).toEqual([403, 403, 200]);
+    const shown = await preview(userId, { [key]: '<b>{amount}</b>' });
+    expect(shown.status).toBe(200);
+    expect(shown.body.text).toBe('<b>₹900</b>');
+    expect(shown.body.html).not.toContain('<b>');
+    expect((await preview(userId, { [key]: '{nothing}' })).status).toBe(400);
+    expect((await preview(userId, { Send: 'x' })).status).toBe(400);
+    expect(await db.tenantTranslation.count({ where: { tenantId: made.id } })).toBe(1); // A preview saves nothing.
+    expect([await read(stranger.userId), (await preview(stranger.userId, {})).status]).toEqual([404, 404]);
+
+    await permit(made.id, 'languages', { level: 'CHANGE' });
+    await permit(made.id, 'messages', { level: 'VIEW' });
+    const test = () => call('post', `/tenants/${made.id}/messages/payment_received/test`, { user: userId }, { language: 'en' });
+    expect([await read(userId), (await write({ [key]: 'z' })).status, (await write({ Send: 'x' })).status, (await test()).status]).toEqual([200, 403, 200, 403]);
+    await permit(made.id, 'messages', { level: 'HIDDEN' });
+    expect([await read(userId), (await preview(userId, {})).status]).toEqual([403, 403]);
+  });
+
+  it('tells the AI what the tenant and then the platform want, and nobody else', async () => {
+    const made = await tenant();
+    const { userId } = await member(made.id);
+    const settings = { 'ai.instructions': 'Our secret tone', 'ai.fields': [{ field: 'TAX', instructions: 'You know taxes' }] };
+    expect((await change(userId, made.id, { settings })).status).toBe(200);
+    expect((await change(userId, made.id, { settings: { 'ai.rules': 'None' } })).status).toBe(400);
+    const told = (tenantId: string, field: string) => app.get(TenantSites).run(tenantId, async () => app.get(PlatformSettingsService).instructionsFor(field));
+    expect(await told(made.id, 'TAX')).toMatchObject({ general: 'Our secret tone', field: 'You know taxes', rules: expect.stringContaining('emergency') });
+    expect(await told((await tenant()).id, 'TAX')).toMatchObject({ general: null, field: null });
+    expect((await call('get', '/settings', { host: made.host })).text).not.toMatch(/secret tone|know taxes|emergency number now\.\\n/);
+    const seen = await call('get', `/tenants/${made.id}/settings`, { user: userId });
+    expect(seen.text).toContain('Our secret tone');
+    expect(seen.text).not.toContain('ai.rules');
+    await permit(made.id, 'ai', { level: 'HIDDEN' });
+    expect((await call('get', `/tenants/${made.id}/settings`, { user: userId })).text).not.toContain('Our secret tone');
+    expect((await change(userId, made.id, { settings })).status).toBe(403);
   });
 });

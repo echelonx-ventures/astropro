@@ -20,6 +20,12 @@ describe('own texts', () => {
     expect(textsProblem({ hi: { 'Page {page} of {total}': '{total} / {page}', Hello: null, '#abc123-900': 'about {anything}' }, en: { Consultant: 'Astrologer' } })).toBeNull();
   });
 
+  it('checks the words of messages by their own rules', () => {
+    expect(textsProblem({ hi: { 'message:payment_received.text': 'धन्यवाद', 'message:welcome.subject': null } })).toBeNull();
+    expect(textsProblem({ en: { 'message:welcome.text': '{secret}' } })).toContain('You can use {firstName}');
+    expect(textsForLog({ en: { 'message:welcome.subject': 'Hi' } })).toEqual({ 'Texts in English': 'Welcome, after the address was confirmed, subject: "Hi"' });
+  });
+
   it('sums them up for the history', () => {
     expect(textsForLog({ hi: { Hello: 'नमस्ते', Bye: null } })).toEqual({ 'Texts in Hindi': '"Hello": "नमस्ते", "Bye": removed' });
     const many = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`t${i}`, 'x']));

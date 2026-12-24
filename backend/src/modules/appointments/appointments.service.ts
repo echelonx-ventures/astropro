@@ -1,3 +1,5 @@
+import type { MessageId } from '../messages/catalog';
+import type { Values } from '../messages/render';
 import { TenantSites } from '../../database/tenant-sites.service';
 import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -136,8 +138,7 @@ export class AppointmentsService {
       await this.notify(
         consultant.userId,
         'appointment_confirmed',
-        'New confirmed appointment',
-        `Appointment ${appointment.bookingReference} has been booked and is confirmed.`,
+        { reference: appointment.bookingReference, time: { time: appointment.scheduledAt.toISOString() } },
         appointment.id,
       );
     }
@@ -323,8 +324,7 @@ export class AppointmentsService {
     await this.notify(
       appointment.consultant.userId,
       'appointment_cancelled',
-      'Appointment cancelled by the customer',
-      `Appointment ${appointment.bookingReference} was cancelled. Reason: ${reason}`,
+      { reference: appointment.bookingReference, reason },
       id,
     );
     return result;
@@ -339,10 +339,8 @@ export class AppointmentsService {
     const result = await this.cancelAs(id, userId, reason, () => true);
     await this.notify(
       appointment.userId,
-      'appointment_cancelled',
-      'Your consultant cancelled the appointment',
-      `Appointment ${appointment.bookingReference} was cancelled. Reason: ${reason}.` +
-        (result.refund === 'NONE' ? '' : ' What you paid is being refunded in full.'),
+      result.refund === 'NONE' ? 'appointment_cancelled_by_consultant' : 'appointment_cancelled_refund',
+      { reference: appointment.bookingReference, reason },
       id,
     );
     return result;
@@ -425,8 +423,7 @@ export class AppointmentsService {
     await this.notify(
       appointment.consultant.userId,
       'appointment_rescheduled',
-      'Appointment moved',
-      `The customer moved appointment ${appointment.bookingReference} to ${newScheduledAt.toUTCString()}.`,
+      { reference: appointment.bookingReference, time: { time: newScheduledAt.toISOString() } },
       id,
     );
 
@@ -502,23 +499,8 @@ export class AppointmentsService {
     });
     if (!finished) return false;
 
-    const reference = finished.bookingReference;
-    await (outcome === 'COMPLETED'
-      ? this.notify(
-          finished.userId,
-          'appointment_completed',
-          'How was your consultation?',
-          `Appointment ${reference} is complete. You can now leave a review.`,
-          id,
-        )
-      : this.notify(
-          finished.userId,
-          'appointment_no_show',
-          'You were marked as absent',
-          `Your consultant recorded that you did not attend appointment ${reference}. ` +
-            'If that is wrong, please contact support.',
-          id,
-        ));
+    const message = outcome === 'COMPLETED' ? 'appointment_completed' : 'appointment_no_show';
+    await this.notify(finished.userId, message, { reference: finished.bookingReference }, id);
     return true;
   }
 
@@ -562,13 +544,7 @@ export class AppointmentsService {
       });
       if (count === 0) continue;
       await this.queueService.cancelAppointmentReminders(id);
-      await this.notify(
-        userId,
-        'appointment_expired',
-        'Your booking has expired',
-        `Appointment ${bookingReference} was not paid in time, so the time was released. You have not been charged. You can book again at any time.`,
-        id,
-      );
+      await this.notify(userId, 'appointment_expired', { reference: bookingReference }, id);
     }
   }
 
@@ -636,18 +612,11 @@ export class AppointmentsService {
   }
 
   /** A message that cannot be queued must not undo what happened. */
-  private async notify(userId: string, type: string, title: string, body: string, appointmentId: string) {
+  private async notify(userId: string, id: MessageId, values: Values, appointmentId: string) {
     try {
-      await this.queueService.addNotification({
-        userId,
-        type,
-        title,
-        body,
-        data: { appointmentId },
-        channels: ['in_app', 'email'],
-      });
+      await this.queueService.addNotification({ userId, message: { id, values }, data: { appointmentId } });
     } catch (error) {
-      this.logger.error(`Notification ${type} could not be queued: ${(error as Error).message}`);
+      this.logger.error(`Notification ${id} could not be queued: ${(error as Error).message}`);
     }
   }
 

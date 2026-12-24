@@ -17,6 +17,9 @@ import { PictureInput, type Upload } from './picture-input';
 const BOX = 'w-full rounded-md border border-input bg-background px-3 text-sm';
 const codeName = (type: Column['type'] | undefined, code: string) => (type === 'language' ? languageName(code) : currencyName(code));
 
+/** A field that was taken off the list since has only its code. */
+const optionName = ({ options = [], optionNames = [] }: Column, option: string) => optionNames[options.indexOf(option)] ?? humanize(option);
+
 /** Edits a list of things that all have the same columns, in their order. */
 export function ListEditor({ setting, items, disabled, onChange, onUpload }: { setting: Setting; items: Item[]; disabled?: boolean; onChange: (items: Item[]) => void; onUpload?: Upload }) {
   const columns = setting.columns ?? [];
@@ -24,6 +27,9 @@ export function ListEditor({ setting, items, disabled, onChange, onUpload }: { s
   const [open, setOpen] = useState<number | null>(null);
   /** Data refers to these codes already. */
   const savedCodes = new Set(Array.isArray(setting.value) ? setting.value.map(({ id }) => id) : []);
+
+  const fieldColumn = columns.find(({ type }) => type === 'field');
+  const fieldName = (item: Item) => fieldColumn && optionName(fieldColumn, String(item[fieldColumn.key] ?? ''));
 
   const move = (from: number, to: number) => {
     const next = [...items];
@@ -53,7 +59,7 @@ export function ListEditor({ setting, items, disabled, onChange, onUpload }: { s
       <ol className="space-y-2">
         {items.map((item, index) => {
           const codeType = columns.find(({ key }) => key === 'code')?.type;
-          const name = String(item.name || item.title || (item.kind ? humanize(String(item.kind)) : '') || (item.code ? codeName(codeType, String(item.code)) : '') || 'New');
+          const name = String(item.name || item.title || (item.kind ? humanize(String(item.kind)) : '') || (item.code ? codeName(codeType, String(item.code)) : '') || fieldName(item) || 'New');
           const isOpen = open === index;
           const panelId = `${setting.key}-${index}`;
           return (
@@ -167,12 +173,13 @@ function Cell({ id, column, value, onChange, onUpload }: { id: string; column: C
           ))}
         </select>
       )}
-      {(type === 'currency' || type === 'language') && (
+      {(type === 'currency' || type === 'language' || type === 'field') && (
         <select {...common} required={isRequired} value={text} onChange={(e) => onChange(e.target.value)} className={`${BOX} h-10`}>
           <option value="">Choose a {type}</option>
+          {type === 'field' && text && !options?.includes(text) && <option value={text}>{optionName(column, text)}</option>}
           {options?.map((option) => (
             <option key={option} value={option}>
-              {codeName(type, option)}
+              {type === 'field' ? optionName(column, option) : codeName(type, option)}
             </option>
           ))}
         </select>

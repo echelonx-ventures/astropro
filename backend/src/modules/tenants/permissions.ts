@@ -112,6 +112,20 @@ export const AREAS = [
     limits: [{ key: 'allowed', label: 'Only these languages', kind: 'list', of: 'languages', options: LANGUAGES }],
   },
   {
+    id: 'messages',
+    label: 'Messages',
+    description: 'The words of emails and other messages, and which of them are sent',
+    levels: LEVELS,
+    limits: [],
+  },
+  {
+    id: 'ai',
+    label: 'AI instructions',
+    description: 'What the assistant of the AI chat is told',
+    levels: LEVELS,
+    limits: [],
+  },
+  {
     id: 'staff',
     label: 'People',
     description: 'Invite Admins and decide what each of them may do',

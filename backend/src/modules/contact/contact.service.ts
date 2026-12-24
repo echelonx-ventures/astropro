@@ -21,7 +21,7 @@ export class ContactService {
     }
 
     const text = `From: ${email} (typed into the contact form, not verified)\n\n${message}`;
-    const result = await this.mailer.send(support, 'Message from the contact form', text, {}, email);
+    const result = await this.mailer.send(support, 'Message from the contact form', text, {}, { replyTo: email });
     if (!result.ok) {
       this.logger.error(`A contact message could not be sent: ${result.error}`);
       throw this.notSent();

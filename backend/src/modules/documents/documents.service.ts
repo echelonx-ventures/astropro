@@ -322,11 +322,8 @@ export class DocumentsService {
       });
       await this.queueService.addNotification({
         userId: recipient.id,
-        type: 'document_shared',
-        title: 'A document was shared with you',
-        body: `${owner.firstName} ${owner.lastName} shared "${doc.name}" with you. You find it under Documents.`,
+        message: { id: 'document_shared', values: { name: `${owner.firstName} ${owner.lastName}`, document: doc.name } },
         data: { documentId },
-        channels: ['in_app'],
       });
     } catch (error) {
       this.logger.error(`Share message could not be queued: ${(error as Error).message}`);

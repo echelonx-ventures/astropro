@@ -34,7 +34,7 @@ describe('ConsultantsService.createReview', () => {
   };
 
   const mockNotifications = {
-    queueNotification: jest.fn().mockResolvedValue(undefined),
+    queueMessage: jest.fn().mockResolvedValue(undefined),
   };
 
   beforeEach(async () => {
@@ -203,13 +203,11 @@ describe('ConsultantsService.createReview', () => {
 
     await service.createReview('con-1', 'user-1', { appointmentId: 'apt-1', rating: 5 });
 
-    expect(mockNotifications.queueNotification).toHaveBeenCalledWith(
+    expect(mockNotifications.queueMessage).toHaveBeenCalledWith(
       'user-c1',
-      'REVIEW_CREATED',
-      expect.any(String),
-      expect.any(String),
+      'review_created',
+      { stars: 5 },
       expect.objectContaining({ consultantId: 'con-1', rating: 5 }),
-      ['in_app'],
     );
   });
 
@@ -220,7 +218,7 @@ describe('ConsultantsService.createReview', () => {
     mockPrisma.review.create.mockResolvedValue({ id: 'rev-4', rating: 5 });
     mockPrisma.review.aggregate.mockResolvedValue({ _avg: { rating: 5 }, _count: 3 });
     mockPrisma.consultant.update.mockResolvedValue({});
-    mockNotifications.queueNotification.mockRejectedValue(new Error('redis down'));
+    mockNotifications.queueMessage.mockRejectedValue(new Error('redis down'));
 
     await expect(
       service.createReview('con-1', 'user-1', { appointmentId: 'apt-1', rating: 5 }),
@@ -247,7 +245,7 @@ describe('ConsultantsService review listing honours feature flag', () => {
         { provide: EarningsService, useValue: {} },
         { provide: PrismaService, useValue: mockPrisma },
         { provide: PlatformSettingsService, useValue: mockPlatformSettings },
-        { provide: NotificationsService, useValue: { queueNotification: jest.fn() } },
+        { provide: NotificationsService, useValue: { queueMessage: jest.fn() } },
       ],
     }).compile();
     const service = module.get(ConsultantsService);
@@ -282,7 +280,7 @@ describe('ConsultantsService.findAll', () => {
         { provide: EarningsService, useValue: {} },
         { provide: PrismaService, useValue: mockPrisma },
         { provide: PlatformSettingsService, useValue: { getBoolean: jest.fn().mockResolvedValue(true), fieldIds: () => ['LEGAL', 'TAX'], currencyCodes: () => ['USD', 'JPY'], defaultCurrency: () => 'USD', requireCurrency, fieldName: (id: string) => id, requireField: (id: string) => ({ id, name: id, needsLicence: id === 'LEGAL' }) } },
-        { provide: NotificationsService, useValue: { queueNotification: jest.fn() } },
+        { provide: NotificationsService, useValue: { queueMessage: jest.fn() } },
       ],
     }).compile();
     service = module.get(ConsultantsService);

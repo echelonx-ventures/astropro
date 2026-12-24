@@ -36,7 +36,7 @@ describe('MessagingService', () => {
   };
 
   const mockNotifications = {
-    queueNotification: jest.fn().mockResolvedValue(undefined),
+    queueMessage: jest.fn().mockResolvedValue(undefined),
   };
 
   beforeEach(async () => {
@@ -128,13 +128,11 @@ describe('MessagingService', () => {
       expect(mockPrisma.conversation.update).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id: 'conv-1' } }),
       );
-      expect(mockNotifications.queueNotification).toHaveBeenCalledWith(
+      expect(mockNotifications.queueMessage).toHaveBeenCalledWith(
         'cons-user-1',
-        'NEW_MESSAGE',
-        expect.any(String),
-        expect.any(String),
+        'new_message',
+        { message: expect.any(String) },
         expect.objectContaining({ conversationId: 'conv-1' }),
-        ['in_app'],
       );
       expect(msg.id).toBe('msg-1');
     });
@@ -261,7 +259,7 @@ describe('MessagingService', () => {
         }),
       );
       expect(mockPrisma.notification.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ userId: 'user-1', type: 'NEW_MESSAGE' }) }),
+        expect.objectContaining({ where: expect.objectContaining({ userId: 'user-1', type: { in: ['new_message', 'NEW_MESSAGE'] } }) }),
       );
       expect(result).toEqual({ marked: 3, conversationId: 'conv-1' });
     });

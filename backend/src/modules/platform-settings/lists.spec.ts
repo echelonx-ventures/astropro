@@ -43,6 +43,12 @@ describe('settings that are lists', () => {
     ['only currencies that are off', [{ code: 'INR', isOn: false }]],
   ])('refuses %s', (_, value) => expect(problem('currencies.list', value)).toEqual(expect.any(String)));
 
+  it('takes instructions for fields, each once', () => {
+    const entry = { field: 'PETS', instructions: 'You know pets.' };
+    expect(problem('ai.fields', [entry, { ...entry, field: 'CARS' }])).toBeNull();
+    for (const value of [[entry, entry], [{ field: 'PETS' }], [{ ...entry, field: 'pets' }]]) expect(problem('ai.fields', value)).toEqual(expect.any(String));
+  });
+
   it('takes languages, of which one is on', () => {
     expect(problem('languages.list', [{ code: 'ta' }, { code: 'hi', isOn: false }])).toBeNull();
     for (const value of [[{ code: 'xx' }], [{ code: 'hi' }, { code: 'hi' }], [{ code: 'hi', isOn: false }]]) expect(problem('languages.list', value)).toEqual(expect.any(String));

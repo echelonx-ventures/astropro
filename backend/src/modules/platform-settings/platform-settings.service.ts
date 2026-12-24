@@ -10,7 +10,8 @@ import { idsInPath } from '../../database/tenant-sites.service';
 import { platformServiceArea } from '../tenants/permissions';
 import { isOn, Item, listSummary } from './lists';
 import { MOST_TEXTS, Texts, textsForLog, textsProblem } from './texts';
-import type { Currency, Field, Language } from './starter-data';
+import { isMessageKey } from '../messages/catalog';
+import type { Currency, Field, FieldInstructions, Language } from './starter-data';
 import { countryName } from '../../common/countries';
 import { LEGAL_VERSION } from '../auth/legal-version';
 import { ADMIN_GROUPS, groupOf, LegalPage, SettingDefinition, SettingGroup, settingProblem, SETTINGS, TENANT_GROUPS } from './settings-catalog';
@@ -20,7 +21,7 @@ const CHANGED_CHANNEL = 'settings:changed';
 const RELOAD_MS = 60_000;
 
 /** Areas in which a tenant that decided nothing gets what the platform has. */
-const INHERITED = new Set<SettingGroup['area']>(['rules', 'fields', 'currencies', 'languages']);
+const INHERITED = new Set<SettingGroup['area']>(['rules', 'fields', 'currencies', 'languages', 'messages', 'ai']);
 
 interface Saved {
   values: Map<string, unknown>;
@@ -289,12 +290,25 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
     return { ...platform, ...own };
   }
 
-  async textsOf(tenantId: string, language: string): Promise<{ own: Record<string, string>; platform: Record<string, string> }> {
+  /** The same for messages (messages/catalog.ts). */
+  async messageTexts(language: string): Promise<Record<string, string>> {
+    const { own, platform } = await this.textsOf(this.tenantOfTheMoment(), language, true);
+    return { ...platform, ...own };
+  }
+
+  /** What the AI chat is told: by the tenant of the moment, and by the platform. */
+  instructionsFor(field: string): { general: string | null; field: string | null; rules: string } {
+    const own = (this.valueOrDefault('ai.fields') as FieldInstructions[]).find((item) => item.field === field);
+    return { general: this.valueOrDefault('ai.instructions') as string | null, field: own?.instructions ?? null, rules: this.valueOrDefault('ai.rules') as string };
+  }
+
+  /** The texts of the website, or those of messages. */
+  async textsOf(tenantId: string, language: string, ofMessages = false): Promise<{ own: Record<string, string>; platform: Record<string, string> }> {
     const rows = await this.prisma.platform.tenantTranslation.findMany({
       where: { language, tenantId: { in: [tenantId, MAIN_TENANT_ID] } },
       select: { tenantId: true, key: true, text: true },
     });
-    const of = (id: string) => Object.fromEntries(rows.filter((row) => row.tenantId === id).map(({ key, text }) => [key, text]));
+    const of = (id: string) => Object.fromEntries(rows.filter((row) => row.tenantId === id && isMessageKey(row.key) === ofMessages).map(({ key, text }) => [key, text]));
     return { own: of(tenantId), platform: tenantId === MAIN_TENANT_ID ? {} : of(MAIN_TENANT_ID) };
   }
 
@@ -379,10 +393,15 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
   describeAreas(tenantId: string, groups: SettingGroup[]) {
     const isMain = tenantId === MAIN_TENANT_ID;
     const saved = isMain ? this.platform : this.savedOf(tenantId);
+    const fields = (saved.values.get('fields.list') ?? this.platformValue(SETTINGS.get('fields.list')!)) as Field[];
+    const withFields = (setting: SettingDefinition): SettingDefinition =>
+      setting.columns?.some(({ type }) => type === 'field')
+        ? { ...setting, columns: setting.columns.map((column) => (column.type === 'field' ? { ...column, options: fields.map(({ id }) => id), optionNames: fields.map(({ name }) => name) } : column)) }
+        : setting;
     return groups.map((group) => ({
       ...group,
       settings: group.settings.map((setting) =>
-        this.describeSetting(setting, saved, !isMain && INHERITED.has(group.area!) ? this.platformValue(setting) : this.presetOf(setting)),
+        this.describeSetting(withFields(setting), saved, !isMain && INHERITED.has(group.area!) ? this.platformValue(setting) : this.presetOf(setting)),
       ),
     }));
   }

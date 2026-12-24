@@ -806,20 +806,6 @@ model AiChatMessage {
   @@map("ai_chat_messages")
 }
 
-model PromptTemplate {
-  id           String           @id @default(uuid())
-  name         String           @unique
-  domain       String
-  systemPrompt String           @map("system_prompt")
-  variables    Json             @default("[]")
-  version      Int              @default(1)
-  isActive     Boolean          @default(true) @map("is_active")
-  createdAt    DateTime         @default(now()) @map("created_at")
-  updatedAt    DateTime         @updatedAt @map("updated_at")
-
-  @@map("prompt_templates")
-}
-
 model Review {
   id            String    @id @default(uuid())
   tenantId      String    @default(dbgenerated("current_tenant_id()")) @map("tenant_id")

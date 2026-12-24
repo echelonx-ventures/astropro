@@ -48,7 +48,7 @@ export class EmailProvider extends ChannelProvider {
     title: string,
     message: string,
     _metadata: Record<string, unknown>,
-    replyTo?: string,
+    { replyTo, html }: { replyTo?: string; html?: string } = {},
   ): Promise<SendResult> {
     if (!this.isConfigured()) {
       this.logger.debug(`Email provider not configured; logging instead: "${title}" -> ${to}`);
@@ -67,43 +67,8 @@ export class EmailProvider extends ChannelProvider {
         },
         subject: title,
         text: message,
+        ...(html && { html }),
         ...(replyTo && { replyTo }),
-      });
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: (err as Error).message };
-    }
-  }
-
-  /**
-   * Send HTML email using SendGrid.
-   * Used by templated notifications.
-   */
-  async sendHtml(
-    to: string,
-    subject: string,
-    html: string,
-    _metadata: Record<string, unknown>,
-  ): Promise<SendResult> {
-    if (!this.isConfigured()) {
-      this.logger.debug(`Email provider not configured; logging instead: "${subject}" -> ${to}`);
-      return { ok: true };
-    }
-    try {
-      // One of its own: the shared one would keep the key of another tenant.
-      const { MailService } = require('@sendgrid/mail');
-      const sgMail = new MailService();
-      sgMail.setApiKey(this.config.get<string>('email.sendgridApiKey'));
-      await sgMail.send({
-        to,
-        from: {
-          email: this.config.get<string>('email.fromEmail'),
-          name: this.config.get<string>('email.fromName') || this.config.get<string>('app.name'),
-        },
-        subject,
-        html,
-        // Also include a plain text fallback
-        text: html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(),
       });
       return { ok: true };
     } catch (err) {

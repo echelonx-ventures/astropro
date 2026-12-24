@@ -22,7 +22,7 @@ class TestService extends TenantsService {
   }
 }
 const notifications = { queueNotification: jest.fn().mockResolvedValue(undefined) };
-const service = new TestService(tenantDb, access, { get: () => undefined } as unknown as ConfigService, notifications as unknown as NotificationsService, { changed: async () => undefined, check: () => [], saveTenant: async () => undefined } as never, new TenantSites(tenantDb, { get: () => undefined } as unknown as ConfigService), {} as never);
+const service = new TestService(tenantDb, access, { get: () => undefined } as unknown as ConfigService, notifications as unknown as NotificationsService, { changed: async () => undefined, check: () => [], saveTenant: async () => undefined } as never, new TenantSites(tenantDb, { get: () => undefined } as unknown as ConfigService), {} as never, {} as never);
 
 const leave = (userId: string, email: string) =>
   runInTenant({ tenantId: MAIN_TENANT_ID }, () => tenantDb.$transaction((db) => leaveTenants(db, userId, email)));

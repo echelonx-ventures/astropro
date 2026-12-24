@@ -2,7 +2,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { NotificationsService } from './notifications.service';
 import { PrismaService } from '../../database/prisma.service';
-import { TemplateService } from './templates/template.service';
+import { MessageWriter } from '../messages/message-writer.service';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { QueueService } from '../../queue/queue.service';
 import { RedisService } from '../../redis/redis.service';
 import { NotificationChannel, NotificationStatus, UserStatus } from '@prisma/client';
@@ -37,6 +38,8 @@ const mockQueueService = {
 
 const mockRedis = { publish: jest.fn() };
 
+const mockWriter = { channelsOf: jest.fn(), write: jest.fn() };
+
 const makeConfig = (keys: Record<string, string>) => ({
   get: (path: string, def?: unknown) => keys[path] ?? def,
 });
@@ -50,7 +53,8 @@ describe('NotificationsService', () => {
       providers: [
         NotificationsService,
         { provide: PrismaService, useValue: mockPrisma },
-        { provide: TemplateService, useValue: { render: jest.fn().mockReturnValue('<p>test</p>') } },
+        { provide: MessageWriter, useValue: mockWriter },
+        { provide: PlatformSettingsService, useValue: { languageFor: (code: string) => code } },
         { provide: QueueService, useValue: mockQueueService },
         { provide: RedisService, useValue: mockRedis },
         // No SENDGRID / TWILIO keys: providers must fall back to log-only.
@@ -63,6 +67,9 @@ describe('NotificationsService', () => {
       id: 'user-1',
       email: 'user@example.com',
       phone: '+1234567890',
+      firstName: 'Asha',
+      locale: 'hi',
+      timezone: 'Asia/Kolkata',
     });
     mockPrisma.notification.create.mockResolvedValue({ id: 'notif-1', status: NotificationStatus.PENDING } as never);
     mockPrisma.notification.update.mockImplementation(({ data }: { data: { status?: string } }) =>
@@ -230,21 +237,28 @@ describe('NotificationsService', () => {
       );
     });
 
-    it('does not store templated email HTML or template data (e.g. reset tokens) on the row', async () => {
-      await service.dispatch({
-        userId: 'user-1',
-        type: 'PASSWORD-RESET',
-        title: 'Reset your password',
-        body: '<p>secret link</p>',
-        data: { isHtml: true, template: 'password-reset', templateData: { resetUrl: 'https://x/reset?token=abc' } },
-        channels: ['email'],
+    describe('messages of the catalogue', () => {
+      const written = { subject: 'Reset', text: 'Open https://x/reset?token=abc', sms: 'Short', html: '<body><p>Open https://x/reset?token=abc</p></body>' };
+      const job = { userId: 'user-1', message: { id: 'password_reset' as const, values: { link: 'https://x/reset?token=abc' } } };
+      beforeEach(() => mockWriter.write.mockResolvedValue(written));
+
+      it('writes for the reader, and keeps links that sign in out of the database', async () => {
+        mockWriter.channelsOf.mockResolvedValue(['email']);
+        await service.dispatch(job);
+        expect(mockWriter.write).toHaveBeenCalledWith('password_reset', job.message.values, { firstName: 'Asha', language: 'hi', timeZone: 'Asia/Kolkata' });
+        expect(mockPrisma.notification.create.mock.calls[0][0].data).toMatchObject({ type: 'password_reset', title: 'Reset', message: 'Reset', channel: 'EMAIL' });
+        expect(JSON.stringify([mockPrisma.notification.create.mock.calls, mockPrisma.notification.update.mock.calls])).not.toContain('token=abc');
       });
 
-      const created = mockPrisma.notification.create.mock.calls[0][0].data;
-      expect(created.message).toBe('Reset your password');
-      expect(JSON.stringify(created.metadata)).not.toContain('token=abc');
-      const updated = mockPrisma.notification.update.mock.calls[0][0].data;
-      expect(JSON.stringify(updated.metadata)).not.toContain('token=abc');
+      it('goes only where this site sends it', async () => {
+        mockWriter.channelsOf.mockResolvedValue(['in_app', 'sms']);
+        const { results } = await service.dispatch(job);
+        expect(results.map(({ channel }) => channel)).toEqual(['in_app', 'sms']);
+        mockPrisma.notification.create.mockClear();
+        mockWriter.channelsOf.mockResolvedValue([]);
+        expect(await service.dispatch(job)).toEqual({ notificationId: null, results: [] });
+        expect(mockPrisma.notification.create).not.toHaveBeenCalled();
+      });
     });
   });
 });

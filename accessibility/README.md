@@ -77,7 +77,6 @@ Tests run against multiple configurations:
 | User Settings | `/settings` | Profile, security, notifications, connected accounts |
 | Admin Dashboard | `/admin` | Stats, navigation, quick actions |
 | Admin KYC Viewer | `/admin/kyc` | Table, filters, document viewer, approve/reject |
-| Email Template Preview | `/admin/emails/preview` | Template list, preview, actions |
 
 ### Rules Enforced (WCAG 2.1 AA)
 

@@ -1,5 +1,7 @@
+import { CHANNEL_NAMES, CHANNELS, channelSetting, MESSAGE_IDS, messageOf } from '../messages/catalog';
 import { Column, COLOR, IMAGE, isOn, Item, listProblem } from './lists';
 import {
+  AI_COLUMNS,
   CURRENCY_COLUMNS,
   FIELD_COLUMNS,
   LANGUAGE_COLUMNS,
@@ -8,6 +10,8 @@ import {
   Preset,
   PRESETS,
   SECTION_COLUMNS,
+  STARTER_AI,
+  STARTER_AI_RULES,
   STARTER_CURRENCIES,
   STARTER_FIELDS,
   STARTER_FOOTER,
@@ -71,7 +75,7 @@ export interface SettingGroup {
    * A brand, a page or a legal text is never that of somebody else: then the
    * default counts.
    */
-  area?: 'brand' | 'pages' | 'fields' | 'currencies' | 'languages' | 'legal' | 'rules';
+  area?: 'brand' | 'pages' | 'fields' | 'currencies' | 'languages' | 'messages' | 'ai' | 'legal' | 'rules';
   /** Fills in several values at once; nothing is saved by that. */
   presets?: Preset[];
   settings: SettingDefinition[];
@@ -285,6 +289,7 @@ const legalText = (page: LegalPage, title: string): SettingGroup => ({
   settings: [{ key: `legal.${page}`, label: 'Own text', type: 'long', hint: 'Markdown: ## for a heading, - for a list, **bold**' }],
 });
 
+const AI_LENGTH = 8_000;
 const FONTS = ['Inter', 'Poppins', 'Nunito', 'Lora', 'Merriweather'];
 
 SETTING_GROUPS.push(
@@ -373,6 +378,36 @@ SETTING_GROUPS.push(
       { key: 'languages.list', label: 'Languages', type: 'list', itemName: 'language', columns: LANGUAGE_COLUMNS, needsOne: true, default: STARTER_LANGUAGES },
     ],
   },
+  {
+    id: 'messages',
+    area: 'messages',
+    title: 'Where messages go',
+    description: 'On the site means the bell at the top. An SMS needs a phone number of the reader and an SMS service, and costs money.',
+    settings: MESSAGE_IDS.filter((id) => !messageOf(id).isRequired).flatMap((id) =>
+      CHANNELS.filter((channel) => channel in messageOf(id).channels).map((channel): SettingDefinition => ({
+        key: channelSetting(id, channel),
+        label: `${messageOf(id).label}, ${CHANNEL_NAMES[channel]}`,
+        type: 'boolean',
+        default: messageOf(id).channels[channel],
+      })),
+    ),
+  },
+  {
+    id: 'instructions',
+    area: 'ai',
+    title: 'Instructions for the AI chat',
+    description: 'The assistant reads them before every answer, and customers do not see them. Do not write anything secret here: a customer might get it to repeat them.',
+    settings: [
+      { key: 'ai.instructions', label: 'For every field', type: 'long', max: AI_LENGTH, hint: 'Its name, its tone, what to recommend and what to leave out' },
+      { key: 'ai.fields', label: 'For single fields', type: 'list', itemName: 'field', columns: AI_COLUMNS, default: STARTER_AI },
+    ],
+  },
+  {
+    id: 'ai-rules',
+    title: 'Rules for the AI chat',
+    description: 'They count for every tenant, after its own instructions. Tenants cannot see or change them.',
+    settings: [{ key: 'ai.rules', label: 'Rules', type: 'long', max: AI_LENGTH, default: STARTER_AI_RULES }],
+  },
   legalText('terms', 'Terms of Service'),
   legalText('privacy', 'Privacy Policy'),
   legalText('refunds', 'Cancellation and Refund Policy'),
@@ -401,7 +436,7 @@ export function settingProblem(setting: SettingDefinition, value: unknown): stri
     const problem = listProblem(label, setting.columns!, value);
     return problem ?? (setting.needsOne && !(value as Item[]).some(isOn) ? `${label}: at least one has to be switched on` : null);
   }
-  const longest = type === 'long' ? LEGAL_TEXT_LENGTH : 500;
+  const longest = type === 'long' ? (setting.max ?? LEGAL_TEXT_LENGTH) : 500;
   if (typeof value !== 'string' || !value.trim() || value.length > longest) return `${label} must be text of up to ${longest} characters`;
   if (type === 'color') return COLOR.test(value) ? null : `${label} must be a colour such as #1d4ed8`;
   if (type === 'image') return IMAGE.test(value) ? null : `${label} has to be uploaded`;
