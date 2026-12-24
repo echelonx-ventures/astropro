@@ -23,7 +23,13 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
-    await Promise.all([this.client, ...this.subscribers].map(client => client.quit().catch(() => undefined)));
+    await Promise.all(
+      [this.client, ...this.subscribers].map(async client => {
+        // While Redis is away, a goodbye would wait until it is back.
+        if (client.status === 'ready') await client.quit().catch(() => undefined);
+        else client.disconnect();
+      }),
+    );
   }
 
   getClient(): Redis {

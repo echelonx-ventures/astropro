@@ -199,7 +199,9 @@ platform's own address and at every tenant's.
    a week: check that the server can reach `database.clamav.net`) or `error`.
 
 **Errors** — set `SENTRY_DSN` in `.env` to get every error of the API and the worker
-in Sentry; without it they are only in the container logs. Super admins also get an
+in Sentry; without it they are only in the container logs. Set `NEXT_PUBLIC_SENTRY_DSN` too
+for errors of the website, also those in the browsers of visitors; the website has to be built
+again after a change (`docker compose build frontend`). Super admins also get an
 email when a payment needs a person, for example a refund that keeps failing.
 
 **Email has to work before customers can book**: they confirm their address with a

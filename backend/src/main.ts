@@ -11,6 +11,7 @@ import { GlobalExceptionFilter } from './common/filters/global-exception.filter'
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import { TimeoutInterceptor } from './common/interceptors/timeout.interceptor';
+import { stopInTime } from './common/stop-in-time';
 import { initErrorReporting, ReportingLogger } from './common/monitoring/error-reporting';
 
 /**
@@ -28,6 +29,7 @@ function logLevels(): LogLevel[] {
 }
 
 async function bootstrap() {
+  stopInTime();
   initErrorReporting();
   const app = await NestFactory.create(AppModule, {
     logger: new ReportingLogger('', { logLevels: logLevels() }),

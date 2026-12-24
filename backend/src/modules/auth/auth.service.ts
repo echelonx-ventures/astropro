@@ -74,6 +74,9 @@ const REFRESH_OVERLAP_MS = 30_000;
 const EMAIL_LINK_HOURS = 24;
 const SIGN_UP_SECONDS = 1800;
 
+/** The database refused it, because a value that has to be unique is there already. */
+const isTaken = (error: unknown) => (error as { code?: string }).code === 'P2002';
+
 type SignInMethod = 'password' | 'google' | 'emailCode' | 'phone';
 type CodeAddress = { email: string } | { phone: string };
 const addressText = (address: CodeAddress) => ('email' in address ? address.email : address.phone);
@@ -119,7 +122,7 @@ export class AuthService {
     ipAddress?: string,
     userAgent?: string,
   ): Promise<User> {
-    return this.prisma.$transaction(async (tx) => {
+    const work = this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
           ...account,
@@ -142,6 +145,10 @@ export class AuthService {
         })),
       });
       return user;
+    });
+    // Somebody else, or a second click, was faster than the check before.
+    return work.catch((error) => {
+      throw isTaken(error) ? new ConflictException('There is already an account with these details. Please sign in') : error;
     });
   }
 
@@ -603,7 +610,13 @@ export class AuthService {
         user = existing;
       } else {
         if (!(await this.mayRegister(data.email))) return { error: 'registration_closed' };
-        user = await this.createOAuthUser(data, grant);
+        try {
+          user = await this.createOAuthUser(data, grant);
+        } catch (error) {
+          // Google sent them back twice at once. The other request made the account, so the next try signs in.
+          if (isTaken(error)) return { error: 'oauth_failed' };
+          throw error;
+        }
       }
     }
 
@@ -703,8 +716,11 @@ export class AuthService {
     const { phone } = this.readPhoneAddress(to);
     await this.signInCodes.use(`add_phone:${userId}`, phone, code);
     const other = await this.prisma.user.findFirst({ where: { signInPhone: phone, id: { not: userId } }, select: { id: true } });
-    if (other) throw new ConflictException('Another account already uses this number');
-    await this.prisma.user.update({ where: { id: userId }, data: { signInPhone: phone, phone, phoneVerifiedAt: new Date() } });
+    const taken = () => new ConflictException('Another account already uses this number');
+    if (other) throw taken();
+    await this.prisma.user.update({ where: { id: userId }, data: { signInPhone: phone, phone, phoneVerifiedAt: new Date() } }).catch((error) => {
+      throw isTaken(error) ? taken() : error;
+    });
     await this.audit(userId, 'SIGN_IN_PHONE_ADDED');
   }
 

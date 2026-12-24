@@ -23,8 +23,8 @@ describe('PlatformSettingsService', () => {
       deleteMany: jest.fn(async ({ where }: any) => void rows.delete(where.key)),
     },
     tenantSetting: {
-      findMany: jest.fn(async () => tenantRows),
-      upsert: jest.fn(async ({ create }: any) => void tenantRows.push(create)),
+      findMany: jest.fn(async ({ where }: any = {}) => tenantRows.filter((row) => !where?.tenantId || row.tenantId === where.tenantId)),
+      upsert: jest.fn(async ({ create }: any) => void (tenantRows = [...tenantRows.filter((row) => row.tenantId !== create.tenantId || row.key !== create.key), create])),
       deleteMany: jest.fn(async ({ where }: any) => void (tenantRows = tenantRows.filter((row) => row.tenantId !== where.tenantId || row.key !== where.key))),
     },
     tenant: { findMany: jest.fn(async () => tenants) },
@@ -268,6 +268,32 @@ describe('PlatformSettingsService', () => {
         expect(() => at(id, () => service.requireField(field, use))).toThrow('not offered');
       }
       expect(at('b', () => service.fieldName('PETS'))).toBe('Pets');
+    });
+
+    it('still knows the names of fields that were shown once', async () => {
+      const { service, save } = await open();
+      const names = (id: string) => at(id, () => service.site().fieldNames);
+      expect(names('a')).toEqual({});
+      const [tax, pets] = [{ id: 'TAX', name: 'Tax help' }, { id: 'PETS', name: 'Pets' }];
+      await save(MAIN, { 'fields.list': [tax, { id: 'SOON', name: 'Secret plan', isOn: false }] });
+      await save(MAIN, { 'fields.list': [pets] });
+      expect(names('b')).toMatchObject({ TAX: 'Tax help', LEGAL: 'Legal' });
+      expect(names('b')).not.toHaveProperty('SOON');
+      expect(names('b')).not.toHaveProperty('PETS');
+      expect(at('b', () => service.fieldName('TAX'))).toBe('Tax help');
+
+      // With a list of its own, it keeps what it had until then, and what the platform does later is not its business.
+      await save('a', { 'fields.list': [{ id: 'YOGA', name: 'Yoga' }] });
+      await save(MAIN, { 'fields.list': [{ id: 'NEW', name: 'New' }] });
+      await save(MAIN, { 'fields.list': [tax] });
+      expect(names('a')).toMatchObject({ TAX: 'Tax help', PETS: 'Pets' });
+      expect(names('a')).not.toHaveProperty('NEW');
+      await save('a', { 'fields.list': [{ id: 'YOGA', name: 'Yoga class', isOn: false }, pets] });
+      expect(names('a').YOGA).toBe('Yoga class');
+      await save('a', { 'fields.list': null });
+      expect(names('a')).toMatchObject({ YOGA: 'Yoga class', PETS: 'Pets' });
+      expect(names('a')).not.toHaveProperty('TAX');
+      expect(names('b')).not.toHaveProperty('YOGA');
     });
 
     it('has currencies that follow the platform until a tenant has its own', async () => {
