@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsDate, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { DateRangeQueryDto } from '../../../common/dto/page-query.dto';
 
 export class CreateAppointmentDto {
   @IsString()
@@ -27,6 +28,19 @@ export class CreateAppointmentDto {
   @IsString({ each: true })
   @MaxLength(2000, { each: true })
   answers?: string[];
+}
+
+export class ListAppointmentsQueryDto extends DateRangeQueryDto {
+  /** One status or a comma-separated list. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  status?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  domain?: string;
 }
 
 export class CancelAppointmentDto {

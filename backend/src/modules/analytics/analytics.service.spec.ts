@@ -5,8 +5,6 @@ import { QueueService } from '../../queue/queue.service';
 
 describe('AnalyticsService', () => {
   let service: AnalyticsService;
-  let prismaService: jest.Mocked<PrismaService>;
-  let queueService: jest.Mocked<QueueService>;
 
   const mockPrismaService = {
     analyticsEvent: {
@@ -30,8 +28,6 @@ describe('AnalyticsService', () => {
     }).compile();
 
     service = module.get<AnalyticsService>(AnalyticsService);
-    prismaService = module.get(PrismaService);
-    queueService = module.get(QueueService);
 
     jest.clearAllMocks();
   });

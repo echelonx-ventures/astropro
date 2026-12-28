@@ -5,7 +5,7 @@ import { ChartService } from './chart.service';
 import { EphemerisService, NakshatraInfo } from './ephemeris.service';
 import { ashtakoota, Koota, MoonPlace } from './matching';
 import { dateOf, julianDay, nextMultiple, nextRiseOrSet, turn } from './sky';
-import { GOOD_NAKSHATRAS, houseFrom, isTithiAvoided, karanaName, SIGNS, tithiName, WEEKDAYS, YOGAS } from './tables';
+import { GOOD_NAKSHATRAS, isTithiAvoided, karanaName, SIGNS, tithiName, WEEKDAYS, YOGAS } from './tables';
 
 const SUN = 0;
 const MOON = 1;

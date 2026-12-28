@@ -1,10 +1,11 @@
+import { Throttle } from '@nestjs/throttler';
 import { Controller, UseGuards, Post, Body, Get, HttpCode, UploadedFile, UseInterceptors, BadRequestException } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from '@prisma/client';
 import { AstrologyToolsGuard } from '../platform-settings/tools.guard';
-import { IsDateString, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsDateString, IsIn, IsInt, IsOptional, IsString, Length, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { BirthDto, CoupleDto, DayDto, MuhurtaDto, PersonsDto, PlaceDto } from './birth';
 import { ChartService, Yoga } from './chart.service';
 import { PlacesService } from './places.service';
@@ -15,11 +16,14 @@ import { RelationalService } from './relational.service';
 import { RemedialService } from './remedial.service';
 import { WesternService } from './western.service';
 import { ChineseService } from './chinese.service';
-import { TarotService, TarotSpread } from './tarot.service';
+import { TAROT_SPREADS, TarotService, TarotSpread } from './tarot.service';
 import { PhysiognomyService, PhysiognomyInput } from './physiognomy.service';
 import { PalmistryService, PalmistryInput } from './palmistry.service';
 import { AstrologyConfigService } from './astrology-config.service';
 import { AiProviderService } from '../ai/ai-provider.service';
+
+/** Anybody can send one without an account, and it is held in memory. */
+const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 
 class PlaceSearchDto {
   @IsString()
@@ -37,6 +41,20 @@ class PrashnaDto extends PlaceDto {
   @IsOptional()
   @IsDateString()
   at?: string;
+}
+
+class TarotDrawDto {
+  @IsIn(TAROT_SPREADS)
+  spread!: TarotSpread;
+
+  @IsString()
+  @Length(1, 200)
+  seed!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  question?: string;
 }
 
 class ChineseYearDto {
@@ -227,9 +245,7 @@ export class AstrologyController {
 
   @Public()
   @Post('tarot-draw')
-  tarotDraw(
-    @Body() body: { spread: TarotSpread; seed: string; question?: string },
-  ) {
+  tarotDraw(@Body() body: TarotDrawDto) {
     return this.tarotService.drawSpread(body.spread, body.seed, body.question);
   }
 
@@ -247,7 +263,8 @@ export class AstrologyController {
 
   @Public()
   @Post('face-reading/photo')
-  @UseInterceptors(FileInterceptor('file'))
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_PHOTO_BYTES, files: 1 } }))
   async faceReadingPhoto(
     @UploadedFile() file: { buffer: Buffer; mimetype: string; originalname: string },
   ) {
@@ -275,7 +292,8 @@ export class AstrologyController {
 
   @Public()
   @Post('palm-reading/photo')
-  @UseInterceptors(FileInterceptor('file'))
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_PHOTO_BYTES, files: 1 } }))
   async palmReadingPhoto(
     @UploadedFile() file: { buffer: Buffer; mimetype: string; originalname: string },
   ) {

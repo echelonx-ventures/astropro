@@ -34,7 +34,8 @@ export interface TarotDrawnCard {
   index: number;
 }
 
-export type TarotSpread = 'three-card' | 'celtic-cross' | 'relationship' | 'horseshoe';
+export const TAROT_SPREADS = ['three-card', 'celtic-cross', 'relationship', 'horseshoe'] as const;
+export type TarotSpread = (typeof TAROT_SPREADS)[number];
 
 export interface TarotReading {
   spread: TarotSpread;

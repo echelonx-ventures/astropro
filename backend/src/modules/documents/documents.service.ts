@@ -5,7 +5,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { AccessLevel, AppointmentStatus, DocumentStatus, Prisma, UserStatus } from '@prisma/client';
 import { createCipheriv, createDecipheriv, randomBytes, createHash, createSign } from 'crypto';
 import { extname } from 'path';
-import { mkdir, writeFile, readFile, unlink, rm } from 'fs/promises';
+import { mkdir, writeFile, readFile, rm } from 'fs/promises';
 import { existsSync } from 'fs';
 import { dirname, join } from 'path';
 import { ShareDocumentDto, ListDocumentsQueryDto } from './dto/document.dto';
@@ -262,10 +262,12 @@ export class DocumentsService {
   }
 
   /** Download a document the user owns or has been granted access to. */
-  async downloadDocument(userId: string, documentId: string, ip?: string, ua?: string) {
+  async downloadDocument(userId: string, documentId: string, ipAddress?: string, userAgent?: string) {
     const doc = await this.getAccessibleDocument(userId, documentId, AccessLevel.DOWNLOAD);
 
     const buffer = await this.readScanned(doc, userId);
+    // The owner may ask who else has a copy.
+    if (doc.ownerId !== userId) await this.audit(userId, 'document.download', 'document', documentId, {}, { ipAddress, userAgent });
 
     return {
       document: {
@@ -629,7 +631,14 @@ export class DocumentsService {
     return readFile(full);
   }
 
-  private async audit(userId: string, action: string, entityType: string, entityId: string | null, values: object) {
+  private async audit(
+    userId: string,
+    action: string,
+    entityType: string,
+    entityId: string | null,
+    values: object,
+    from: { ipAddress?: string; userAgent?: string } = {},
+  ) {
     await this.prisma.auditLog.create({
       data: {
         userId,
@@ -637,6 +646,7 @@ export class DocumentsService {
         entityType,
         entityId,
         newValues: values as Prisma.InputJsonValue,
+        ...from,
       },
     });
   }

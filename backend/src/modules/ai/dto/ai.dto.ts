@@ -1,4 +1,4 @@
-import { IsInt, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsNumber, IsOptional, IsString, MaxLength, Min, Max } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 
@@ -42,6 +42,7 @@ export class ListSessionsQueryDto {
   @Type(() => Number)
   @IsNumber()
   @Min(1)
+  @Max(100_000)
   page?: number = 1;
 
   @ApiPropertyOptional({ default: 20 })
@@ -49,5 +50,6 @@ export class ListSessionsQueryDto {
   @Type(() => Number)
   @IsNumber()
   @Min(1)
+  @Max(100)
   limit?: number = 20;
 }

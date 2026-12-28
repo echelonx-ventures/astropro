@@ -7,7 +7,6 @@ import { HoroscopeService } from './horoscope.service';
 import { PredictiveService } from './predictive.service';
 import { RelationalService } from './relational.service';
 import { RemedialService } from './remedial.service';
-import { WesternService } from './western.service';
 import { ChineseService } from './chinese.service';
 import { TarotService } from './tarot.service';
 import { PhysiognomyService } from './physiognomy.service';

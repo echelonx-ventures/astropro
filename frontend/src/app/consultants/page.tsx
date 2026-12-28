@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { consultantsApi } from '@/lib/api';
 import type { Consultant, ConsultantFilters } from '@/lib/api/types';
@@ -23,9 +23,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   Search,
-  Filter,
   MapPin,
-  Loader2,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -33,7 +31,6 @@ import { Separator } from '@/components/ui/separator';
 import { FieldBadge } from '@/components/field-badge';
 import { useFields } from '@/lib/hooks/use-fields';
 import { Rating } from '@/components/rating';
-import { cn } from '@/lib/utils/cn';
 import { useAuth } from '@/components/providers/auth-provider';
 import { currencyName } from '@/lib/currencies';
 import { useSiteSettings } from '@/lib/hooks/use-site-settings';
@@ -128,7 +125,7 @@ export default function ConsultantsDirectory() {
           <div className="flex flex-col lg:flex-row gap-8">
             <aside className="lg:w-64 flex-shrink-0">
               <Card>
-                <CardContent className="p-4 pt-0">
+                <CardContent className="p-4">
                   <form onSubmit={handleSearch} className="mb-6">
                     <div className="relative">
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />

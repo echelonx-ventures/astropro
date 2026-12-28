@@ -1,4 +1,4 @@
-import { Injectable, CanActivate, ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { Injectable, CanActivate, ExecutionContext, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
@@ -23,6 +23,8 @@ declare module 'express' {
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
+  private readonly logger = new Logger(JwtAuthGuard.name);
+
   constructor(
     private reflector: Reflector,
     private jwtService: JwtService,
@@ -47,9 +49,11 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Missing authentication token');
     }
 
-    try {
-      const payload = await this.jwtService.verifyAsync(token);
+    const payload = await this.jwtService.verifyAsync(token).catch(() => {
+      throw new UnauthorizedException('Invalid or expired token');
+    });
 
+    try {
       // Check if token is blacklisted in Redis
       const isBlacklisted = await this.redis.get(`blacklist:token:${payload.jti}`);
       if (isBlacklisted) {
@@ -85,10 +89,11 @@ export class JwtAuthGuard implements CanActivate {
       };
       return true;
     } catch (error) {
-      if (error instanceof UnauthorizedException) {
-        throw error;
-      }
-      throw new UnauthorizedException('Invalid or expired token');
+      if (error instanceof UnauthorizedException) throw error;
+      // The database or Redis did not answer. A 401 would sign everybody out over a short outage.
+      // Not as an error: Sentry would get one for every request until it is back.
+      this.logger.warn(`A session could not be checked: ${(error as Error).message}`);
+      throw new ServiceUnavailableException('The service is not available for a moment. Please try again');
     }
   }
 

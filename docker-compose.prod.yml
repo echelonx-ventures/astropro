@@ -16,8 +16,17 @@
 #     production containers run the built images only.
 #   - HTTPS is handled by the caddy service below, for every tenant's address.
 
+# Docker keeps every line a container ever wrote, until the disk is full. This
+# keeps the newest 100 MB of each.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 20m
+    max-file: "5"
+
 services:
   postgres:
+    logging: *logging
     image: postgres:16-alpine
     ports: !override []
     # Data stays on the postgres_data named volume from docker-compose.yml.
@@ -28,6 +37,7 @@ services:
     restart: unless-stopped
 
   redis:
+    logging: *logging
     image: redis:7-alpine
     ports: !override []
     # Data stays on the redis_data named volume (queued jobs, delayed
@@ -36,6 +46,7 @@ services:
     restart: unless-stopped
 
   migrate:
+    logging: *logging
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -50,6 +61,7 @@ services:
     restart: "no"
 
   backend:
+    logging: *logging
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -99,7 +111,7 @@ services:
       REDIS_TLS: ${REDIS_TLS:-false}
 
       # ElasticSearch (optional)
-      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL}
+      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:-}
       ELASTICSEARCH_INDEX_PREFIX: ${ELASTICSEARCH_INDEX_PREFIX:-astropro-prod}
 
       # JWT
@@ -113,10 +125,10 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
 
       # Storage (AWS S3)
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       AWS_REGION: ${AWS_REGION:-us-east-1}
-      AWS_S3_BUCKET: ${AWS_S3_BUCKET}
+      AWS_S3_BUCKET: ${AWS_S3_BUCKET:-}
       AWS_S3_ENCRYPTION: ${AWS_S3_ENCRYPTION:-true}
 
       # Documents (local disk fallback — persisted on a named volume;
@@ -183,7 +195,9 @@ services:
       # Logging
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_FORMAT: ${LOG_FORMAT:-json}
-      SENTRY_DSN: ${SENTRY_DSN}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      # Optional: a message for visitors who send far too many requests.
+      ALERT_SLACK_WEBHOOK_URL: ${ALERT_SLACK_WEBHOOK_URL:-}
 
       # AI Settings
       AI_RAG_ENABLED: ${AI_RAG_ENABLED:-true}
@@ -206,6 +220,7 @@ services:
   # inside this network. The API does not wait for it: until it is up, uploads
   # are refused and the rest works.
   clamav:
+    logging: *logging
     image: clamav/clamav-debian:1.4
     environment:
       # Looks for new definitions this many times a day.
@@ -234,6 +249,7 @@ services:
 
   # Background worker for BullMQ queues (appointment reminders, payment retries, notifications, document processing)
   worker:
+    logging: *logging
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -268,7 +284,7 @@ services:
       REDIS_TLS: ${REDIS_TLS:-false}
 
       # ElasticSearch (optional)
-      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL}
+      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:-}
       ELASTICSEARCH_INDEX_PREFIX: ${ELASTICSEARCH_INDEX_PREFIX:-astropro-prod}
 
       # JWT
@@ -282,10 +298,10 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
 
       # Storage (AWS S3)
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       AWS_REGION: ${AWS_REGION:-us-east-1}
-      AWS_S3_BUCKET: ${AWS_S3_BUCKET}
+      AWS_S3_BUCKET: ${AWS_S3_BUCKET:-}
       AWS_S3_ENCRYPTION: ${AWS_S3_ENCRYPTION:-true}
 
       # Documents
@@ -339,7 +355,7 @@ services:
       # Logging
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_FORMAT: ${LOG_FORMAT:-json}
-      SENTRY_DSN: ${SENTRY_DSN}
+      SENTRY_DSN: ${SENTRY_DSN:-}
 
       # AI Settings
       AI_RAG_ENABLED: ${AI_RAG_ENABLED:-true}
@@ -359,14 +375,16 @@ services:
       migrate:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "node", "-e", "require('./dist/queue/queue.module.js')"]
+      # Fresh only while the worker reaches Postgres and Redis (worker-heartbeat.ts).
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/worker-alive -mmin -1)\""]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 20s
+      start_period: 40s
     restart: unless-stopped
 
   frontend:
+    logging: *logging
     build:
       context: ./frontend
       dockerfile: Dockerfile
@@ -408,7 +426,7 @@ services:
       # Payments (Publishable keys only)
 
       # Analytics
-      NEXT_PUBLIC_GA_ID: ${NEXT_PUBLIC_GA_ID}
+      NEXT_PUBLIC_GA_ID: ${NEXT_PUBLIC_GA_ID:-}
 
       # Feature Flags
       NEXT_PUBLIC_AI_CHAT_ENABLED: ${NEXT_PUBLIC_AI_CHAT_ENABLED:-true}
@@ -419,19 +437,26 @@ services:
       NEXT_PUBLIC_CONSULTANT_DASHBOARD_ENABLED: ${NEXT_PUBLIC_CONSULTANT_DASHBOARD_ENABLED:-true}
 
       # Sentry
-      NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN}
-      SENTRY_ORG: ${SENTRY_ORG}
-      SENTRY_PROJECT: ${SENTRY_PROJECT}
-      SENTRY_AUTH_TOKEN: ${SENTRY_AUTH_TOKEN}
+      NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
+      SENTRY_ORG: ${SENTRY_ORG:-}
+      SENTRY_PROJECT: ${SENTRY_PROJECT:-}
+      SENTRY_AUTH_TOKEN: ${SENTRY_AUTH_TOKEN:-}
     depends_on:
       backend:
         condition: service_healthy
+    restart: unless-stopped
+
+  # Only with "--profile search". It has no password, so nobody outside may reach it.
+  elasticsearch:
+    logging: *logging
+    ports: !override []
     restart: unless-stopped
 
   # Daily backup of the database and the uploaded documents, with a test
   # restore of every dump (scripts/backup.sh). Off-site copies need
   # BACKUP_S3_BUCKET; without it, losing this server loses the backups too.
   db-backup:
+    logging: *logging
     build:
       context: ./scripts
       dockerfile: backup.Dockerfile
@@ -445,8 +470,8 @@ services:
       BACKUP_DOCUMENTS_RETENTION_DAYS: ${BACKUP_DOCUMENTS_RETENTION_DAYS:-7}
       BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
       BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       AWS_REGION: ${AWS_REGION:-us-east-1}
     volumes:
       - db_backups:/backups
@@ -469,6 +494,7 @@ services:
   # Takes every visitor on ports 80 and 443. Gets and renews the certificates of
   # the platform and of every tenant from Let's Encrypt.
   caddy:
+    logging: *logging
     image: caddy:2-alpine
     environment:
       APP_URL: ${APP_URL:?APP_URL is required}
@@ -488,6 +514,7 @@ services:
 
   # Limits, headers, and what goes to the API and what to the website.
   nginx:
+    logging: *logging
     image: nginx:1.27-alpine
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
@@ -503,4 +530,3 @@ volumes:
   backup_status:
   documents_data:
   clamav_data:
-  certbot_www:

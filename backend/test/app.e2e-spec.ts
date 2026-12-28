@@ -1,9 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { QueueModule } from '../src/queue/queue.module';
 import { NotificationsService } from '../src/modules/notifications/notifications.service';
 import { PaymentsService } from '../src/modules/payments/payments.service';
 import { DocumentsService } from '../src/modules/documents/documents.service';
@@ -18,7 +16,6 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
 import { RedisService } from '../src/redis/redis.service';
-import { JwtAuthGuard } from '../src/common/guards/jwt-auth.guard';
 import { ElasticsearchService } from '../src/modules/elasticsearch/elasticsearch.service';
 import { SearchIndexingProcessor } from '../src/modules/elasticsearch/search-indexing.processor';
 import { AnalyticsProcessor } from '../src/modules/analytics/analytics.processor';

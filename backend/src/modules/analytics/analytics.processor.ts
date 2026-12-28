@@ -132,11 +132,12 @@ export class AnalyticsProcessor extends TenantWorker<{ events: AnalyticsEvent[] 
           locale: event.context?.locale,
           timezone: event.context?.timezone,
         },
-        timestamp: event.timestamp?.toISOString() || new Date().toISOString(),
+        timestamp: new Date(event.timestamp ?? Date.now()).toISOString(),
       }));
 
       await fetch('https://api.segment.io/v1/batch', {
         method: 'POST',
+        signal: AbortSignal.timeout(10_000),
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Basic ${Buffer.from(process.env.SEGMENT_WRITE_KEY + ':').toString('base64')}`,
@@ -162,11 +163,12 @@ export class AnalyticsProcessor extends TenantWorker<{ events: AnalyticsEvent[] 
           $browser: event.context?.userAgent,
           $city: event.context?.ip ? 'unknown' : undefined, // Would need IP geolocation
         },
-        time: Math.floor((event.timestamp?.getTime() || Date.now()) / 1000),
+        time: Math.floor(new Date(event.timestamp ?? Date.now()).getTime() / 1000),
       }));
 
       await fetch('https://api.mixpanel.com/track', {
         method: 'POST',
+        signal: AbortSignal.timeout(10_000),
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Basic ${Buffer.from(process.env.MIXPANEL_TOKEN + ':').toString('base64')}`,
@@ -186,7 +188,7 @@ export class AnalyticsProcessor extends TenantWorker<{ events: AnalyticsEvent[] 
         device_id: event.sessionId,
         event_properties: event.properties,
         user_properties: {},
-        session_id: event.sessionId ? Math.floor((event.timestamp?.getTime() || Date.now()) / 1000) : undefined,
+        session_id: event.sessionId ? Math.floor(new Date(event.timestamp ?? Date.now()).getTime() / 1000) : undefined,
         location_lng: 0,
         location_lat: 0,
         platform: 'web',
@@ -200,6 +202,7 @@ export class AnalyticsProcessor extends TenantWorker<{ events: AnalyticsEvent[] 
 
       await fetch('https://api2.amplitude.com/2/httpapi', {
         method: 'POST',
+        signal: AbortSignal.timeout(10_000),
         headers: {
           'Content-Type': 'application/json',
         },
@@ -217,6 +220,7 @@ export class AnalyticsProcessor extends TenantWorker<{ events: AnalyticsEvent[] 
     try {
       await fetch(process.env.ANALYTICS_WEBHOOK_URL!, {
         method: 'POST',
+        signal: AbortSignal.timeout(10_000),
         headers: {
           'Content-Type': 'application/json',
         },
@@ -227,7 +231,7 @@ export class AnalyticsProcessor extends TenantWorker<{ events: AnalyticsEvent[] 
             sessionId: e.sessionId,
             properties: e.properties,
             context: e.context,
-            timestamp: e.timestamp?.toISOString() || new Date().toISOString(),
+            timestamp: new Date(e.timestamp ?? Date.now()).toISOString(),
           })),
         }),
       });

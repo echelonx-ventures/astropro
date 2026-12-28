@@ -1,5 +1,12 @@
 # Disaster Recovery Runbook
 
+> **What really runs:** one server with Docker Compose (`docker-compose.yml` and `docker-compose.prod.yml`).
+> Scenarios 1, 3 and 4 and section 4 are written for that. Scenarios 2 and 5 and the checklists in section 5
+> describe a second region, a standby database and Kubernetes, which are **not** set up. The times in section 1
+> are goals: nobody has measured them yet.
+>
+> The commands below use: `alias dc='docker compose -f docker-compose.yml -f docker-compose.prod.yml'`
+
 ## Overview
 This runbook defines the Disaster Recovery (DR) procedures for the AstroPro consultancy platform. It establishes Recovery Time Objectives (RTO), Recovery Point Objectives (RPO), and step-by-step failover procedures for various disaster scenarios.
 
@@ -55,34 +62,22 @@ This runbook defines the Disaster Recovery (DR) procedures for the AstroPro cons
 
 ## 3. Disaster Scenarios & Response Procedures
 
-### Scenario 1: Primary Database Failure
-**Trigger**: PostgreSQL primary becomes unavailable (hardware failure, network partition, corruption)
+### Scenario 1: Database failure
+**How you notice**: `https://<domain>/api/v1/health/ready` answers 503, and pages ask visitors to try again.
 
-**Detection**: 
-- Health checks fail (`/health` endpoint returns 503)
-- Connection pool exhaustion alerts
-- pg_dump backup job failures
-
-**Response**:
 ```bash
-# 1. Verify failure
-kubectl exec -it postgres-primary -- pg_isready
+# 1. What does it say?
+dc ps
+dc logs --tail 100 postgres
+df -h                       # A full disk is the most common reason
 
-# 2. Promote standby (if streaming replication configured)
-kubectl exec -it postgres-standby -- pg_ctl promote -D /var/lib/postgresql/data
+# 2. Start it again. The data is on the volume postgres_data and stays.
+dc up -d postgres
 
-# 3. Update DNS/connection strings to point to new primary
-#    - Update ConfigMap/Secret with new DB endpoint
-#    - Rollout restart backend pods
-kubectl rollout restart deployment/backend
-
-# 4. Verify application connectivity
-curl -f https://api.astropro.com/health
-
-# 5. Re-establish replication from new primary
+# 3. Still broken, or the data is damaged: restore the last backup (section 4.3).
 ```
 
-**Rollback**: Reverse DNS/config changes if failover was premature
+Never run `docker compose down -v`, `docker volume rm` or `docker volume prune` here: that deletes the database.
 
 ---
 
@@ -121,62 +116,38 @@ kubectl apply -k overlays/dr
 
 ---
 
-### Scenario 3: Application Deployment Failure
-**Trigger**: Bad deployment causes application crashes/errors
+### Scenario 3: A bad update
+**How you notice**: errors in Sentry, `dc ps` shows a service as unhealthy or restarting.
 
-**Detection**:
-- Error rate spike in Sentry/APM
-- Health check failures
-- Increased 5xx responses
-
-**Response**:
 ```bash
-# 1. Immediate rollback
-kubectl rollout undo deployment/backend
-kubectl rollout undo deployment/frontend
+# 1. Which version ran before?
+git log --oneline -5
 
-# 2. If rollback fails, deploy last known good image tag
-kubectl set image deployment/backend backend=astropro/backend:v1.2.3
+# 2. Go back to it. The site keeps running on the old containers until the new ones are built.
+git checkout <previous commit>
+dc up -d --build
 
-# 3. Verify health
-curl -f https://api.astropro.com/health
-
-# 4. Investigate root cause in CI/CD pipeline
+# 3. Check
+curl -f https://<domain>/api/v1/health/ready
 ```
 
-**RTO**: 5-10 minutes
-**RPO**: 0 minutes (stateless)
+**If the update changed the database** (a new folder in `backend/prisma/migrations`), the old version may not
+work with it. Then restore the backup made before the update (section 4.3). Bookings and payments since then
+are lost from the database, so compare with the payment services. Repairing forward is often better.
 
 ---
 
-### Scenario 4: Redis Cache Failure
-**Trigger**: Redis cluster unavailable
+### Scenario 4: Redis failure
+**How you notice**: `/api/v1/health/ready` answers 503, and `dc ps` shows the worker as unhealthy.
+Nobody is signed out by it: requests get a 503 until Redis is back.
 
-**Detection**:
-- Cache miss rate spikes
-- Session/auth failures
-- Queue processing stalls
-
-**Response**:
 ```bash
-# 1. Verify Redis status
-redis-cli -c -h redis.astropro.internal ping
-
-# 2. If cluster mode: failover to replica
-redis-cli -c -h redis.astropro.internal CLUSTER FAILOVER
-
-# 3. If complete loss: restart Redis and accept cache miss penalty
-#    - Sessions will re-authenticate
-#    - Rate limits reset (acceptable)
-#    - Queue jobs re-queued from DB
-
-# 4. Warm cache critical keys
-#    - Pre-load consultant availability
-#    - Pre-load active user sessions
+dc logs --tail 100 redis
+dc up -d redis              # Queued jobs are on the volume redis_data and stay
 ```
 
-**RTO**: 5-15 minutes
-**RPO**: 0 minutes (ephemeral data)
+**If the volume is lost**: sessions keep working. Lost are reminders that were waiting, unsent emails, and
+checks of unfinished payments. Compare open payments with the payment services by hand.
 
 ---
 

@@ -30,25 +30,27 @@ export class LoggingInterceptor implements NestInterceptor {
     const response = http.getResponse<Response>();
 
     if (!request.id) {
-      request.id = (request.headers['x-request-id'] as string) || randomUUID();
+      request.id = randomUUID();
       response.setHeader('X-Request-ID', request.id);
     }
 
     const started = Date.now();
-    const { method, originalUrl } = request;
+    const { method } = request;
+    // Without the query: it can hold a sign-in code from Google, or what somebody searched for.
+    const address = request.originalUrl.split('?')[0];
 
     return next.handle().pipe(
       tap({
         next: () => {
           this.logger.log(
-            `${method} ${originalUrl} ${response.statusCode} ${Date.now() - started}ms`,
+            `${method} ${address} ${response.statusCode} ${Date.now() - started}ms [${request.id}]`,
           );
         },
         error: (error: unknown) => {
           // The exception filter sets the status on the response only after this.
           const status = error instanceof HttpException ? error.getStatus() : 500;
           this.logger.warn(
-            `${method} ${originalUrl} ${status} ${Date.now() - started}ms`,
+            `${method} ${address} ${status} ${Date.now() - started}ms [${request.id}]`,
           );
         },
       }),

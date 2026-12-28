@@ -1,7 +1,7 @@
 'use client';
 
 import * as Sentry from '@sentry/nextjs';
-import { Component, ReactNode, useEffect } from 'react';
+import { Component, ReactNode } from 'react';
 
 interface Props {
   children: ReactNode;
@@ -36,7 +36,7 @@ export class SentryErrorBoundary extends Component<Props, State> {
     }
   }
 
-  componentDidUpdate(prevProps: Props, prevState: State): void {
+  componentDidUpdate(prevProps: Props): void {
     // Reset error state when props change (e.g., during navigation)
     if (this.state.error && prevProps.children !== this.props.children) {
       this.setState({ error: null, errorInfo: null });
@@ -109,7 +109,7 @@ export class SentryErrorBoundary extends Component<Props, State> {
               Something went wrong
             </h1>
             <p style={{ color: '#6b7280', marginBottom: '1.5rem' }}>
-              We're sorry, but an unexpected error occurred. Our team has been
+              We&apos;re sorry, but an unexpected error occurred. Our team has been
               notified and is working on a fix.
             </p>
             <button
@@ -128,6 +128,8 @@ export class SentryErrorBoundary extends Component<Props, State> {
             >
               Try Again
             </button>
+            {/* A real page load: what broke may still be in memory. */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
             <a
               href="/"
               style={{

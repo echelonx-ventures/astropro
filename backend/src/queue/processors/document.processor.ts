@@ -2,7 +2,7 @@ import { TenantWorker } from '../tenant-worker';
 import { Processor, OnWorkerEvent } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { Injectable, Logger } from '@nestjs/common';
-import { QueueService, DocumentProcessingJob } from '../queue.service';
+import { DocumentProcessingJob } from '../queue.service';
 import { DocumentsService } from '../../modules/documents/documents.service';
 
 @Processor('document-processing')

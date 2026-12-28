@@ -627,8 +627,6 @@ describe('Extended Astrology Engines', () => {
 
   describe('HoroscopeService config honouring', () => {
     let horoscope: HoroscopeService;
-    let chart: ChartService;
-    let ephemeris: EphemerisService;
     let vedic: VedicService;
     let localConfig: AstrologyConfigService;
 
@@ -644,8 +642,6 @@ describe('Extended Astrology Engines', () => {
           VedicService,
         ],
       }).compile();
-      ephemeris = module.get<EphemerisService>(EphemerisService);
-      chart = module.get<ChartService>(ChartService);
       horoscope = module.get<HoroscopeService>(HoroscopeService);
       vedic = module.get<VedicService>(VedicService);
       localConfig = module.get<AstrologyConfigService>(AstrologyConfigService);

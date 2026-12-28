@@ -228,6 +228,8 @@ export class DailyProvider implements MeetingProvider {
         'Content-Type': 'application/json',
       },
       body: body ? JSON.stringify(body) : undefined,
+      // A booking waits for this.
+      signal: AbortSignal.timeout(8_000),
     });
 
     if (!response.ok) {

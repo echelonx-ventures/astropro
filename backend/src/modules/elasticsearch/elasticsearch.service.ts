@@ -7,6 +7,9 @@ import { CURRENCIES } from '../payments/money';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { SearchConsultantsDto } from './dto/search.dto';
 
+/** Who may be shown to visitors at all. */
+const LISTED = { verificationStatus: 'VERIFIED', user: { status: 'ACTIVE' } } satisfies Prisma.ConsultantWhereInput;
+
 /**
  * Search module.
  *
@@ -83,7 +86,7 @@ export class ElasticsearchService {
   /** Reindex available, verified consultants (idempotent bulk upsert). */
   async indexConsultants(): Promise<{ indexed: number }> {
     const consultants = await this.prisma.consultant.findMany({
-      where: { isAvailable: true, verificationStatus: 'VERIFIED' as never },
+      where: { isAvailable: true, ...LISTED },
       include: {
         user: { select: { firstName: true, lastName: true } },
         specialties: { select: { name: true } },
@@ -148,6 +151,7 @@ export class ElasticsearchService {
     // Fallback: parameterised Prisma query.
     const where: Prisma.ConsultantWhereInput = {
       isAvailable: true,
+      ...LISTED,
       domain: { in: domain },
       currency: { in: currencies },
       ...(dto.minPrice != null ? { hourlyRate: { gte: dto.minPrice } } : {}),
@@ -160,7 +164,7 @@ export class ElasticsearchService {
         take: limit,
         orderBy: { createdAt: 'desc' },
         include: {
-          user: { select: { firstName: true, lastName: true, email: true } },
+          user: { select: { firstName: true, lastName: true } },
         },
       }),
       this.prisma.consultant.count({ where }),
@@ -199,6 +203,7 @@ export class ElasticsearchService {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(5_000),
     });
     if (!res.ok) throw new ServiceUnavailableException(`Elasticsearch error: ${res.status}`);
     return res.json();
@@ -209,6 +214,7 @@ export class ElasticsearchService {
       method: 'POST',
       headers: { 'Content-Type': contentType },
       body,
+      signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) throw new ServiceUnavailableException(`Elasticsearch bulk error: ${res.status}`);
   }

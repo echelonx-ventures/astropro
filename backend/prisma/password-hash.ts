@@ -8,6 +8,6 @@ import { pbkdf2Sync, randomBytes } from 'crypto';
  */
 export function hashSeedPassword(password: string): string {
   const salt = randomBytes(16).toString('hex');
-  const hash = pbkdf2Sync(password, salt, 100000, 64, 'sha256').toString('hex');
-  return `{salt:${salt},hash:${hash}}`;
+  const hash = pbkdf2Sync(password, salt, 600_000, 32, 'sha256').toString('hex');
+  return `{salt:${salt},hash:${hash},n:600000}`;
 }

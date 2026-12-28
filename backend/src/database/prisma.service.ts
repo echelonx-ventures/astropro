@@ -22,6 +22,19 @@ const FILTERED = new Set([
   'update', 'updateMany', 'updateManyAndReturn', 'delete', 'deleteMany',
 ]); // Not upsert: with an extra filter it is no longer one step. The database still guards it.
 
+/**
+ * DATABASE_URL with DATABASE_POOL_SIZE. Without one, Prisma opens two connections for each
+ * processor, which is too few here: every query is a transaction of its own (see inTenant).
+ */
+export function databaseUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const { DATABASE_URL: address, DATABASE_POOL_SIZE: size } = env;
+  if (!address || !size || !URL.canParse(address)) return address;
+  if (!/^[1-9]\d*$/.test(size)) throw new Error(`DATABASE_POOL_SIZE is "${size}", but has to be a number`);
+  const url = new URL(address);
+  if (!url.searchParams.has('connection_limit')) url.searchParams.set('connection_limit', size);
+  return url.toString();
+}
+
 type Call = (...args: any[]) => any;
 
 /** From here to the end of the transaction, PostgreSQL shows and accepts rows of this tenant only. */
@@ -65,7 +78,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   declare readonly platform: PrismaClient;
 
   constructor() {
-    super();
+    const datasourceUrl = databaseUrl();
+    super(datasourceUrl ? { datasourceUrl } : undefined);
     const platform = this as PrismaClient;
 
     return new Proxy(this, {

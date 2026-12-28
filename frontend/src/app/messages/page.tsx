@@ -58,11 +58,8 @@ export default function MessagesPage() {
   };
 
   const otherPartyName = (c: Conversation): string => {
-    if (c.user) return `${c.user.firstName} ${c.user.lastName}`.trim() || c.user.email;
-    if (c.consultant?.user)
-      return `${c.consultant.user.firstName} ${c.consultant.user.lastName}`.trim() ||
-        c.consultant.user.email;
-    return t('Conversation');
+    const person = c.userId === user?.id ? c.consultant?.user : c.user;
+    return (person && `${person.firstName} ${person.lastName}`.trim()) || t('Conversation');
   };
 
   const initials = (c: Conversation): string => {

@@ -12,8 +12,13 @@ import { PlatformSettingsService } from '../platform-settings/platform-settings.
 import { Prisma, ChatRole, ChatSessionStatus } from '@prisma/client';
 import { CreateSessionDto, SendMessageDto, ListSessionsQueryDto } from './dto/ai.dto';
 
+import { AiAllowance } from './ai-allowance.service';
+
 /** How many earlier messages the model is given with each question. */
 const HISTORY_LENGTH = 19;
+
+/** Shorter than TimeoutInterceptor, so that the customer reads the reason. */
+export const AI_TIMEOUT_MS = 25_000;
 
 /**
  * AI chat module.
@@ -35,6 +40,7 @@ export class AiService {
     private prisma: PrismaService,
     private config: ConfigService,
     private platformSettings: PlatformSettingsService,
+    private allowance: AiAllowance,
   ) {}
 
   private async assertEnabled(): Promise<void> {
@@ -128,6 +134,7 @@ export class AiService {
     const history = [...latest.reverse(), { role: ChatRole.USER, content: dto.content }];
     const askedAt = new Date();
 
+    if (this.provider) await this.allowance.useMessage(userId);
     const systemPrompt = this.systemPromptFor(session.domain, language);
     const reply = await this.complete(systemPrompt, history.map((m) => ({ role: m.role.toLowerCase(), content: m.content })));
 
@@ -188,50 +195,34 @@ export class AiService {
     const maxTokens = this.config.get<number>('ai.maxTokensPerMessage') ?? 1024;
     const temperature = this.config.get<number>('ai.temperature') ?? 0.3;
 
-    if (this.provider === 'openrouter') {
-      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const { provider } = this;
+    if (provider) {
+      const [url, key] =
+        provider === 'openrouter'
+          ? ['https://openrouter.ai/api/v1/chat/completions', this.config.get<string>('ai.openrouterApiKey')]
+          : ['https://api.openai.com/v1/chat/completions', this.config.get<string>('ai.openaiApiKey')];
+      const unavailable = (reason: string) => {
+        this.logger.error(`The AI provider gave no answer: ${reason}`);
+        return new ServiceUnavailableException('The AI does not answer at the moment. Please try again');
+      };
+      const res = await fetch(url, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${this.config.get<string>('ai.openrouterApiKey')}`,
-          'Content-Type': 'application/json',
-        },
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: this.model,
           max_tokens: maxTokens,
           temperature,
           messages: [{ role: 'system', content: systemPrompt }, ...messages],
         }),
+        signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+      }).catch((error: Error) => {
+        throw unavailable(error.message);
       });
-      if (!res.ok) throw new ServiceUnavailableException(`AI provider error: ${res.status}`);
+      if (!res.ok) throw unavailable(String(res.status));
       const json = (await res.json()) as any;
-      return {
-        content: json.choices?.[0]?.message?.content ?? '',
-        tokens: json.usage?.total_tokens ?? null,
-        model: json.model ?? this.model,
-      };
-    }
-
-    if (this.provider === 'openai') {
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${this.config.get<string>('ai.openaiApiKey')}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: this.model,
-          max_tokens: maxTokens,
-          temperature,
-          messages: [{ role: 'system', content: systemPrompt }, ...messages],
-        }),
-      });
-      if (!res.ok) throw new ServiceUnavailableException(`AI provider error: ${res.status}`);
-      const json = (await res.json()) as any;
-      return {
-        content: json.choices?.[0]?.message?.content ?? '',
-        tokens: json.usage?.total_tokens ?? null,
-        model: json.model ?? this.model,
-      };
+      const content = json.choices?.[0]?.message?.content;
+      if (!content) throw unavailable('it was empty');
+      return { content, tokens: json.usage?.total_tokens ?? null, model: json.model ?? this.model };
     }
 
     throw new ServiceUnavailableException(

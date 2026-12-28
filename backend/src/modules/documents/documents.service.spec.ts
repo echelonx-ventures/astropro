@@ -97,7 +97,7 @@ describe('DocumentsService', () => {
   it('stores the file encrypted and registers metadata', async () => {
     createMock.mockResolvedValue({ id: 'doc-1', name: 'consent' } as never);
 
-    const doc = await service.uploadDocument('user-1', file(), { name: 'consent' });
+    await service.uploadDocument('user-1', file(), { name: 'consent' });
 
     expect(mockPrisma.document.create).toHaveBeenCalledTimes(1);
     const data = mockPrisma.document.create.mock.calls[0][0].data;
@@ -121,7 +121,7 @@ describe('DocumentsService', () => {
     createMock.mockResolvedValue({ id: 'doc-2', name: 'consent.pdf' } as never);
     findUniqueMock.mockResolvedValue(null);
 
-    const doc = await service.uploadDocument('user-1', file(), {});
+    await service.uploadDocument('user-1', file(), {});
     service = (await buildModule('test-encryption-key-32-bytes-long')).get(DocumentsService);
     const { storageKey, encryptionKeyId } = createMock.mock.calls[0][0].data;
     findUniqueMock.mockResolvedValue({
@@ -205,7 +205,7 @@ describe('DocumentsService', () => {
     const svc = module.get(DocumentsService);
     createMock.mockResolvedValue({ id: 'doc-4', name: 'draft' } as never);
 
-    const doc = await svc.uploadDocument('user-1', file(), { name: 'draft' });
+    await svc.uploadDocument('user-1', file(), { name: 'draft' });
     expect(mockPrisma.document.create).toHaveBeenCalledTimes(1);
     const data = mockPrisma.document.create.mock.calls[0][0].data;
     expect(data.encryptionKeyId).toBe('none');

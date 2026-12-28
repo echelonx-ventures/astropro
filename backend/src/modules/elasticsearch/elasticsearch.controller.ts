@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { UserRole } from '@prisma/client';
 import { ElasticsearchService } from './elasticsearch.service';
+import { ReindexDto } from './dto/reindex.dto';
 import { SearchConsultantsDto } from './dto/search.dto';
 import { QueueService } from '../../queue/queue.service';
 
@@ -43,7 +44,7 @@ export class ElasticsearchController {
   @Roles(UserRole.SUPER_ADMIN)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Queue async reindex of consultants (admin)' })
-  async reindexAsync(@Body() body: { forceReindex?: boolean } = {}) {
+  async reindexAsync(@Body() body: ReindexDto) {
     await this.queueService.addSearchIndexingJob({
       type: 'consultants',
       forceReindex: body.forceReindex,
@@ -55,7 +56,7 @@ export class ElasticsearchController {
   @Roles(UserRole.SUPER_ADMIN)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Queue async reindex of all entities (admin)' })
-  async reindexAllAsync(@Body() body: { forceReindex?: boolean } = {}) {
+  async reindexAllAsync(@Body() body: ReindexDto) {
     await this.queueService.addSearchIndexingJob({
       type: 'all',
       forceReindex: body.forceReindex,

@@ -36,7 +36,7 @@ export class TimeSlotService {
     return new Date(date.toLocaleString('en-US', { timeZone: timezone }));
   }
 
-  convertToUTC(date: Date, timezone: string): Date {
+  convertToUTC(date: Date, _timezone: string): Date {
     // In production, use date-fns-tz or moment-timezone
     return new Date(date.toLocaleString('en-US', { timeZone: 'UTC' }));
   }

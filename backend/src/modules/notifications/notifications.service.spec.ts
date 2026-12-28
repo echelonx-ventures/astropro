@@ -6,7 +6,7 @@ import { MessageWriter } from '../messages/message-writer.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { QueueService } from '../../queue/queue.service';
 import { RedisService } from '../../redis/redis.service';
-import { NotificationChannel, NotificationStatus, UserStatus } from '@prisma/client';
+import { NotificationChannel, NotificationStatus } from '@prisma/client';
 
 const mockPrisma: {
   user: { findUnique: jest.Mock };

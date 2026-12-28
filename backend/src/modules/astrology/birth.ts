@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { IsInt, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsTimeZone, isTimeZone, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { IsDefined, IsInt, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsTimeZone, isTimeZone, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 /** Where something happens. Without the time zone, a time on the clock says nothing about the sky. */
@@ -53,20 +53,24 @@ export class BirthDto extends DayDto {
 export type NatalChartInput = BirthDto;
 
 export class PersonsDto {
+  @IsDefined()
   @ValidateNested()
   @Type(() => BirthDto)
   chartA!: BirthDto;
 
+  @IsDefined()
   @ValidateNested()
   @Type(() => BirthDto)
   chartB!: BirthDto;
 }
 
 export class CoupleDto {
+  @IsDefined()
   @ValidateNested()
   @Type(() => BirthDto)
   groom!: BirthDto;
 
+  @IsDefined()
   @ValidateNested()
   @Type(() => BirthDto)
   bride!: BirthDto;

@@ -1138,5 +1138,9 @@
   "This date does not exist there": "वहाँ यह तारीख थी ही नहीं",
   "Without the time of birth there is no ascendant and there are no planetary periods.": "जन्म के समय के बिना लग्न और दशा नहीं निकाली जा सकती।",
   "The houses are counted from the Moon.": "भाव चंद्र से गिने गए हैं।",
-  "Without the time of birth there is no ascendant and there are no houses.": "जन्म के समय के बिना लग्न और भाव नहीं निकाले जा सकते।"
+  "Without the time of birth there is no ascendant and there are no houses.": "जन्म के समय के बिना लग्न और भाव नहीं निकाले जा सकते।",
+  "You have reached the number of questions for today. Please continue tomorrow": "आज के लिए सवालों की सीमा पूरी हो गई है। कृपया कल जारी रखें",
+  "No more photos can be read today. Please choose the features yourself": "आज और फ़ोटो नहीं पढ़ी जा सकतीं। कृपया विशेषताएँ ख़ुद चुनें",
+  "The AI does not answer at the moment. Please try again": "AI अभी जवाब नहीं दे रहा है। कृपया फिर से कोशिश करें",
+  "The service is not available for a moment. Please try again": "सेवा थोड़ी देर के लिए उपलब्ध नहीं है। कृपया फिर से कोशिश करें"
 }

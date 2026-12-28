@@ -8,6 +8,9 @@ import { ConfigService } from '@nestjs/config';
 import type { PhysiognomyInput } from '../astrology/physiognomy.service';
 import type { PalmistryInput } from '../astrology/palmistry.service';
 
+import { AiAllowance } from './ai-allowance.service';
+import { AI_TIMEOUT_MS } from './ai.service';
+
 /**
  * AiProviderService — vision analysis for facial features.
  *
@@ -29,7 +32,10 @@ import type { PalmistryInput } from '../astrology/palmistry.service';
 export class AiProviderService {
   private readonly logger = new Logger(AiProviderService.name);
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    private readonly allowance: AiAllowance,
+  ) {}
 
   private get provider(): 'openrouter' | 'openai' | null {
     if (this.config.get<string>('ai.openrouterApiKey')) return 'openrouter';
@@ -150,6 +156,7 @@ export class AiProviderService {
     const temperature = this.config.get<number>('ai.temperature') ?? 0.1;
 
     const provider = this.provider;
+    if (provider) await this.allowance.usePhoto();
     if (provider === 'openrouter') {
       return this.callProvider(
         'https://openrouter.ai/api/v1/chat/completions',
@@ -195,10 +202,15 @@ export class AiProviderService {
           { role: 'user', content: userContent },
         ],
       }),
+      signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+    }).catch((error: Error) => {
+      this.logger.error(`The AI provider did not answer: ${error.message}`);
+      throw new ServiceUnavailableException('The AI does not answer at the moment. Please try again');
     });
 
     if (!res.ok) {
-      throw new ServiceUnavailableException(`AI provider error: ${res.status}`);
+      this.logger.error(`AI provider error: ${res.status}`);
+      throw new ServiceUnavailableException('The AI does not answer at the moment. Please try again');
     }
 
     const json = (await res.json()) as any;

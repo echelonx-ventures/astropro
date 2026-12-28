@@ -11,7 +11,11 @@ import { GlobalExceptionFilter } from './common/filters/global-exception.filter'
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import { TimeoutInterceptor } from './common/interceptors/timeout.interceptor';
+import { stopInTime } from './common/stop-in-time';
 import { initErrorReporting, ReportingLogger } from './common/monitoring/error-reporting';
+import { startHeartbeat } from './common/monitoring/worker-heartbeat';
+import { PrismaService } from './database/prisma.service';
+import { RedisService } from './redis/redis.service';
 
 /**
  * Nest log levels from LOG_LEVEL (error | warn | info | debug | verbose).
@@ -28,6 +32,7 @@ function logLevels(): LogLevel[] {
 }
 
 async function bootstrap() {
+  stopInTime();
   initErrorReporting();
   const app = await NestFactory.create(AppModule, {
     logger: new ReportingLogger('', { logLevels: logLevels() }),
@@ -53,6 +58,7 @@ async function bootstrap() {
     // @nestjs/bullmq) never start and the worker does nothing.
     // The HTTP adapter is never bound — no port needed.
     await app.init();
+    startHeartbeat(() => Promise.all([app.get(RedisService).ping(), app.get(PrismaService).platform.$queryRaw`SELECT 1`]));
     console.log(`
   ╔══════════════════════════════════════════════════════════╗
   ║  Consultancy Platform Worker                             ║
@@ -65,31 +71,25 @@ async function bootstrap() {
 
   const corsOrigins = configService.get<string[]>('app.corsOrigins', ['http://localhost:3000']);
 
-  // Security
+  // Swagger API docs at /api/docs. Off by default in production (it maps the
+  // whole API surface, admin routes included); opt in with SWAGGER_ENABLED=true.
+  const swaggerEnabled = configService.get<string>('SWAGGER_ENABLED', nodeEnv === 'production' ? 'false' : 'true') === 'true';
+
+  // nginx sets some of these too, but the API must not depend on what stands in front of it.
   app.use(helmet({
-    contentSecurityPolicy: false, // We handle CSP in our custom middleware
-    crossOriginEmbedderPolicy: false, // We handle COEP in our custom middleware
-    crossOriginOpenerPolicy: false, // We handle COOP in our custom middleware
-    crossOriginResourcePolicy: false, // We handle CORP in our custom middleware
-    dnsPrefetchControl: true,
-    frameguard: false, // We handle X-Frame-Options in our custom middleware
-    hidePoweredBy: true,
-    hsts: false, // We handle HSTS in our custom middleware
-    ieNoOpen: true,
-    noSniff: false, // We handle X-Content-Type-Options in our custom middleware
-    originAgentCluster: true,
-    permittedCrossDomainPolicies: false, // We handle this in our custom middleware
-    referrerPolicy: false, // We handle Referrer-Policy in our custom middleware
-    xssFilter: true,
+    // Answers are data and files, never pages. Only the Swagger page needs scripts and styles.
+    contentSecurityPolicy: swaggerEnabled ? false : { useDefaults: false, directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
+    frameguard: { action: 'deny' },
+    // Not for sub-domains: a tenant's own domain can have some that are not ours.
+    hsts: nodeEnv === 'production' && { maxAge: 31_536_000, includeSubDomains: false },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   }));
   app.use(cookieParser());
 
-  // Custom security headers are configured via helmet above and SecurityHeadersMiddleware is registered
-  // as middleware in app.module if needed. For demo/local we rely on helmet defaults.
-
   // Request ID: echo or generate X-Request-ID for tracing/log correlation.
   app.use((req: any, res: any, next: () => void) => {
-    const id = req.headers['x-request-id'] || randomUUID();
+    const given = req.headers['x-request-id'];
+    const id = typeof given === 'string' && /^[\w-]{1,64}$/.test(given) ? given : randomUUID();
     req.id = id;
     res.setHeader('X-Request-ID', id);
     next();
@@ -129,9 +129,6 @@ async function bootstrap() {
   app.useGlobalInterceptors(new TransformInterceptor());
   app.useGlobalInterceptors(new TimeoutInterceptor());
 
-  // Swagger API docs at /api/docs. Off by default in production (it maps the
-  // whole API surface, admin routes included); opt in with SWAGGER_ENABLED=true.
-  const swaggerEnabled = configService.get<string>('SWAGGER_ENABLED', nodeEnv === 'production' ? 'false' : 'true') === 'true';
   if (swaggerEnabled) {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Consultancy Platform API')

@@ -1,5 +1,5 @@
 import { currentTenantId } from '../../database/tenant-scope';
-import { Injectable, Inject, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { RedisService } from '../../redis/redis.service';
 import { ConfigService } from '@nestjs/config';
 

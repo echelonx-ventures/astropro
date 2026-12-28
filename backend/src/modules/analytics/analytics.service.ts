@@ -29,6 +29,8 @@ export class AnalyticsService {
   private readonly logger = new Logger(AnalyticsService.name);
   private readonly BATCH_SIZE = 100;
   private readonly FLUSH_INTERVAL_MS = 5000;
+  /** While Redis is away the events wait here, but not until the memory is full. */
+  private readonly KEEP_AT_MOST = 10_000;
   private eventBuffer: Array<{ scope: TenantScope; event: AnalyticsEvent }> = [];
   private flushTimer: NodeJS.Timeout | null = null;
 
@@ -102,6 +104,11 @@ export class AnalyticsService {
       this.logger.error('Failed to flush analytics events', error);
       // Re-add events to buffer on failure (with max retry protection)
       this.eventBuffer.unshift(...eventsToProcess);
+      const tooMany = this.eventBuffer.length - this.KEEP_AT_MOST;
+      if (tooMany > 0) {
+        this.eventBuffer.splice(0, tooMany);
+        this.logger.warn(`${tooMany} analytics events were dropped: the queue does not take any`);
+      }
     }
   }
 
