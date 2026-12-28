@@ -50,7 +50,7 @@ const mockRedis = {
 };
 
 const mockJwt = { signAsync: jest.fn(), verifyAsync: jest.fn() };
-const mockPassword = { hash: jest.fn(), verify: jest.fn() };
+const mockPassword = { hash: jest.fn(), verify: jest.fn(), isOutdated: jest.fn().mockReturnValue(false) };
 const mockSession = {
   createRefreshToken: jest.fn().mockResolvedValue(undefined),
   revokeTokenChain: jest.fn().mockResolvedValue(undefined),
@@ -144,7 +144,7 @@ describe('AuthService', () => {
 
     // Default stubs used by generateTokenPair
     mockConfig.get.mockImplementation((key: string) => (key === 'jwt.accessExpirationSeconds' ? 900 : undefined));
-    mockPrisma.$transaction.mockImplementation(async (cb: Function) => cb(mockTx));
+    mockPrisma.$transaction.mockImplementation(async (cb: (tx: unknown) => unknown) => cb(mockTx));
   });
 
   // ===================== register =====================
@@ -179,7 +179,6 @@ describe('AuthService', () => {
     it('should create user, preferences, consents and return tokens', async () => {
       const user = makeUser();
       const accessToken = 'access-token-' + uuidv4();
-      const refreshToken = uuidv4();
       mockJwt.signAsync.mockResolvedValueOnce(accessToken);
       mockPassword.hash.mockResolvedValueOnce('hashed-password');
       mockTx.user.create.mockResolvedValueOnce(user);
@@ -265,31 +264,44 @@ describe('AuthService', () => {
       await expect(service.login(dto, ipAddress)).rejects.toThrow(UnauthorizedException);
     });
 
-    it('should throw ForbiddenException when account is locked', async () => {
+    it('refuses the sixth try without looking at the password', async () => {
       const user = makeUser();
       mockPrisma.user.findUnique.mockResolvedValueOnce(user);
-      mockRedis.get.mockResolvedValueOnce('5');
+      mockRedis.increment.mockResolvedValueOnce(6);
       mockRedis.ttl.mockResolvedValueOnce(120);
 
-      await expect(service.login(dto, ipAddress)).rejects.toThrow(ForbiddenException);
-      expect(mockRedis.get).toHaveBeenCalledWith(`failed_login:${user.id}`);
+      await expect(service.login(dto, ipAddress)).rejects.toThrow('Try again in 2 minutes');
+      expect(mockRedis.increment).toHaveBeenCalledWith(`failed_login:${user.id}`, 1800);
+      expect(mockPassword.verify).not.toHaveBeenCalled();
     });
 
-    it('should increment failed attempts on wrong password', async () => {
+    it('counts a try before it checks the password, and keeps the count when it is wrong', async () => {
       const user = makeUser();
       mockPrisma.user.findUnique.mockResolvedValueOnce(user);
-      mockRedis.get.mockResolvedValueOnce(null);
       mockPassword.verify.mockResolvedValueOnce(false);
 
       await expect(service.login(dto, ipAddress)).rejects.toThrow(UnauthorizedException);
-      expect(mockPassword.verify).toHaveBeenCalledWith('correct-password', user.passwordHash);
-      expect(mockRedis.setex).toHaveBeenCalledWith(`failed_login:${user.id}`, 1800, '1');
+      expect(mockRedis.increment.mock.invocationCallOrder[0]).toBeLessThan(mockPassword.verify.mock.invocationCallOrder[0]);
+      expect(mockRedis.del).not.toHaveBeenCalled();
+    });
+
+    it('hashes an old password again, unless it was changed meanwhile', async () => {
+      const user = makeUser({ twoFactorEnabled: true });
+      mockPrisma.user.findUnique.mockResolvedValueOnce(user);
+      mockPassword.verify.mockResolvedValueOnce(true);
+      mockPassword.isOutdated.mockReturnValueOnce(true);
+      mockPassword.hash.mockResolvedValueOnce('stronger');
+
+      await service.login(dto, ipAddress);
+      expect(mockPrisma.user.updateMany).toHaveBeenLastCalledWith({
+        where: { id: user.id, passwordHash: user.passwordHash },
+        data: { passwordHash: 'stronger' },
+      });
     });
 
     it('should return requiresTwoFactor when 2FA enabled and no code provided', async () => {
       const user = makeUser({ twoFactorEnabled: true, twoFactorSecret: encryptedSecret('base32secret') });
       mockPrisma.user.findUnique.mockResolvedValueOnce(user);
-      mockRedis.get.mockResolvedValueOnce(null);
       mockPassword.verify.mockResolvedValueOnce(true);
 
       const result = await service.login(dto, ipAddress);
@@ -299,7 +311,6 @@ describe('AuthService', () => {
     it('should throw UnauthorizedException for invalid 2FA code', async () => {
       const user = makeUser({ twoFactorEnabled: true, twoFactorSecret: encryptedSecret('base32secret') });
       mockPrisma.user.findUnique.mockResolvedValueOnce(user);
-      mockRedis.get.mockResolvedValueOnce(null);
       mockPassword.verify.mockResolvedValueOnce(true);
       mockSession.verifyTotp.mockResolvedValueOnce(false);
 
@@ -311,9 +322,7 @@ describe('AuthService', () => {
     it('should return user and tokens on successful login', async () => {
       const user = makeUser();
       const accessToken = 'access-token-' + uuidv4();
-      const refreshToken = uuidv4();
       mockPrisma.user.findUnique.mockResolvedValueOnce(user);
-      mockRedis.get.mockResolvedValueOnce(null);
       mockPassword.verify.mockResolvedValueOnce(true);
       mockPrisma.user.update.mockResolvedValueOnce({ ...user, lastLoginAt: new Date() });
       mockJwt.signAsync.mockResolvedValueOnce(accessToken);
@@ -377,7 +386,6 @@ describe('AuthService', () => {
     it('should rotate token and return new pair', async () => {
       const stored = { tokenHash, userId, expiresAt: new Date(Date.now() + 86400000), revokedAt: null, replacedByTokenHash: null };
       const accessToken = 'access-token-' + uuidv4();
-      const newRefreshToken = uuidv4();
       mockPrisma.refreshToken.findUnique.mockResolvedValueOnce(stored);
       mockJwt.signAsync.mockResolvedValueOnce(accessToken);
 
@@ -556,9 +564,9 @@ describe('AuthService', () => {
     it('stops checking codes after five attempts', async () => {
       mockPrisma.user.findUnique.mockResolvedValueOnce(twoFactorUser());
       mockPassword.verify.mockResolvedValueOnce(true);
-      mockRedis.increment.mockResolvedValueOnce(6);
+      mockRedis.increment.mockResolvedValueOnce(1).mockResolvedValueOnce(6); // The password, then the code.
 
-      await expect(login('123456')).rejects.toThrow(ForbiddenException);
+      await expect(login('123456')).rejects.toThrow('Too many wrong codes');
       expect(mockSession.verifyTotp).not.toHaveBeenCalled();
     });
   });
@@ -716,6 +724,24 @@ describe('AuthService', () => {
       expect(data).toMatchObject({ email: 'new@b.co', signInPhone: '+919876543210', passwordHash: null });
       expect(data.emailVerifiedAt).toBeUndefined(); // Only the number is proven.
       mockRedis.get.mockReset();
+    });
+
+    it('says that there is an account when two sign-ups come at the same moment', async () => {
+      const taken = Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
+      const details = { email: 'a@b.co', password: 'x', firstName: 'A', lastName: 'B', consentTerms: true, consentPrivacy: true } as any;
+      mockPrisma.user.findFirst.mockResolvedValue(null);
+      mockTx.user.create.mockRejectedValueOnce(taken);
+      await expect(service.register(details)).rejects.toThrow(ConflictException);
+      mockTx.user.create.mockRejectedValueOnce(new Error('database away'));
+      await expect(service.register(details)).rejects.toThrow('database away');
+
+      mockPrisma.oauthAccount.findFirst.mockResolvedValueOnce(null);
+      mockTx.user.create.mockRejectedValueOnce(taken);
+      const google = { provider: 'google', providerId: 'g', email: 'n@b.co', emailVerified: true, firstName: 'N', lastName: 'B', accessToken: 'at' };
+      expect(await service.validateOAuthUser(google)).toEqual({ error: 'oauth_failed' });
+
+      mockPrisma.user.update.mockRejectedValueOnce(taken);
+      await expect(service.addPhone('me', '+919876543210', '123456')).rejects.toThrow('Another account');
     });
 
     it('creates no account with Google where nobody can join', async () => {

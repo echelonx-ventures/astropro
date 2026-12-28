@@ -1,7 +1,10 @@
 import type { NextConfig } from 'next';
 
+const isDevelopment = process.env.NODE_ENV === 'development';
+
 const nextConfig: NextConfig = {
   output: 'standalone',
+  poweredByHeader: false,
   images: {
     remotePatterns: [
       {
@@ -31,7 +34,8 @@ const nextConfig: NextConfig = {
         .filter(Boolean);
 
     const scriptSrc = [
-      "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://checkout.razorpay.com",
+      // Next.js needs eval for its live reload only.
+      `script-src 'self' ${isDevelopment ? "'unsafe-eval' " : ''}'unsafe-inline' https://checkout.razorpay.com`,
       ...extraOrigins(process.env.NEXT_PUBLIC_CSP_SCRIPT_SRC),
     ].join(' ');
 
@@ -52,9 +56,14 @@ const nextConfig: NextConfig = {
     // In development the API is on another host than the website.
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
     const apiOrigin = apiUrl.startsWith('/') ? '' : new URL(apiUrl).origin;
+    const sentryDsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
     const connectSrc = [
-      "connect-src 'self' ws://localhost:* wss://* https://*.razorpay.com",
+      `connect-src 'self' ${isDevelopment ? 'ws://localhost:* ' : ''}wss://* https://*.razorpay.com`,
       apiOrigin,
+      // Live notifications come from there too.
+      apiOrigin.replace(/^http/, 'ws'),
+      // Without this, the browser does not let error reports out.
+      ...(sentryDsn ? [new URL(sentryDsn).origin] : []),
       ...extraOrigins(process.env.NEXT_PUBLIC_CSP_CONNECT_SRC),
     ].join(' ');
     return [
@@ -99,6 +108,7 @@ const nextConfig: NextConfig = {
               "object-src 'none'",
               "base-uri 'self'",
               "form-action 'self'",
+              "frame-ancestors 'none'",
             ].join('; '),
           },
         ],

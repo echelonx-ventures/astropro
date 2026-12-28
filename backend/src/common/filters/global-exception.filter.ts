@@ -46,7 +46,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
       message = 'Internal server error';
       error = 'Internal Server Error';
-      this.logger.error(`Unhandled exception: ${exception.message}`, exception.stack);
+      this.logger.error(`Unhandled exception in ${request.method} ${request.path} [${request.id}]: ${exception.message}`, exception.stack);
     } else {
       statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
       message = 'Internal server error';
@@ -64,7 +64,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       error,
       timestamp: new Date().toISOString(),
       path: request.url,
-      requestId: request.headers['x-request-id'] as string,
+      requestId: request.id,
     };
 
     response.status(statusCode).json(errorResponse);

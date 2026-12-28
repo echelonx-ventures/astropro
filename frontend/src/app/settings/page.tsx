@@ -14,7 +14,6 @@ import { SignInPhone } from '@/components/sign-in-phone';
 import { DeleteAccount } from '@/components/delete-account';
 import { ExportData } from '@/components/export-data';
 import { BackupCodes } from '@/components/backup-codes';
-import type { User } from '@/lib/api/types';
 import {
   Card,
   CardContent,
@@ -31,7 +30,6 @@ import { Separator } from '@/components/ui/separator';
 import { AvatarPicker } from '@/components/avatar-picker';
 import { toast } from '@/components/ui/use-toast';
 import { Loader2, User as UserIcon, Shield, Key, Bell, Trash2, Save, Eye, EyeOff } from 'lucide-react';
-import { cn } from '@/lib/utils/cn';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { useT } from '@/lib/i18n/use-t';

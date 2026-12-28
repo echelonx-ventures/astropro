@@ -2,7 +2,7 @@ import type { MessageId } from '../modules/messages/catalog';
 import type { Values } from '../modules/messages/render';
 import { currentScope } from '../database/tenant-scope';
 import { Injectable, Logger } from '@nestjs/common';
-import { Queue, Worker, Job } from 'bullmq';
+import { Queue } from 'bullmq';
 import { InjectQueue } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 

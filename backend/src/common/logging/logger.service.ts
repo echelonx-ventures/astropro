@@ -368,7 +368,7 @@ export class AppLoggerService {
   /**
    * Create child logger with additional context
    */
-  child(context: LogContext): AppLoggerService {
+  child(_context: LogContext): AppLoggerService {
     const childLogger = new AppLoggerService(this.configService);
     childLogger.request = this.request;
     return childLogger;

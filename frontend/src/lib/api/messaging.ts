@@ -6,11 +6,11 @@ export interface Conversation {
   consultantId: string;
   lastMessageAt: string;
   createdAt: string;
-  user?: { id: string; firstName: string; lastName: string; email: string };
+  user?: { id: string; firstName: string; lastName: string };
   consultant?: {
     id: string;
     userId: string;
-    user?: { firstName: string; lastName: string; email: string };
+    user?: { firstName: string; lastName: string };
   };
   _count?: { messages: number };
 }

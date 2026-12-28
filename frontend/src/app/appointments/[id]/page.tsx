@@ -20,7 +20,6 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   Calendar,
-  Clock,
   Star,
   Loader2,
   ArrowLeft,
@@ -28,12 +27,9 @@ import {
   FileText,
   MessageSquare,
   XCircle,
-  CheckCircle,
-  AlertCircle,
   Shield,
   MapPin,
 } from 'lucide-react';
-import { Separator } from '@/components/ui/separator';
 import { endOfDay, format } from 'date-fns';
 import Link from 'next/link';
 import { toast } from '@/components/ui/use-toast';

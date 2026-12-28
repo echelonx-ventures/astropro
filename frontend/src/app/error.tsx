@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import * as Sentry from '@sentry/nextjs';
 import { useT } from '@/lib/i18n/use-t';
 
 export default function Error({
@@ -12,8 +13,8 @@ export default function Error({
 }) {
   const t = useT();
   useEffect(() => {
-    // Log the error to an error reporting service (e.g. Sentry)
     console.error('App error:', error);
+    Sentry.captureException(error);
   }, [error]);
 
   return (
@@ -30,6 +31,8 @@ export default function Error({
           >
             {t('Try again')}
           </button>
+          {/* A real page load: what broke may still be in memory. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
           <a
             href="/"
             className="px-4 py-2 border border-border rounded-md hover:bg-accent"

@@ -128,9 +128,8 @@ build-frontend: ## Build frontend
 # Utilities
 # ===========================
 
-clean: ## Clean up Docker resources
-	docker compose down -v --remove-orphans
-	docker system prune -f
+clean: ## Stop and remove the containers of this project (the data stays)
+	docker compose down --remove-orphans
 
 ps: ## Show running containers
 	docker compose ps
@@ -145,4 +144,4 @@ shell-db: ## Open psql shell
 	docker compose exec postgres psql -U postgres -d consultancy_platform
 
 health: ## Check service health
-	curl -s http://localhost:3001/health
+	curl -s http://localhost:3001/api/v1/health

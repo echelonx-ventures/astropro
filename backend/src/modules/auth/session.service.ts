@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { v4 as uuidv4 } from 'uuid';
 import { createHash, randomBytes } from 'crypto';
 import * as speakeasy from 'speakeasy';
 import { PrismaService } from '../../database/prisma.service';
@@ -12,6 +11,11 @@ export class SessionService {
     private config: ConfigService,
   ) {}
 
+  /** How long somebody stays signed in without coming back. */
+  get refreshSeconds(): number {
+    return this.config.get<number>('jwt.refreshExpirationSeconds') ?? 30 * 86_400;
+  }
+
   async createRefreshToken(
     userId: string,
     refreshToken: string,
@@ -19,8 +23,7 @@ export class SessionService {
     userAgent?: string | null,
   ): Promise<void> {
     const tokenHash = this.hashToken(refreshToken);
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 30); // 30 days
+    const expiresAt = new Date(Date.now() + this.refreshSeconds * 1000);
 
     await this.prisma.refreshToken.create({
       data: {

@@ -17,6 +17,8 @@ import { LEGAL_VERSION } from '../auth/legal-version';
 import { ADMIN_GROUPS, groupOf, LegalPage, SettingDefinition, SettingGroup, settingProblem, SETTINGS, TENANT_GROUPS } from './settings-catalog';
 
 const CHANGED_CHANNEL = 'settings:changed';
+/** Kept next to the settings, but nobody can edit it. */
+const PAST_FIELDS = 'fields.past';
 /** In case a message from Redis got lost. */
 const RELOAD_MS = 60_000;
 
@@ -97,6 +99,8 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
   private legalChanges = new Map<string, Date>();
   /** What people were last asked to accept again, by "tenant page". */
   private consentRequests = new Map<string, { version: string; createdAt: Date }>();
+  /** Names of fields that a tenant showed once, for its old bookings. */
+  private pastFields = new Map<string, Record<string, string>>();
   private readonly fromEnvironment = new Map<string, unknown>();
   private timer?: NodeJS.Timeout;
 
@@ -193,6 +197,7 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
         picture: value('design.picture') as string | null,
       },
       fields: this.fields(),
+      fieldNames: this.pastFieldNames(),
       currencies: this.currencies(),
       countries: this.countries(),
       languages: this.languages(),
@@ -223,9 +228,42 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
     return field;
   }
 
-  /** Also for one that is switched off by now; a removed one keeps its code. */
+  /** Also for one that is switched off or removed by now. */
   fieldName(id: string): string {
-    return (this.valueOrDefault('fields.list') as Field[]).find((item) => item.id === id)?.name ?? id;
+    return (this.valueOrDefault('fields.list') as Field[]).find((item) => item.id === id)?.name ?? this.pastFieldNames()[id] ?? id;
+  }
+
+  /** What to call the fields of old bookings. One that was never shown stays out: visitors can read this. */
+  private pastFieldNames(): Record<string, string> {
+    const tenantId = this.tenantOfTheMoment();
+    const hasOwn = this.savedOf(tenantId).values.has('fields.list');
+    const list = this.valueOrDefault('fields.list') as Field[];
+    const past = { ...(!hasOwn && this.pastFields.get(MAIN_TENANT_ID)), ...this.pastFields.get(tenantId) };
+    return Object.fromEntries(
+      Object.entries(past).flatMap(([id, name]) => {
+        const now = list.find((item) => item.id === id);
+        return now && isOn(now) ? [] : [[id, now?.name ?? name]];
+      }),
+    );
+  }
+
+  /** Before the list of fields changes: remembers what the ones that were shown until now are called. */
+  private async rememberFields(db: Prisma.TransactionClient, tenantId: string): Promise<void> {
+    const isMain = tenantId === MAIN_TENANT_ID;
+    const key = { in: ['fields.list', PAST_FIELDS] };
+    const rows: Array<{ key: string; value: unknown }> = isMain ? await db.platformSetting.findMany({ where: { key } }) : await db.tenantSetting.findMany({ where: { tenantId, key } });
+    const saved = (name: string) => rows.find((row) => row.key === name)?.value;
+    const own = saved('fields.list') as Field[] | undefined;
+    const past: Record<string, string> = {
+      // Until now, those of the platform were its own too.
+      ...(!own && this.pastFields.get(MAIN_TENANT_ID)),
+      ...(saved(PAST_FIELDS) as Record<string, string> | undefined),
+    };
+    const list = own ?? (this.platformValue(SETTINGS.get('fields.list')!) as Field[]);
+    const shown = list.filter((field) => isOn(field) || field.id in past);
+    const value = { ...past, ...Object.fromEntries(shown.map(({ id, name }) => [id, name])) };
+    if (isMain) await db.platformSetting.upsert({ where: { key: PAST_FIELDS }, update: { value }, create: { key: PAST_FIELDS, value } });
+    else await db.tenantSetting.upsert({ where: { tenantId_key: { tenantId, key: PAST_FIELDS } }, update: { value }, create: { tenantId, key: PAST_FIELDS, value } });
   }
 
   private allCurrencies(): Currency[] {
@@ -519,6 +557,7 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
   async saveTenant(db: Prisma.TransactionClient, tenantId: string, changes: SettingChange[]): Promise<void> {
     for (const { setting, value } of changes) {
       const { key, label } = setting;
+      if (key === 'fields.list') await this.rememberFields(db, tenantId);
       if (groupOf(setting).area === 'legal') await db.tenantLegalText.create({ data: { tenantId, key, text: value as string | null } });
       if (tenantId === MAIN_TENANT_ID) {
         const stored = value as Prisma.InputJsonValue;
@@ -575,6 +614,11 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationBoots
         tenantConsentRequest.findMany({ distinct: ['tenantId', 'page'], orderBy: { createdAt: 'desc' } }),
       ]);
       this.platform = this.read(rows, this.platform);
+      this.pastFields = new Map(
+        [...rows.map((row) => ({ ...row, tenantId: MAIN_TENANT_ID })), ...tenantRows]
+          .filter(({ key }) => key === PAST_FIELDS)
+          .map(({ tenantId, value }) => [tenantId, value as Record<string, string>]),
+      );
 
       this.identities = new Map(tenants.map(({ id, name, company, countries }) => [id, { name, company: company as Company, countries }]));
       this.legalChanges = new Map(legalTexts.map(({ tenantId, key, _max }) => [`${tenantId} ${key}`, _max.createdAt!]));

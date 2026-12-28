@@ -67,12 +67,17 @@ export type OAuthResult =
   | { linked: true }
   | { error: string; linking?: boolean };
 
+const LOGIN_ATTEMPTS = 5;
+const LOGIN_LOCK_SECONDS = 1800;
 const TWO_FACTOR_ATTEMPTS = 5;
 const TWO_FACTOR_LOCK_SECONDS = 1800;
 const OAUTH_TWO_FACTOR_SECONDS = 300;
 const REFRESH_OVERLAP_MS = 30_000;
 const EMAIL_LINK_HOURS = 24;
 const SIGN_UP_SECONDS = 1800;
+
+/** The database refused it, because a value that has to be unique is there already. */
+const isTaken = (error: unknown) => (error as { code?: string }).code === 'P2002';
 
 type SignInMethod = 'password' | 'google' | 'emailCode' | 'phone';
 type CodeAddress = { email: string } | { phone: string };
@@ -119,7 +124,7 @@ export class AuthService {
     ipAddress?: string,
     userAgent?: string,
   ): Promise<User> {
-    return this.prisma.$transaction(async (tx) => {
+    const work = this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
           ...account,
@@ -142,6 +147,10 @@ export class AuthService {
         })),
       });
       return user;
+    });
+    // Somebody else, or a second click, was faster than the check before.
+    return work.catch((error) => {
+      throw isTaken(error) ? new ConflictException('There is already an account with these details. Please sign in') : error;
     });
   }
 
@@ -206,24 +215,22 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    // Check failed login attempts
+    // Counted before the check, so that many tries at the same moment do not help.
     const failedAttemptsKey = `failed_login:${user.id}`;
-    const failedAttempts = await this.redis.get(failedAttemptsKey);
-    
-    if (failedAttempts && parseInt(failedAttempts) >= 5) {
+    if ((await this.redis.increment(failedAttemptsKey, LOGIN_LOCK_SECONDS)) > LOGIN_ATTEMPTS) {
       const ttl = await this.redis.ttl(failedAttemptsKey);
-      if (ttl > 0) {
-        throw new ForbiddenException(`Account locked. Try again in ${Math.ceil(ttl / 60)} minutes`);
-      }
+      throw new ForbiddenException(`Account locked. Try again in ${Math.max(1, Math.ceil(ttl / 60))} minutes`);
     }
 
-    // Verify password
-    const isPasswordValid = await this.passwordService.verify(dto.password, user.passwordHash);
-    
-    if (!isPasswordValid) {
-      // Increment failed attempts
-      await this.redis.setex(failedAttemptsKey, 1800, String((parseInt(failedAttempts || '0') + 1)));
+    if (!(await this.passwordService.verify(dto.password, user.passwordHash))) {
       throw new UnauthorizedException('Invalid email or password');
+    }
+    // The second factor has a count of its own.
+    await this.redis.del(failedAttemptsKey);
+    if (this.passwordService.isOutdated(user.passwordHash)) {
+      const passwordHash = await this.passwordService.hash(dto.password);
+      // Only while it is still this one: it may have been changed at the same moment.
+      await this.prisma.user.updateMany({ where: { id: user.id, passwordHash: user.passwordHash }, data: { passwordHash } });
     }
 
     if (user.status !== 'ACTIVE') {
@@ -238,9 +245,6 @@ export class AuthService {
         throw new UnauthorizedException('Invalid two-factor code');
       }
     }
-
-    // Clear failed login attempts
-    await this.redis.del(failedAttemptsKey);
 
     return this.startSession(user, 'password', ipAddress, userAgent);
   }
@@ -550,13 +554,11 @@ export class AuthService {
         entityId: userId,
         newValues: { accessTokenJti },
       },
-    }).catch((err) => {
-      this.configService.get('NODE_ENV') !== 'production' && console.warn('Audit log failed:', err);
-    });
+    }).catch((err: Error) => console.error(`Audit log entry LOGOUT failed: ${err.message}`));
 
     // Blacklist the current access token so it cannot be reused
     // until it expires naturally.
-    await this.redis.setex(`blacklist:token:${accessTokenJti}`, 900, '1');
+    if (accessTokenJti) await this.redis.setex(`blacklist:token:${accessTokenJti}`, this.accessSeconds, '1');
   }
 
   /** Google has confirmed who this is; decide which account, if any, they get into. */
@@ -603,7 +605,13 @@ export class AuthService {
         user = existing;
       } else {
         if (!(await this.mayRegister(data.email))) return { error: 'registration_closed' };
-        user = await this.createOAuthUser(data, grant);
+        try {
+          user = await this.createOAuthUser(data, grant);
+        } catch (error) {
+          // Google sent them back twice at once. The other request made the account, so the next try signs in.
+          if (isTaken(error)) return { error: 'oauth_failed' };
+          throw error;
+        }
       }
     }
 
@@ -703,8 +711,11 @@ export class AuthService {
     const { phone } = this.readPhoneAddress(to);
     await this.signInCodes.use(`add_phone:${userId}`, phone, code);
     const other = await this.prisma.user.findFirst({ where: { signInPhone: phone, id: { not: userId } }, select: { id: true } });
-    if (other) throw new ConflictException('Another account already uses this number');
-    await this.prisma.user.update({ where: { id: userId }, data: { signInPhone: phone, phone, phoneVerifiedAt: new Date() } });
+    const taken = () => new ConflictException('Another account already uses this number');
+    if (other) throw taken();
+    await this.prisma.user.update({ where: { id: userId }, data: { signInPhone: phone, phone, phoneVerifiedAt: new Date() } }).catch((error) => {
+      throw isTaken(error) ? taken() : error;
+    });
     await this.audit(userId, 'SIGN_IN_PHONE_ADDED');
   }
 
@@ -868,9 +879,13 @@ export class AuthService {
     return { backupCodes };
   }
 
+  private get accessSeconds(): number {
+    return this.configService.get<number>('jwt.accessExpirationSeconds') ?? 900;
+  }
+
   private async generateTokenPair(userId: string): Promise<TokenPair> {
     const jti = uuidv4();
-    const expiresIn = this.configService.get<number>('jwt.accessExpirationSeconds') || 900;
+    const expiresIn = this.accessSeconds;
 
     const accessToken = await this.jwtService.signAsync(
       { sub: userId, jti },

@@ -70,11 +70,12 @@ export class MessagingService {
       where,
       orderBy: { lastMessageAt: 'desc' },
       include: {
-        user: { select: { id: true, firstName: true, lastName: true, email: true } },
+        // Names only: opening a conversation must not hand out the other person's address.
+        user: { select: { id: true, firstName: true, lastName: true } },
         consultant: {
-          select: { id: true, userId: true, user: { select: { firstName: true, lastName: true, email: true } } },
+          select: { id: true, userId: true, user: { select: { firstName: true, lastName: true } } },
         },
-        _count: { select: { messages: { where: { readAt: null } } } },
+        _count: { select: { messages: { where: { readAt: null, senderId: { not: userId } } } } },
       },
     });
   }
@@ -97,7 +98,6 @@ export class MessagingService {
     return conversation;
   }
 
-  /** List a conversation's messages (participants only), oldest first. */
   /** The newest messages, oldest of them first. */
   async listMessages(callerUserId: string, conversationId: string, limit = 50) {
     await this.participantConversation(conversationId, callerUserId);

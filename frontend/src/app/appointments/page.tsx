@@ -4,12 +4,10 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/components/providers/auth-provider';
 import { appointmentsApi } from '@/lib/api';
-import type { Appointment, PaginatedResponse, AppointmentFilters } from '@/lib/api/types';
+import type { Appointment, AppointmentFilters } from '@/lib/api/types';
 import {
   Card,
   CardContent,
-  CardHeader,
-  CardTitle,
 } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -22,7 +20,6 @@ import {
   ChevronRight,
   XCircle,
   CheckCircle,
-  AlertCircle,
   ArrowRight,
 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
@@ -51,7 +48,7 @@ export default function AppointmentsPage() {
   const [limit] = useState(10);
   const [totalPages, setTotalPages] = useState(0);
   const [activeTab, setActiveTab] = useState<string>('upcoming');
-  const [filters, setFilters] = useState<AppointmentFilters>({
+  const [filters] = useState<AppointmentFilters>({
     page: 1,
     limit: 10,
     status: undefined,

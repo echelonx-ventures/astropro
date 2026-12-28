@@ -80,6 +80,8 @@ it('translates what a site wrote, but not what is saved with bookings and profil
   const { headline, fields, sections, menu } = translateSite(site as never, t);
   expect([headline, fields[0].name, sections[0].title, menu[0].name]).toEqual(Array(4).fill('कानूनी'));
   expect(fields[0]).toMatchObject({ id: 'LEGAL', specialties: ['Legal'], questions: ['Legal'] });
+  // Fields of old bookings; an API from before an update does not send them.
+  expect(translateSite({ ...site, fieldNames: { OLD: 'Legal' } } as never, t).fieldNames).toEqual({ OLD: 'कानूनी' });
 });
 
 it('lists the own texts of a site, without codes, links and switches', () => {

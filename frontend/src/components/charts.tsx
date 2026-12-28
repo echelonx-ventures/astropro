@@ -1,281 +1,194 @@
 'use client';
 
-/**
- * Chart rendering components for the astrology engine:
- *  - NorthIndianChart (diamond style, fixed houses)
- *  - SouthIndianChart (square style, fixed signs)
- *  - WesternChartWheel (tropical zodiac wheel with aspects)
- */
-
 import type { WesternChart } from '@/lib/api/types';
+import { GRAHA_SHORT, VEDIC_SIGNS, WESTERN_SIGNS } from '@/lib/astrology-names';
+import { useT } from '@/lib/i18n/use-t';
 
-const SIGN_SHORT = [
-  'Ari', 'Tau', 'Gem', 'Can', 'Leo', 'Vir',
-  'Lib', 'Sco', 'Sag', 'Cap', 'Aqr', 'Pis',
+/** The chart drawn in three ways: North Indian (fixed houses), South Indian (fixed signs) and the Western wheel. */
+
+export interface VedicDrawing {
+  title: string;
+  /** Sign of the first house, 0 is Aries: the ascendant, or the sign of the Moon if the time of birth is unknown */
+  firstSign: number;
+  isAscendantKnown: boolean;
+  /** Sign as the API names it: Mesha to Meena */
+  planets: { name: string; sign: string; retrograde: boolean }[];
+}
+
+function usePlanetsIn({ planets }: VedicDrawing) {
+  const t = useT();
+  return (sign: number) =>
+    planets
+      .filter((planet) => planet.name in GRAHA_SHORT && planet.sign === VEDIC_SIGNS[sign])
+      .map((planet) => t(GRAHA_SHORT[planet.name]) + (showsRetrograde(planet) ? '℞' : ''));
+}
+
+/** Not for the lunar nodes, which nearly always go backwards. */
+export const showsRetrograde = ({ name, retrograde }: { name: string; retrograde: boolean }) => retrograde && name !== 'Rahu' && name !== 'Ketu';
+
+/** Middle of each house, from the first at the top on against the clock. The narrow ones take two planets in a line. */
+export const NORTH_INDIAN_HOUSES = [
+  { x: 150, y: 80, inLine: 3 },
+  { x: 80, y: 32, inLine: 3 },
+  { x: 32, y: 80, inLine: 2 },
+  { x: 80, y: 150, inLine: 3 },
+  { x: 32, y: 220, inLine: 2 },
+  { x: 80, y: 266, inLine: 3 },
+  { x: 150, y: 220, inLine: 3 },
+  { x: 220, y: 266, inLine: 3 },
+  { x: 268, y: 220, inLine: 2 },
+  { x: 220, y: 150, inLine: 3 },
+  { x: 268, y: 80, inLine: 2 },
+  { x: 220, y: 32, inLine: 3 },
 ];
 
-const SIGN_COLOR: Record<string, string> = {
-  Aries: 'text-red-600',
-  Taurus: 'text-green-600',
-  Gemini: 'text-yellow-600',
-  Cancer: 'text-blue-600',
-  Leo: 'text-orange-600',
-  Virgo: 'text-emerald-600',
-  Libra: 'text-pink-600',
-  Scorpio: 'text-red-700',
-  Sagittarius: 'text-purple-600',
-  Capricorn: 'text-stone-600',
-  Aquarius: 'text-cyan-600',
-  Pisces: 'text-indigo-600',
-};
-
-interface ChartInput {
-  year: number;
-  month: number;
-  day: number;
-  hour: number;
-  minute: number;
-}
-
-export interface NorthIndianChartProps {
-  input: ChartInput;
-  /** Ascendant sign index (0..11) in sidereal zodiac */
-  ascendantSign: number;
-  /** Planet placements: sign index (0..11) -> planet short names */
-  houses: string[][];
-  title?: string;
-}
-
-export interface SouthIndianChartProps {
-  input: ChartInput;
-  ascendantSign: number;
-  houses: string[][];
-  title?: string;
-}
-
-export interface WesternWheelProps {
-  chart: WesternChart;
-  size?: number;
-}
-
-/**
- * North Indian style chart: fixed diamond grid (house 1 is the top centre
- * diamond; the other houses follow counter-clockwise). Signs are fixed,
- * houses rotate with the ascendant.
- */
-export function NorthIndianChart({ ascendantSign, houses, title }: NorthIndianChartProps) {
-  const signAt = (idx: number) => (ascendantSign + idx) % 12;
-
+export function NorthIndianChart(props: VedicDrawing) {
+  const t = useT();
+  const planetsIn = usePlanetsIn(props);
   return (
-    <div className="rounded-lg border bg-white p-4" data-testid="north-indian-chart">
-      {title && <h3 className="mb-2 text-sm font-semibold">{title}</h3>}
-      <svg viewBox="0 0 300 300" className="w-full max-w-md">
-        {/* Outer square */}
-        <rect x="10" y="10" width="280" height="280" fill="none" stroke="#333" strokeWidth="1.5" />
-        {/* Inner diamond (rotated square) */}
-        <polygon points="150,10 290,150 150,290 10,150" fill="none" stroke="#333" strokeWidth="1.5" />
-        {/* Diagonals */}
-        <line x1="10" y1="10" x2="290" y2="290" stroke="#333" strokeWidth="0.75" />
-        <line x1="290" y1="10" x2="10" y2="290" stroke="#333" strokeWidth="0.75" />
-
-        {/* House labels — positions follow the fixed house order */}
-        {houseCells().map((cell, i) => {
-          const signIdx = signAt(i);
-          const planets = houses[signIdx] ?? [];
+    <figure className="rounded-lg border bg-white p-4 text-stone-900" data-testid="north-indian-chart">
+      <figcaption className="mb-2 text-sm font-semibold">{props.title}</figcaption>
+      <svg viewBox="0 0 300 300" className="w-full max-w-md" role="img" aria-label={t('Chart drawing. The table below has the same details.')}>
+        <g fill="none" stroke="#333" strokeWidth="1.2">
+          <rect x="10" y="10" width="280" height="280" />
+          <polygon points="150,10 290,150 150,290 10,150" />
+          <path d="M10 10L290 290M290 10L10 290" />
+        </g>
+        {NORTH_INDIAN_HOUSES.map(({ x, y, inLine }, house) => {
+          const sign = (props.firstSign + house) % 12;
+          const planets = planetsIn(sign);
+          const lines = Array.from({ length: Math.ceil(planets.length / inLine) }, (_, line) => planets.slice(line * inLine, (line + 1) * inLine).join(' '));
+          const top = y - (lines.length * 12) / 2;
           return (
-            <g key={i}>
-              <text x={cell.x} y={cell.y} textAnchor="middle" fontSize="9" fill="#666">
-                {SIGN_SHORT[signIdx]}
+            <g key={house} textAnchor="middle" data-house={house + 1}>
+              <text x={x} y={top + 3} fontSize="9" fill="#92400e">
+                {sign + 1}
               </text>
-              <text x={cell.x} y={cell.y + 11} textAnchor="middle" fontSize="10" fill="#111">
-                {planets.join(' ')}
-              </text>
+              {lines.map((line, index) => (
+                <text key={index} x={x} y={top + 15 + index * 12} fontSize="10.5" fill="#111">
+                  {line}
+                </text>
+              ))}
             </g>
           );
         })}
       </svg>
-    </div>
+      <p className="mt-2 text-xs text-stone-600">
+        {t('The numbers are the signs: 1 is Mesha (Aries), 12 is Meena (Pisces).')}{' '}
+        {props.isAscendantKnown ? t('The ascendant is in the upper middle.') : t('The Moon sign is in the upper middle.')}
+      </p>
+    </figure>
   );
 }
 
-/** North Indian house cell centres (house 1 = top diamond). */
-function houseCells(): { x: number; y: number }[] {
-  return [
-    { x: 150, y: 60 },   // H1  top diamond
-    { x: 90, y: 85 },    // H2  top-left triangle
-    { x: 150, y: 150 },  // H3  centre
-    { x: 210, y: 85 },   // H4  top-right triangle
-    { x: 40, y: 150 },   // H5  left triangle
-    { x: 90, y: 215 },   // H6  bottom-left
-    { x: 150, y: 250 },  // H7  bottom diamond
-    { x: 210, y: 215 },  // H8  bottom-right
-    { x: 260, y: 150 },  // H9  right triangle
-    { x: 40, y: 40 },    // H10 top-left corner
-    { x: 260, y: 40 },   // H11 top-right corner
-    { x: 150, y: 105 },  // H12 upper centre
-  ];
-}
+/** Row and column of each sign, from Aries on. Pisces is in the corner at the top left. */
+export const SOUTH_INDIAN_CELLS = [[1, 2], [1, 3], [1, 4], [2, 4], [3, 4], [4, 4], [4, 3], [4, 2], [4, 1], [3, 1], [2, 1], [1, 1]];
 
-/**
- * South Indian style chart: fixed square grid where signs never move —
- * Aries is always the top-left cell; houses rotate with the ascendant.
- */
-export function SouthIndianChart({ ascendantSign, houses, title }: SouthIndianChartProps) {
-  // Grid: 4x4 with the centre 2x2 removed (standard South Indian layout).
-  const cells = [
-    // [row, col] for the 12 cells, reading order
-    [0, 0], [0, 1], [0, 2], [0, 3],
-    [1, 3], [2, 3],
-    [3, 3], [3, 2], [3, 1], [3, 0],
-    [2, 0], [1, 0],
-  ];
-
+export function SouthIndianChart(props: VedicDrawing) {
+  const t = useT();
+  const planetsIn = usePlanetsIn(props);
   return (
-    <div className="rounded-lg border bg-white p-4" data-testid="south-indian-chart">
-      {title && <h3 className="mb-2 text-sm font-semibold">{title}</h3>}
+    <figure className="rounded-lg border bg-white p-4 text-stone-900" data-testid="south-indian-chart">
+      <figcaption className="mb-2 text-sm font-semibold">{props.title}</figcaption>
       <div className="grid w-full max-w-md grid-cols-4 border-2 border-stone-800">
-        {cells.map(([row, col], i) => {
-          // Cell i holds sign i (fixed signs), houses rotate with ascendant.
-          const signIdx = i;
-          const houseNo = ((signIdx - ascendantSign + 12) % 12) + 1;
-          const planets = houses[signIdx] ?? [];
-          return (
-            <div
-              key={i}
-              className="relative h-20 border border-stone-800 p-1"
-              style={{ gridColumnStart: col + 1, gridRowStart: row + 1 }}
-            >
-              <span className={`text-[9px] font-semibold ${SIGN_COLOR[SIGN_SHORT[signIdx]] ? '' : ''}`}>
-                {SIGN_SHORT[signIdx]}
-              </span>
-              <span className="absolute bottom-0.5 right-1 text-[8px] text-stone-400">H{houseNo}</span>
-              <div className="mt-1 text-[10px] leading-tight">{planets.join(' ')}</div>
+        {SOUTH_INDIAN_CELLS.map(([row, column], sign) => (
+          <div key={sign} data-sign={sign + 1} className="min-h-20 min-w-0 border border-stone-800 p-1" style={{ gridRow: row, gridColumn: column }}>
+            <div className="flex justify-between gap-1 text-[10px] text-amber-800">
+              <span className="truncate">{t(VEDIC_SIGNS[sign])}</span>
+              <span>{((sign - props.firstSign + 12) % 12) + 1}</span>
             </div>
-          );
-        })}
-        {/* Centre block (2x2) */}
-        <div
-          className="flex items-center justify-center border border-stone-800 bg-stone-50 text-[9px] text-stone-500"
-          style={{ gridColumnStart: 2, gridColumnEnd: 4, gridRowStart: 2, gridRowEnd: 4 }}
-        >
-          <div className="text-center">
-            <div className="font-semibold">Rashi</div>
-            <div>Chakra</div>
+            <div className="mt-1 text-xs leading-tight">
+              {sign === props.firstSign && props.isAscendantKnown && <strong>{t('Asc')} </strong>}
+              {planetsIn(sign).join(' ')}
+            </div>
           </div>
+        ))}
+        <div className="flex items-center justify-center border border-stone-800 bg-stone-50 text-xs text-stone-600" style={{ gridRow: '2 / 4', gridColumn: '2 / 4' }}>
+          {t('Birth chart')}
         </div>
       </div>
-    </div>
+      <p className="mt-2 text-xs text-stone-600">
+        {props.isAscendantKnown ? t('The small numbers are the houses, counted from the ascendant.') : t('The small numbers are the houses, counted from the Moon.')}
+      </p>
+    </figure>
   );
 }
 
-/**
- * Western chart wheel: tropical zodiac ring with planets placed by
- * longitude, house cusps as spokes, and aspect lines in the inner circle.
- */
-export function WesternChartWheel({ chart, size = 360 }: WesternWheelProps) {
-  const cx = size / 2;
-  const cy = size / 2;
-  const rOuter = size * 0.48;
-  const rZodiac = size * 0.42;
-  const rHouse = size * 0.36;
-  const rAspect = size * 0.3;
+const GLYPHS: Record<string, string> = {
+  Sun: '☉', Moon: '☽', Mars: '♂', Mercury: '☿', Jupiter: '♃',
+  Venus: '♀', Saturn: '♄', Uranus: '♅', Neptune: '♆', Pluto: '♇',
+  Rahu: '☊', Ketu: '☋',
+};
+const ASPECT_COLORS: Record<string, string> = { conjunction: '#737373', sextile: '#16a34a', square: '#dc2626', trine: '#2563eb', opposition: '#9333ea' };
 
-  // Polar helper: longitude 0 (Aries) at the left (9 o'clock), counter-clockwise.
-  const polar = (lon: number, radius: number) => {
-    const rad = ((180 - lon) * Math.PI) / 180;
-    return { x: cx + radius * Math.cos(rad), y: cy - radius * Math.sin(rad) };
+const [SIZE, OUTER, ZODIAC, INNER] = [360, 172, 148, 88];
+
+/** The ascendant is on the left, and the signs follow against the clock. */
+export function wheelPoint(longitude: number, ascendant: number, radius: number) {
+  const angle = ((180 + longitude - ascendant) * Math.PI) / 180;
+  return { x: SIZE / 2 + radius * Math.cos(angle), y: SIZE / 2 - radius * Math.sin(angle) };
+}
+
+export function WesternChartWheel({ chart }: { chart: WesternChart }) {
+  const t = useT();
+  const ascendant = chart.houses[0]?.cusp ?? 0;
+  const line = (longitude: number, from: number, to: number) => {
+    const [a, b] = [wheelPoint(longitude, ascendant, from), wheelPoint(longitude, ascendant, to)];
+    return { x1: a.x, y1: a.y, x2: b.x, y2: b.y };
   };
 
-  const aspectColors: Record<string, string> = {
-    conjunction: '#999',
-    sextile: '#4ade80',
-    square: '#f87171',
-    trine: '#60a5fa',
-    opposition: '#c084fc',
-  };
+  // Planets close to each other go on different rings, or they would cover each other.
+  const rings: Record<string, number> = {};
+  const sorted = [...chart.planets].sort((a, b) => a.longitude - b.longitude);
+  sorted.forEach((planet, index) => {
+    const before = sorted[index - 1];
+    rings[planet.name] = before && planet.longitude - before.longitude < 9 ? (rings[before.name] + 1) % 3 : 0;
+  });
 
   return (
-    <div className="rounded-lg border bg-white p-4" data-testid="western-wheel">
-      <svg viewBox={`0 0 ${size} ${size}`} style={{ width: size, height: size }}>
-        {/* Zodiac ring */}
-        <circle cx={cx} cy={cy} r={rOuter} fill="none" stroke="#333" strokeWidth="1" />
-        <circle cx={cx} cy={cy} r={rZodiac} fill="none" stroke="#333" strokeWidth="1" />
-        {SIGN_SHORT.map((s, i) => {
-          const a = polar(i * 30, rOuter);
-          const b = polar(i * 30, rZodiac);
-          const mid = polar(i * 30 + 15, (rOuter + rZodiac) / 2);
+    <figure className="rounded-lg border bg-white p-4 text-stone-900" data-testid="western-wheel">
+      <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="w-full max-w-md" role="img" aria-label={t('Chart drawing. The table below has the same details.')}>
+        <g fill="none" stroke="#333">
+          {[OUTER, ZODIAC, INNER].map((radius) => (
+            <circle key={radius} cx={SIZE / 2} cy={SIZE / 2} r={radius} />
+          ))}
+        </g>
+        {WESTERN_SIGNS.map((sign, index) => {
+          const middle = wheelPoint(index * 30 + 15, ascendant, (OUTER + ZODIAC) / 2);
+          // Along the ring, and never upside down
+          const angle = (((180 + index * 30 + 15 - ascendant) % 360) + 360) % 360;
+          const turned = angle < 180 ? 90 - angle : 270 - angle;
           return (
-            <g key={i}>
-              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#333" strokeWidth="0.75" />
-              <text x={mid.x} y={mid.y} textAnchor="middle" fontSize="8" fill="#555">{s}</text>
+            <g key={sign}>
+              <line {...line(index * 30, OUTER, ZODIAC)} stroke="#333" />
+              <text x={middle.x} y={middle.y} transform={`rotate(${turned} ${middle.x} ${middle.y})`} textAnchor="middle" dominantBaseline="central" fontSize="9" fill="#444">
+                {t(sign)}
+              </text>
             </g>
           );
         })}
-
-        {/* House spokes */}
-        <circle cx={cx} cy={cy} r={rHouse} fill="none" stroke="#888" strokeWidth="0.75" />
-        {chart.houses.map((h) => {
-          const a = polar(h.cusp, rHouse);
-          const b = polar(h.cusp, rZodiac);
-          return <line key={h.houseNumber} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#888" strokeWidth="0.5" />;
+        {chart.houses.map(({ houseNumber, cusp }) => (
+          <line key={houseNumber} {...line(cusp, ZODIAC, INNER)} stroke="#888" strokeWidth={houseNumber % 3 === 1 ? 1.5 : 0.5} />
+        ))}
+        {chart.aspects.map(({ planet1, planet2, type }) => {
+          const [a, b] = [planet1, planet2].map((name) => wheelPoint(chart.planets.find((planet) => planet.name === name)!.longitude, ascendant, INNER));
+          return <line key={`${planet1} ${planet2}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={ASPECT_COLORS[type]} strokeWidth="0.8" />;
         })}
-
-        {/* Aspect lines */}
-        <circle cx={cx} cy={cy} r={rAspect} fill="none" stroke="#ddd" strokeWidth="0.5" />
-        {chart.aspects.map((asp, i) => {
-          const p1 = chart.planets.find(p => p.name === asp.planet1);
-          const p2 = chart.planets.find(p => p.name === asp.planet2);
-          if (!p1 || !p2) return null;
-          const a = polar(p1.longitude, rAspect);
-          const b = polar(p2.longitude, rAspect);
+        {chart.planets.map(({ name, longitude, retrograde }) => {
+          const { x, y } = wheelPoint(longitude, ascendant, ZODIAC - 11 - rings[name] * 17);
           return (
-            <line
-              key={i}
-              x1={a.x} y1={a.y} x2={b.x} y2={b.y}
-              stroke={aspectColors[asp.type] ?? '#999'}
-              strokeWidth="0.75"
-              opacity="0.7"
-            />
-          );
-        })}
-
-        {/* Planets */}
-        {chart.planets.map((p) => {
-          const pos = polar(p.longitude, rZodiac - 8);
-          return (
-            <text
-              key={p.name}
-              x={pos.x}
-              y={pos.y}
-              textAnchor="middle"
-              fontSize="9"
-              fill="#111"
-            >
-              {planetGlyph(p.name)}
-              {p.retrograde ? '℞' : ''}
+            <text key={name} x={x} y={y + 4} textAnchor="middle" fontSize="13" fill="#111">
+              {GLYPHS[name]}
+              {retrograde && <tspan fontSize="8">℞</tspan>}
             </text>
           );
         })}
-
-        {/* Ascendant marker */}
-        {chart.houses[0] && (() => {
-          const pos = polar(chart.houses[0].cusp, rHouse);
-          return (
-            <text x={pos.x} y={pos.y - 3} textAnchor="middle" fontSize="8" fill="#b45309" fontWeight="bold">
-              ASC
-            </text>
-          );
-        })()}
+        {chart.houses.length > 0 && (
+          <text x={SIZE / 2 - INNER + 4} y={SIZE / 2 + 3} fontSize="9" fontWeight="bold" fill="#92400e" stroke="#fff" strokeWidth="3" paintOrder="stroke">
+            {t('Asc')}
+          </text>
+        )}
       </svg>
-    </div>
+    </figure>
   );
-}
-
-function planetGlyph(name: string): string {
-  const glyphs: Record<string, string> = {
-    Sun: '☉', Moon: '☽', Mars: '♂', Mercury: '☿', Jupiter: '♃',
-    Venus: '♀', Saturn: '♄', Uranus: '♅', Neptune: '♆', Pluto: '♇',
-    Rahu: '☊', Ketu: '☋',
-  };
-  return glyphs[name] ?? name.slice(0, 2);
 }

@@ -1,3 +1,4 @@
+import { Throttle } from '@nestjs/throttler';
 import { NeedsConsent } from '../../common/guards/consent.guard';
 import {
   Body,
@@ -29,6 +30,7 @@ export class DocumentsController {
   constructor(private readonly documentsService: DocumentsService) {}
 
   @Post('upload')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @NeedsConsent()
   @UseInterceptors(FileInterceptor('file'))
   @ApiConsumes('multipart/form-data')

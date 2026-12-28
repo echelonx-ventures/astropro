@@ -261,6 +261,8 @@ export const SETTING_GROUPS: SettingGroup[] = [
       { key: 'messaging.max_message_length', label: 'Longest message, in characters', type: 'number', default: 2000, min: 1, max: 5000 },
       { key: 'feature.enable_reviews', label: 'Reviews', type: 'boolean', default: true },
       { key: 'feature.enable_ai_chat', label: 'AI chat', type: 'boolean', default: true },
+      { key: 'ai.messages_per_day', label: 'Questions a customer can ask the AI a day, at most', type: 'number', default: 100, min: 1, max: 100_000 },
+      { key: 'ai.photos_per_day', label: 'Face and palm photos the AI reads a day, at most', hint: 'For all visitors together: they need no account for it', type: 'number', default: 200, min: 1, max: 100_000 },
     ],
   },
   {

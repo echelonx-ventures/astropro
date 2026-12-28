@@ -62,10 +62,10 @@ RUN mkdir -p /app/uploads /data/documents && chown nestjs:nodejs /app/uploads /d
 
 USER nestjs
 
-# The worker has no HTTP port; Docker restarts it if the process exits. The
-# check confirms the built app is present and loadable.
-HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
-  CMD node -e "require('./dist/queue/queue.module.js')" || exit 1
+# The worker has no HTTP port. While it reaches Postgres and Redis it leaves a
+# mark every 15 seconds (src/common/monitoring/worker-heartbeat.ts).
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+  CMD test -n "$(find /tmp/worker-alive -mmin -1)" || exit 1
 
 CMD ["node", "dist/main.js"]
 

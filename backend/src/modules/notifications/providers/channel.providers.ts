@@ -6,10 +6,14 @@ export interface SendResult {
   error?: string;
 }
 
+/** A live site must not record a message as sent that nobody will get. */
+const isLive = () => process.env.NODE_ENV === 'production';
+
 /**
  * Channel providers are selected entirely by environment:
- *  - EMAIL: SendGrid when SENDGRID_API_KEY is set, otherwise a no-op logger.
- *  - SMS:   Twilio when TWILIO_ACCOUNT_SID + AUTH_TOKEN are set, else no-op.
+ *  - EMAIL: SendGrid when SENDGRID_API_KEY is set. Otherwise it is only logged,
+ *           and in production it counts as failed.
+ *  - SMS:   Twilio when TWILIO_ACCOUNT_SID + AUTH_TOKEN are set, else the same.
  *  - PUSH:  no external provider configured by default (reserved for a
  *           push service key); always treated as delivered in-app.
  * Nothing is hard-coded: keys, sender address and phone number all come
@@ -51,6 +55,7 @@ export class EmailProvider extends ChannelProvider {
     { replyTo, html }: { replyTo?: string; html?: string } = {},
   ): Promise<SendResult> {
     if (!this.isConfigured()) {
+      if (isLive()) return { ok: false, error: 'No email service is set up' };
       this.logger.debug(`Email provider not configured; logging instead: "${title}" -> ${to}`);
       return { ok: true };
     }
@@ -97,6 +102,7 @@ export class SmsProvider extends ChannelProvider {
     _metadata: Record<string, unknown>,
   ): Promise<SendResult> {
     if (!this.isConfigured()) {
+      if (isLive()) return { ok: false, error: 'No SMS service is set up' };
       this.logger.debug(`SMS provider not configured; logging instead: "${message}" -> ${to}`);
       return { ok: true };
     }
@@ -117,6 +123,7 @@ export class SmsProvider extends ChannelProvider {
             From: from ?? '',
             Body: message,
           }),
+          signal: AbortSignal.timeout(10_000),
         },
       );
       if (!res.ok) return { ok: false, error: `Twilio error ${res.status}` };

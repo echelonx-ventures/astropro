@@ -75,12 +75,6 @@ describe('api client 401 handling', () => {
     });
   });
 
-  /** Reads the href the client last assigned (or '' when it never did). */
-  function redirectedTo(): string {
-    const location = globalThis.location as unknown as { href?: unknown };
-    return typeof location.href === 'string' ? location.href : '';
-  }
-
   it('retries the original request once after a successful token refresh', async () => {
     const mock = installFetchMock([
       { ok: false, status: 401, body: { message: 'Unauthorized' } }, // first attempt

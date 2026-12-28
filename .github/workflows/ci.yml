@@ -59,15 +59,18 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Security audit (high+severity)
-        run: npm audit --audit-level=high
-        continue-on-error: true
+      # What runs on the server. Tools for tests and builds do not stop a release.
+      - name: Security audit
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Generate Prisma client
         run: npx prisma generate
 
       - name: Type-check
         run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint
 
       - name: Unit tests
         run: npm test
@@ -92,6 +95,7 @@ jobs:
         run: npm run build
 
   frontend:
+    # main requires a check of this name before a merge (branch protection).
     name: Frontend (lint-free build)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -110,8 +114,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Security audit
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Type-check
         run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint
 
       - name: Unit tests
         run: npm test

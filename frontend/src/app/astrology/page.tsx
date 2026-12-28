@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { astrologyApi, faceReadingPhoto, palmReadingPhoto, type BirthInput } from '@/lib/api/astrology';
-import type { WesternChart, BaZiChart, TarotReading, PhysiognomyReading, PalmistryReading } from '@/lib/api/types';
-import { NorthIndianChart, SouthIndianChart, WesternChartWheel } from '@/components/charts';
+import { astrologyApi, faceReadingPhoto, palmReadingPhoto } from '@/lib/api/astrology';
+import type { NatalChart, WesternChart, BaZiChart, TarotReading, PhysiognomyReading, PalmistryReading } from '@/lib/api/types';
+import { BirthForm, type BirthDetails } from '@/components/birth-form';
+import { WesternChartWheel } from '@/components/charts';
+import { BirthSummary, degrees, Fact, VedicChart } from '@/components/vedic-chart';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -11,7 +13,6 @@ import { EngineConfigPanel } from '@/components/engine-config-panel';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Loader2 } from 'lucide-react';
@@ -20,21 +21,28 @@ import { humanize } from '@/lib/utils/format';
 
 type ChartStyle = 'north' | 'south' | 'western';
 
-const PLANET_ORDER = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn', 'Uranus', 'Neptune', 'Pluto'];
+function BaZiSign({ pillar }: { pillar: BaZiChart['hour'] }) {
+  const t = useT();
+  if (!pillar) return <div className="mt-1 text-sm text-muted-foreground">{t('Unknown')}</div>;
+  return (
+    <>
+      <div className="mt-1 text-xl font-bold">
+        {pillar.stem} {pillar.branch}
+      </div>
+      <Badge variant="outline" className="mt-1">{t(pillar.element)}</Badge>
+      <div className="mt-1 text-xs text-muted-foreground">{t(pillar.animal)}</div>
+    </>
+  );
+}
 
 export default function AstrologyPage() {
   const t = useT();
   const { user } = useAuth();
   const isStaff = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'; // Only they can change it.
   const [style, setStyle] = useState<ChartStyle>('north');
-  const [birth, setBirth] = useState<BirthInput>({
-    year: 1990, month: 1, day: 1, hour: 12, minute: 0,
-    latitude: 28.6139, longitude: 77.209,
-  });
+  const [result, setResult] = useState<{ details: BirthDetails; vedic: NatalChart; western: WesternChart; bazi: BaZiChart } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [western, setWestern] = useState<WesternChart | null>(null);
-  const [bazi, setBazi] = useState<BaZiChart | null>(null);
   const [tarot, setTarot] = useState<TarotReading | null>(null);
   const [tarotQuestion, setTarotQuestion] = useState('');
   const [face, setFace] = useState<PhysiognomyReading | null>(null);
@@ -52,27 +60,21 @@ export default function AstrologyPage() {
     };
   }, []);
 
-  const compute = async () => {
+  const compute = async (details: BirthDetails) => {
     setLoading(true);
     setError(null);
     try {
-      const [w, b] = await Promise.all([
-        astrologyApi.westernChart(birth),
-        astrologyApi.bazi(birth),
-      ]);
-      setWestern(w);
-      setBazi(b);
+      const { birth } = details;
+      const [vedic, western, bazi] = await Promise.all([astrologyApi.natalChart(birth), astrologyApi.westernChart(birth), astrologyApi.bazi(birth)]);
+      setResult({ details, vedic, western, bazi });
     } catch (e) {
+      // Better no chart than one of somebody else.
+      setResult(null);
       setError(t.message(e instanceof Error ? e.message : 'Failed to compute charts'));
     } finally {
       setLoading(false);
     }
   };
-
-  useEffect(() => {
-    compute();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const drawTarot = async () => {
     setLoading(true);
@@ -299,31 +301,8 @@ export default function AstrologyPage() {
     }
   };
 
-  // Build the sign-indexed house arrays the chart components expect.
-  const housesBySign = (chart: WesternChart | null): string[][] => {
-    const result: string[][] = Array.from({ length: 12 }, () => []);
-    if (!chart) return result;
-    for (const p of chart.planets) {
-      const signIdx = PLANET_ORDER.indexOf(p.name) >= 0 ? signIndex(p.sign) : signIndex(p.sign);
-      if (signIdx >= 0) result[signIdx].push(glyph(p.name));
-    }
-    return result;
-  };
-
-  const signIndex = (sign: string): number => {
-    const names = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
-    return names.indexOf(sign);
-  };
-
-  const glyph = (name: string): string => {
-    const g: Record<string, string> = {
-      Sun: 'Su', Moon: 'Mo', Mars: 'Ma', Mercury: 'Me', Jupiter: 'Ju',
-      Venus: 'Ve', Saturn: 'Sa', Uranus: 'Ur', Neptune: 'Ne', Pluto: 'Pl',
-    };
-    return g[name] ?? name.slice(0, 2);
-  };
-
-  const ascSign = western ? signIndex(western.ascendantSign) : 0;
+  const { western, bazi } = result ?? {};
+  const needsBirth = !result && <p className="text-sm text-muted-foreground">{t('Enter the birth details above to see the chart.')}</p>;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -341,24 +320,8 @@ export default function AstrologyPage() {
           <CardTitle>{t('Birth Details')}</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
-            {(['year', 'month', 'day', 'hour', 'minute'] as const).map((field) => (
-              <div key={field}>
-                <Label htmlFor={field}>{t(humanize(field))}</Label>
-                <Input
-                  id={field}
-                  type="number"
-                  value={birth[field]}
-                  onChange={(e) => setBirth({ ...birth, [field]: Number(e.target.value) })}
-                />
-              </div>
-            ))}
-            <Button onClick={compute} disabled={loading}>
-              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {t('Compute')}
-            </Button>
-          </div>
-          {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+          <BirthForm onSubmit={compute} loading={loading} />
+          {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
         </CardContent>
       </Card>
 
@@ -386,51 +349,50 @@ export default function AstrologyPage() {
             ))}
           </div>
 
-          {western && style === 'north' && (
-            <NorthIndianChart
-              input={birth}
-              ascendantSign={ascSign}
-              houses={housesBySign(western)}
-              title={t('North Indian (D1)')}
-            />
-          )}
-          {western && style === 'south' && (
-            <SouthIndianChart
-              input={birth}
-              ascendantSign={ascSign}
-              houses={housesBySign(western)}
-              title={t('South Indian (Rashi)')}
-            />
-          )}
+          {needsBirth}
+          {result && <BirthSummary details={result.details} chart={result.vedic} isWestern={style === 'western'} />}
+          {result && style !== 'western' && <VedicChart chart={result.vedic} style={style} timeZone={result.details.birth.timeZone} />}
           {western && style === 'western' && (
-            <WesternChartWheel chart={western} />
-          )}
-
-          {western && (
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Card>
-                <CardContent className="pt-4">
-                  <div className="text-xs text-muted-foreground">{t('Sun Sign (tropical)')}</div>
-                  <div className="text-lg font-semibold">{western.sunSign}</div>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="pt-4">
-                  <div className="text-xs text-muted-foreground">{t('Moon Sign (tropical)')}</div>
-                  <div className="text-lg font-semibold">{western.moonSign}</div>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="pt-4">
-                  <div className="text-xs text-muted-foreground">{t('Ascendant')}</div>
-                  <div className="text-lg font-semibold">{western.ascendantSign}</div>
-                </CardContent>
-              </Card>
-            </div>
+            <>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Fact label={western.zodiacSystem === 'Tropical' ? t('Sun Sign (tropical)') : t('Sun sign')}>{t(western.sunSign)}</Fact>
+                <Fact label={western.zodiacSystem === 'Tropical' ? t('Moon Sign (tropical)') : t('Moon sign')}>{t(western.moonSign)}</Fact>
+                <Fact label={t('Ascendant')}>{western.ascendantSign ? t(western.ascendantSign) : t('Unknown')}</Fact>
+              </div>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <WesternChartWheel chart={western} />
+                <div className="overflow-x-auto rounded-lg border">
+                  <table className="w-full text-sm">
+                    <caption className="sr-only">{t('Positions of the planets')}</caption>
+                    <thead>
+                      <tr className="border-b text-left text-xs text-muted-foreground">
+                        <th scope="col" className="p-2">{t('Planet')}</th>
+                        <th scope="col" className="p-2">{t('Sign')}</th>
+                        <th scope="col" className="p-2">{t('Degree')}</th>
+                        <th scope="col" className="p-2">{t('House')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {western.planets.map((planet) => (
+                        <tr key={planet.name} className="border-b last:border-0">
+                          <th scope="row" className="p-2 text-left font-medium">
+                            {t(planet.name)} {planet.retrograde && <abbr className="no-underline" title={t('Retrograde')}>℞</abbr>}
+                          </th>
+                          <td className="p-2">{t(planet.sign)}</td>
+                          <td className="p-2 tabular-nums">{degrees(planet.degreeInSign)}</td>
+                          <td className="p-2 tabular-nums">{planet.house ?? '–'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
           )}
         </TabsContent>
 
         <TabsContent value="bazi" className="space-y-4">
+          {needsBirth}
           {bazi && (
             <>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -438,11 +400,7 @@ export default function AstrologyPage() {
                   <Card key={p}>
                     <CardContent className="pt-4 text-center">
                       <div className="text-xs uppercase text-muted-foreground">{t('{name} pillar', { name: t(humanize(p)) })}</div>
-                      <div className="mt-1 text-xl font-bold">
-                        {bazi[p].stem} {bazi[p].branch}
-                      </div>
-                      <Badge variant="outline" className="mt-1">{bazi[p].element}</Badge>
-                      <div className="mt-1 text-xs text-muted-foreground">{bazi[p].animal}</div>
+                      <BaZiSign pillar={bazi[p]} />
                     </CardContent>
                   </Card>
                 ))}
@@ -450,9 +408,9 @@ export default function AstrologyPage() {
               <Card>
                 <CardContent className="pt-4">
                   <div className="text-sm">
-                    <span className="font-semibold">{t('Day Master:')}</span> {bazi.dayMaster.stem} ({bazi.dayMaster.element}, {bazi.dayMaster.polarity})
+                    <span className="font-semibold">{t('Day Master:')}</span> {bazi.dayMaster.stem} ({t(bazi.dayMaster.element)}, {t(bazi.dayMaster.polarity)})
                     {' · '}
-                    <span className="font-semibold">{t('Zodiac:')}</span> {bazi.zodiacAnimal}
+                    <span className="font-semibold">{t('Zodiac:')}</span> {t(bazi.zodiacAnimal)}
                   </div>
                 </CardContent>
               </Card>

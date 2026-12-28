@@ -1,13 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import * as swe from 'swisseph';
 import { AstrologyConfigService } from './astrology-config.service';
+import { anglesAt, ayanamsaAt, GeoPosition, julianDay, nodeOf, positionOf, turn } from './sky';
 
-// ── Type definitions ──────────────────────────────────────────────────────────
-
-export interface GeoPosition {
-  latitude: number;  // decimal, north positive
-  longitude: number; // decimal, east positive
-}
+export type { GeoPosition } from './sky';
 
 export interface PlanetPosition {
   /** Swiss Ephemeris planet constant (0 = Sun, 1 = Moon, ...) */
@@ -59,24 +55,17 @@ export interface EphemerisResult {
   houses: ChartHouse[];
 }
 
-/** Vedic planet constants mapped to Swiss Ephemeris indices. */
-export const VEDIC_PLANETS: { idx: number; name: string; indianName: string }[] = [
-  { idx: swe.SE_SUN,     name: 'Sun',       indianName: 'Surya'   },
-  { idx: swe.SE_MOON,    name: 'Moon',      indianName: 'Chandra' },
-  { idx: swe.SE_MARS,    name: 'Mars',      indianName: 'Mangala' },
-  { idx: swe.SE_MERCURY, name: 'Mercury',   indianName: 'Budha'   },
-  { idx: swe.SE_JUPITER, name: 'Jupiter',   indianName: 'Guru'    },
-  { idx: swe.SE_VENUS,   name: 'Venus',     indianName: 'Shukra'  },
-  { idx: swe.SE_SATURN,  name: 'Saturn',    indianName: 'Shani'   },
-  { idx: swe.SE_URANUS,  name: 'Uranus',    indianName: 'Indra'   },
-  { idx: swe.SE_NEPTUNE, name: 'Neptune',   indianName: 'Varuna'  },
-  { idx: swe.SE_PLUTO,   name: 'Pluto',     indianName: 'Yama'    },
-];
-
-/** True Rahu (Mean Node) and Ketu (computed 180 away). */
-export const VEDIC_NODES: { idx: number; name: string; indianName: string }[] = [
-  { idx: swe.SE_TRUE_NODE, name: 'Rahu',  indianName: 'Rahu'  },
-  { idx: -1,            name: 'Ketu',  indianName: 'Ketu'  }, // 180° from Rahu
+export const PLANETS: { idx: number; name: string; indianName: string }[] = [
+  { idx: swe.SE_SUN, name: 'Sun', indianName: 'Surya' },
+  { idx: swe.SE_MOON, name: 'Moon', indianName: 'Chandra' },
+  { idx: swe.SE_MARS, name: 'Mars', indianName: 'Mangala' },
+  { idx: swe.SE_MERCURY, name: 'Mercury', indianName: 'Budha' },
+  { idx: swe.SE_JUPITER, name: 'Jupiter', indianName: 'Guru' },
+  { idx: swe.SE_VENUS, name: 'Venus', indianName: 'Shukra' },
+  { idx: swe.SE_SATURN, name: 'Saturn', indianName: 'Shani' },
+  { idx: swe.SE_URANUS, name: 'Uranus', indianName: 'Indra' },
+  { idx: swe.SE_NEPTUNE, name: 'Neptune', indianName: 'Varuna' },
+  { idx: swe.SE_PLUTO, name: 'Pluto', indianName: 'Yama' },
 ];
 
 export const ZODIAC_SIGNS = [
@@ -89,61 +78,21 @@ export const VEDIC_SIGNS = [
   'Tula', 'Vrishchika', 'Dhanu', 'Makara', 'Kumbha', 'Meena',
 ] as const;
 
-/**
- * Constellation zodiac labels (modern IAU constellation the tropical sign
- * sector covers). Used when zodiacSystem = 'Constellation'.
- */
-export const CONSTELLATION_SIGNS = [
-  'Aries Constellation', 'Taurus Constellation', 'Gemini Constellation', 'Cancer Constellation',
-  'Leo Constellation', 'Virgo Constellation', 'Libra Constellation', 'Scorpio Constellation',
-  'Sagittarius Constellation', 'Capricorn Constellation', 'Aquarius Constellation', 'Pisces Constellation',
-] as const;
-
-/**
- * Swiss Ephemeris sidereal-mode bit flags. The SE_SID* constants are not
- * exposed by the swisseph JS binding (all undefined), so the numeric bits are
- * used directly. 0 = tropical / default Lahiri.
- */
-const SIDEREAL_MODES: Record<string, number> = {
-  Lahiri: 0, // default sidereal mode (Lahiri/Chitrapaksha)
-  Raman: 1,
-  Fagan: 3,
-  // 'Kochi' maps to the Krishna mode; the binding has no dedicated Kochi mode.
-  Kochi: 11,
-  None: 0, // 'None' means tropical: handled by a 0 ayanamsa, not a sidereal mode
-};
-
-export const NAKSHATRAS: { name: string; lord: string; padaDegrees: number }[] = [
-  { name: 'Ashwini',     lord: 'Ketu',    padaDegrees: 0       },
-  { name: 'Bharani',     lord: 'Venus',   padaDegrees: 13.333  },
-  { name: 'Krittika',    lord: 'Sun',     padaDegrees: 26.666  },
-  { name: 'Rohini',      lord: 'Moon',    padaDegrees: 40      },
-  { name: 'Mrigashira',  lord: 'Mars',    padaDegrees: 53.333  },
-  { name: 'Ardra',       lord: 'Rahu',    padaDegrees: 66.666  },
-  { name: 'Punarvasu',   lord: 'Jupiter', padaDegrees: 80      },
-  { name: 'Pushya',      lord: 'Saturn',  padaDegrees: 93.333  },
-  { name: 'Ashlesha',    lord: 'Mercury', padaDegrees: 106.666 },
-  { name: 'Magha',       lord: 'Ketu',    padaDegrees: 120     },
-  { name: 'Purva Phalguni', lord: 'Venus',    padaDegrees: 133.333 },
-  { name: 'Uttara Phalguni', lord: 'Sun',     padaDegrees: 146.666 },
-  { name: 'Hasta',       lord: 'Moon',    padaDegrees: 160     },
-  { name: 'Chitra',      lord: 'Mars',    padaDegrees: 173.333 },
-  { name: 'Swati',       lord: 'Rahu',    padaDegrees: 186.666 },
-  { name: 'Vishakha',    lord: 'Jupiter', padaDegrees: 200     },
-  { name: 'Anuradha',    lord: 'Saturn',  padaDegrees: 213.333 },
-  { name: 'Jyeshtha',    lord: 'Mercury', padaDegrees: 226.666 },
-  { name: 'Mula',        lord: 'Ketu',    padaDegrees: 240     },
-  { name: 'Purva Ashadha', lord: 'Venus',    padaDegrees: 253.333 },
-  { name: 'Uttara Ashadha', lord: 'Sun',     padaDegrees: 266.666 },
-  { name: 'Shravana',    lord: 'Moon',    padaDegrees: 280     },
-  { name: 'Dhanishta',   lord: 'Mars',    padaDegrees: 293.333 },
-  { name: 'Shatabhisha', lord: 'Rahu',    padaDegrees: 306.666 },
-  { name: 'Purva Bhadrapada', lord: 'Jupiter', padaDegrees: 320 },
-  { name: 'Uttara Bhadrapada', lord: 'Saturn',  padaDegrees: 333.333 },
-  { name: 'Revati',      lord: 'Mercury', padaDegrees: 346.666 },
+const NAKSHATRA_NAMES = [
+  'Ashwini', 'Bharani', 'Krittika', 'Rohini', 'Mrigashira', 'Ardra', 'Punarvasu', 'Pushya', 'Ashlesha',
+  'Magha', 'Purva Phalguni', 'Uttara Phalguni', 'Hasta', 'Chitra', 'Swati', 'Vishakha', 'Anuradha', 'Jyeshtha',
+  'Mula', 'Purva Ashadha', 'Uttara Ashadha', 'Shravana', 'Dhanishta', 'Shatabhisha', 'Purva Bhadrapada', 'Uttara Bhadrapada', 'Revati',
 ];
 
+/** The planets that rule the nakshatras, three times over. Their periods follow each other in this order too. */
+export const DASHA_ORDER = ['Ketu', 'Venus', 'Sun', 'Moon', 'Mars', 'Rahu', 'Jupiter', 'Saturn', 'Mercury'];
+
+export const NAKSHATRAS = NAKSHATRA_NAMES.map((name, index) => ({ name, lord: DASHA_ORDER[index % 9] }));
+export const NAKSHATRA_DEGREES = 360 / 27;
+
 export interface NakshatraInfo {
+  /** 0 is Ashwini */
+  index: number;
   name: string;
   pada: number; // 1..4
   lord: string;
@@ -151,193 +100,62 @@ export interface NakshatraInfo {
   progressDeg: number;
 }
 
-export interface DashaPeriod {
-  planet: string;
-  lord: string;
-  /** Total mahadasha years */
-  totalYears: number;
-  startDate: Date;
-  endDate: Date;
-}
-
+/** Positions for the engines, with the settings of this platform. */
 @Injectable()
 export class EphemerisService {
-  private readonly logger = new Logger(EphemerisService.name);
-  private readonly flg = swe.SEFLG_SWIEPH | swe.SEFLG_SPEED;
-
-  constructor(private readonly config: AstrologyConfigService) {
-    try {
-      swe.swe_set_ephe_path('');
-      this.logger.log('Swiss Ephemeris initialised');
-    } catch (e) {
-      this.logger.warn('Could not set ephemeris path, using default bundled data');
-    }
-  }
-
-  // ── Julday helpers ──────────────────────────────────────────────────────────
-
-  toJulianDay(year: number, month: number, day: number, hour: number = 12): number {
-    // Swiss Ephemeris uses Gregorian calendar after 1582
-    return swe.swe_julday(year, month, day, hour, swe.SE_GREG_CAL);
-  }
-
-  fromJulianDay(jd: number): Date {
-    const r = swe.swe_revjul(jd, swe.SE_GREG_CAL);
-    return new Date(r.year, r.month - 1, r.day, Math.floor(r.hour), (r.hour % 1) * 60);
-  }
-
-  // ── Ayanamsa (configurable) ─────────────────────────────────────────────────
-
-  /**
-   * Apply the configured sidereal mode to the ephemeris library. 'None' keeps
-   * tropical (treat as 0). Returns the mode bit used.
-   */
-  private setSiderealMode(): number {
-    const mode = SIDEREAL_MODES[this.config.get('ayanamsa')] ?? 0;
-    try {
-      (swe.swe_set_sid_mode as (m: number, t0: number) => void)(mode, 0);
-    } catch {
-      // Older binding without sidereal support: stay tropical.
-    }
-    return mode;
-  }
+  constructor(private readonly config: AstrologyConfigService) {}
 
   getAyanamsa(jd: number): number {
-    if (this.config.get('ayanamsa') === 'None') return 0;
-    return swe.swe_get_ayanamsa_ut(jd);
+    return ayanamsaAt(jd, this.config.get('ayanamsa'));
   }
 
-  toSidereal(tropicalLong: number, ayanamsa: number): number {
-    return (tropicalLong - ayanamsa + 360) % 360;
+  /** Longitude in the Indian zodiac. */
+  siderealLongitude(jd: number, planet: number): number {
+    return turn(positionOf(jd, planet).longitude - this.getAyanamsa(jd));
   }
-
-  // ── Planet position ─────────────────────────────────────────────────────────
-
-  getPlanetPosition(jd: number, planetIdx: number, ayanamsa: number): PlanetPosition {
-    // Use swe_sun (0) -> swe_calc_ut
-    const pos = swe.swe_calc_ut(jd, planetIdx, this.flg) as { longitude: number; latitude: number; distance: number; longitudeSpeed: number };
-    const tropicalLong = pos.longitude;
-    return {
-      planetIndex: planetIdx,
-      name: VEDIC_PLANETS.find(p => p.idx === planetIdx)?.name ?? 'Unknown',
-      longitude: tropicalLong,
-      latitude: pos.latitude,
-      distance: pos.distance,
-      speed: pos.longitudeSpeed,
-      siderealLongitude: this.toSidereal(tropicalLong, ayanamsa),
-      indianName: VEDIC_PLANETS.find(p => p.idx === planetIdx)?.indianName ?? 'Unknown',
-    };
-  }
-
-  getNodePosition(jd: number, ayanamsa: number, isKetu: boolean = false): PlanetPosition {
-    const pos = swe.swe_calc_ut(jd, swe.SE_TRUE_NODE, this.flg) as { longitude: number; longitudeSpeed: number };
-    const lon = isKetu ? (pos.longitude + 180) % 360 : pos.longitude;
-    return {
-      planetIndex: isKetu ? -1 : swe.SE_TRUE_NODE,
-      name: isKetu ? 'Ketu' : 'Rahu',
-      longitude: lon,
-      latitude: 0,
-      distance: 0,
-      speed: pos.longitudeSpeed,
-      siderealLongitude: this.toSidereal(lon, ayanamsa),
-      indianName: isKetu ? 'Ketu' : 'Rahu',
-    };
-  }
-
-  // ── Ascendant & Houses ──────────────────────────────────────────────────────
-
-  /** Configured Swiss Ephemeris house-system flag. */
-  private houseFlag(): string {
-    return this.config.get('houseSystem');
-  }
-
-  getAscendant(jd: number, geo: GeoPosition, ayanamsa: number): AscendantData {
-    // Use the configured house system (default Placidus).
-    const result = swe.swe_houses_ex(jd, this.flg, geo.latitude, geo.longitude, this.houseFlag());
-    if ('error' in result) throw new Error(result.error);
-    const houses = result as { house: number[]; ascendant: number; mc: number };
-    const asc = houses.house[0]; // 1st house cusp = Ascendant
-    const mc = houses.house[9]; // 10th house cusp = MC
-    return {
-      ascendant: asc,
-      mc,
-      ayanamsa,
-      siderealAscendant: this.toSidereal(asc, ayanamsa),
-      siderealMc: this.toSidereal(mc, ayanamsa),
-    };
-  }
-
-  getHouses(jd: number, geo: GeoPosition, ayanamsa: number): ChartHouse[] {
-    const result = swe.swe_houses_ex(jd, this.flg, geo.latitude, geo.longitude, this.houseFlag());
-    if ('error' in result) throw new Error(result.error);
-    const houses = result as { house: number[] };
-    return houses.house.map((cusp, i) => ({
-      houseNumber: i + 1,
-      cusp,
-      cuspSidereal: this.toSidereal(cusp, ayanamsa),
-    }));
-  }
-
-  // ── Signs, Nakshatras ─────────────────────────────────────────────────────
 
   getSignIndex(longitude: number): number {
-    return Math.floor(longitude / 30) % 12;
+    return Math.floor(turn(longitude) / 30) % 12;
   }
 
-  getSignName(longitude: number, vedic = true): string {
-    const idx = this.getSignIndex(longitude);
-    if (vedic) return VEDIC_SIGNS[idx];
-    return this.config.get('zodiacSystem') === 'Constellation'
-      ? CONSTELLATION_SIGNS[idx]
-      : ZODIAC_SIGNS[idx];
+  getSignName(longitude: number): string {
+    return VEDIC_SIGNS[this.getSignIndex(longitude)];
   }
 
   getNakshatra(siderealLongitude: number): NakshatraInfo {
-    const deg = siderealLongitude % 360;
-    const idx = Math.floor(deg / 13.3333333);
-    const n = NAKSHATRAS[Math.min(idx, 26)];
-    const start = n.padaDegrees;
-    const progressDeg = deg - start;
-    const pada = Math.min(Math.floor(progressDeg / (13.3333333 / 4)) + 1, 4);
-    return { name: n.name, pada, lord: n.lord, progressDeg };
+    const place = turn(siderealLongitude) / NAKSHATRA_DEGREES;
+    const index = Math.min(Math.floor(place), 26);
+    const part = place - index;
+    return { index, ...NAKSHATRAS[index], pada: Math.min(Math.floor(part * 4), 3) + 1, progressDeg: part * NAKSHATRA_DEGREES };
   }
 
-  // ── Full ephemeris ──────────────────────────────────────────────────────────
-
-  computeFullEphemeris(
-    year: number, month: number, day: number,
-    hour: number = 12, minute: number = 0,
-    geo?: GeoPosition,
-  ): EphemerisResult {
-    // Default geo comes from the configuration (India centre by default).
-    const position: GeoPosition = geo ?? this.config.get('defaultGeo');
-    const decHour = hour + minute / 60;
-    const jd = this.toJulianDay(year, month, day, decHour);
-    this.setSiderealMode();
+  /** The sky at one moment, seen from one place. */
+  positionsAt(at: Date, geo: GeoPosition): EphemerisResult {
+    const jd = julianDay(at);
     const ayanamsa = this.getAyanamsa(jd);
+    const sidereal = (longitude: number) => turn(longitude - ayanamsa);
 
-    const planets: PlanetPosition[] = [];
-    for (const p of VEDIC_PLANETS) {
-      planets.push(this.getPlanetPosition(jd, p.idx, ayanamsa));
+    const planets: PlanetPosition[] = PLANETS.map(({ idx, name, indianName }) => {
+      const { longitude, latitude, distance, longitudeSpeed } = positionOf(jd, idx);
+      return { planetIndex: idx, name, indianName, longitude, latitude, distance, speed: longitudeSpeed, siderealLongitude: sidereal(longitude) };
+    });
+    const node = positionOf(jd, nodeOf(this.config.get('lunarNode')));
+    for (const name of ['Rahu', 'Ketu']) {
+      // Ketu is always opposite.
+      const longitude = name === 'Rahu' ? node.longitude : turn(node.longitude + 180);
+      planets.push({ planetIndex: -1, name, indianName: name, longitude, latitude: 0, distance: 0, speed: node.longitudeSpeed, siderealLongitude: sidereal(longitude) });
     }
-    planets.push(this.getNodePosition(jd, ayanamsa, false));
-    planets.push(this.getNodePosition(jd, ayanamsa, true));
 
-    const asc = this.getAscendant(jd, position, ayanamsa);
-    const houses = this.getHouses(jd, position, ayanamsa);
-
-    const sunSl = planets[0].siderealLongitude;
-    const moonSl = planets[1].siderealLongitude;
-
+    const { cusps, ascendant, mc } = anglesAt(jd, geo, this.config.get('houseSystem'));
     return {
       julianDay: jd,
       ayanamsa,
-      sunSign: this.getSignName(sunSl, true),
-      moonSign: this.getSignName(moonSl, true),
-      ascendantSign: this.getSignName(asc.siderealAscendant, true),
+      sunSign: this.getSignName(planets[0].siderealLongitude),
+      moonSign: this.getSignName(planets[1].siderealLongitude),
+      ascendantSign: this.getSignName(sidereal(ascendant)),
       planets,
-      ascendant: asc,
-      houses,
+      ascendant: { ascendant, siderealAscendant: sidereal(ascendant), mc, siderealMc: sidereal(mc), ayanamsa },
+      houses: cusps.map((cusp, index) => ({ houseNumber: index + 1, cusp, cuspSidereal: sidereal(cusp) })),
     };
   }
 }

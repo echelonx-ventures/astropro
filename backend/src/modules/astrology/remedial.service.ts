@@ -1,6 +1,9 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
-import { EphemerisService, GeoPosition } from './ephemeris.service';
-import { ChartService, ChartPlanet, NatalChartInput } from './chart.service';
+import { clockOf, DayDto, PlaceDto, timeOf } from './birth';
+import { ChartService, NatalChartInput } from './chart.service';
+import { dateOf } from './sky';
+import { GOOD_NAKSHATRAS, houseFrom, isTithiAvoided, SIGN_LORDS, SIGNS, WEEKDAY_LORDS, WEEKDAYS } from './tables';
+import { VedicService } from './vedic.service';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -30,7 +33,7 @@ export interface PlanetRemedy {
 }
 
 export interface RemedialReport {
-  chartSummary: { ascendant: string; moonSign: string; moonNakshatra: string };
+  chartSummary: { ascendant: string | null; moonSign: string; moonNakshatra: string };
   remedies: PlanetRemedy[];
   generalAdvice: string[];
 }
@@ -46,8 +49,9 @@ export interface AdvancedMuhurtaResult {
   purpose: string;
   date: string;
   bestWindow: { start: string; end: string; choghadiya: string } | null;
+  /** Empty where the Sun does not rise or set on that day */
   windows: ChoghadiyaSlot[];
-  rahuKaal: { start: string; end: string };
+  rahuKaal: { start: string; end: string } | null;
   tithi: string;
   nakshatra: string;
   weekday: string;
@@ -56,24 +60,20 @@ export interface AdvancedMuhurtaResult {
   reasons: string[];
 }
 
-const SIGNS = ['Mesha', 'Vrishabha', 'Mithuna', 'Karka', 'Simha', 'Kanya',
-               'Tula', 'Vrishchika', 'Dhanu', 'Makara', 'Kumbha', 'Meena'];
-
-const SIGN_LORDS: Record<string, string> = {
-  Mesha: 'Mars', Vrishabha: 'Venus', Mithuna: 'Mercury', Karka: 'Moon',
-  Simha: 'Sun', Kanya: 'Mercury', Tula: 'Venus', Vrishchika: 'Mars',
-  Dhanu: 'Jupiter', Makara: 'Saturn', Kumbha: 'Saturn', Meena: 'Jupiter',
-};
-
-const WEEKDAY_LORDS = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn'];
-const WEEKDAY_NAMES = ['Ravivara', 'Somavara', 'Mangalavara', 'Budhavara', 'Guruvara', 'Shukravara', 'Shanivara'];
-
-// Choghadiya order (day 8 slots from sunrise, night 8 from sunset) - classic sequence
-const CHOGHADIA_ORDER = ['Rahu', 'Shubha', 'Chara', 'Shubha', 'Visha', 'Roga', 'Udvega', 'Shubha'];
-const CHOGHADIA_QUALITY: Record<string, 'auspicious' | 'neutral' | 'inauspicious'> = {
-  Shubha: 'auspicious', Amrita: 'auspicious', Char: 'auspicious',
-  Rahu: 'inauspicious', Visha: 'inauspicious', Roga: 'inauspicious', Udvega: 'inauspicious',
-};
+/** The parts of the day in the order in which they follow each other, day after day. */
+const CHOGHADIYAS: { name: string; quality: ChoghadiyaSlot['quality'] }[] = [
+  { name: 'Udvega', quality: 'inauspicious' },
+  { name: 'Chara', quality: 'neutral' },
+  { name: 'Labha', quality: 'auspicious' },
+  { name: 'Amrita', quality: 'auspicious' },
+  { name: 'Kala', quality: 'inauspicious' },
+  { name: 'Shubha', quality: 'auspicious' },
+  { name: 'Roga', quality: 'inauspicious' },
+];
+/** From Sunday on. Each day has 8 parts and the next day starts with the part of its lord, 3 further on. */
+const FIRST_CHOGHADIYA = [0, 3, 6, 2, 5, 1, 4];
+/** Which eighth of the daylight belongs to Rahu, from Sunday on. */
+const RAHU_KAAL = [8, 2, 7, 5, 6, 4, 3];
 
 const GEMSTONES: Record<string, string> = {
   Sun: 'Ruby (Manik) - 5-7g gold ring, little finger',
@@ -114,8 +114,8 @@ const DANA: Record<string, string> = {
 @Injectable()
 export class RemedialService {
   constructor(
-    private readonly ephemeris: EphemerisService,
     private readonly chartService: ChartService,
+    private readonly vedicService: VedicService,
   ) {}
 
   // ── Level 9: Prashna (horary) - answer from question moment ────────────────
@@ -123,19 +123,23 @@ export class RemedialService {
   getPrashna(
     question: string,
     at: Date,
-    geo: GeoPosition = { latitude: 28.6139, longitude: 77.209 },
+    place: PlaceDto,
   ): PrashnaResult {
     if (!question || question.trim().length < 3) {
       throw new BadRequestException('Question must be at least 3 characters');
     }
 
+    if (Number.isNaN(at.getTime())) throw new BadRequestException('This date or time does not exist');
+    const clock = clockOf(at, place.timeZone);
     const input: NatalChartInput = {
-      year: at.getFullYear(),
-      month: at.getMonth() + 1,
-      day: at.getDate(),
-      hour: at.getHours(),
-      minute: at.getMinutes(),
-      geo,
+      latitude: place.latitude,
+      longitude: place.longitude,
+      timeZone: place.timeZone,
+      year: clock.getUTCFullYear(),
+      month: clock.getUTCMonth() + 1,
+      day: clock.getUTCDate(),
+      hour: clock.getUTCHours(),
+      minute: clock.getUTCMinutes(),
     };
     const chart = this.chartService.computeBirthChart(input);
 
@@ -143,8 +147,9 @@ export class RemedialService {
     const moon = chart.planets.find(p => p.name === 'Moon')!;
     const moonStrength = chart.strengths.find(s => s.name === 'Moon')?.totalScore ?? 50;
 
-    const ascLord = SIGN_LORDS[chart.ascendantSign];
-    const tenthSign = SIGNS[(this.signIndexOf(chart.ascendantSign) + 9) % 12];
+    const ascendantSign = chart.ascendantSign!; // the time is known here
+    const ascLord = SIGN_LORDS[ascendantSign];
+    const tenthSign = SIGNS[(SIGNS.indexOf(ascendantSign) + 9) % 12];
     const tenthLord = SIGN_LORDS[tenthSign];
 
     const ascLordPlanet = chart.planets.find(p => p.name === ascLord);
@@ -162,13 +167,10 @@ export class RemedialService {
       notes.push(`${tenthLord} (10th lord, outcome) strong - the matter can succeed`);
     }
     const jupiter = chart.planets.find(p => p.name === 'Jupiter');
-    if (jupiter && [5, 7, 9].some(h => ((jupiter.house - 1 + 12) % 12 + 1) === h)) {
-      // Jupiter aspecting check simplified: jupiter in 5/9 relative to moon
-      const fromMoon = ((jupiter.house - moon.house + 12) % 12) + 1;
-      if ([5, 9].includes(fromMoon)) {
-        score += 10;
-        notes.push('Jupiter\'s benevolent aspect supports the question');
-      }
+    // Jupiter looks at the fifth, seventh and ninth house from itself.
+    if (jupiter && [5, 7, 9].includes(houseFrom(moon.house - 1, jupiter.house - 1))) {
+      score += 10;
+      notes.push('Jupiter\'s benevolent aspect supports the question');
     }
 
     const verdict: PrashnaResult['verdict'] = score >= 70 ? 'favoured' : score <= 40 ? 'unfavoured' : 'neutral';
@@ -176,7 +178,7 @@ export class RemedialService {
     return {
       question: question.trim(),
       askedAt: at.toISOString(),
-      ascendantSign: chart.ascendantSign,
+      ascendantSign,
       moonSign: chart.moonSign,
       moonNakshatra: chart.moonNakshatra,
       verdict,
@@ -277,162 +279,67 @@ export class RemedialService {
     const map: Record<string, number> = {
       Sun: 0, Moon: 1, Mars: 2, Mercury: 3, Jupiter: 4, Venus: 5, Saturn: 6, Rahu: 5, Ketu: 2,
     };
-    return WEEKDAY_NAMES[map[planet] ?? 0];
+    return WEEKDAYS[map[planet] ?? 0];
   }
 
   // ── Level 10: Advanced Muhurta (Choghadiya + Rahu Kaal + weekday lord) ─────
 
-  getAdvancedMuhurta(
-    purpose: string,
-    year: number, month: number, day: number,
-    geo: GeoPosition = { latitude: 28.6139, longitude: 77.209 },
-  ): AdvancedMuhurtaResult {
-    const date = new Date(year, month - 1, day);
-    const weekday = date.getDay(); // 0=Sun
+  getAdvancedMuhurta(purpose: string, day: DayDto): AdvancedMuhurtaResult {
+    const panchang = this.vedicService.getPanchang(day);
+    const { weekday, sunrise, sunset } = this.vedicService.daylight(day);
     const weekdayLord = WEEKDAY_LORDS[weekday];
 
-    // Sunrise/sunset approximation (same convention as VedicService panchang)
-    const solarNoon = 12 - geo.longitude / 15 + 5.5 - 5.5; // UTC hours ~ local noon
-    const sunriseHour = ((12 - geo.longitude / 15) % 24 + 24) % 24;
-    const dayLength = 12; // simplified: 12h day, 12h night
-    const sunsetHour = (sunriseHour + dayLength) % 24;
+    // Everything here is an eighth of the time from sunrise to sunset, so it differs by place and season.
+    const isDayKnown = sunrise !== null && sunset !== null;
+    const border = (part: number) => timeOf(dateOf(sunrise! + ((sunset! - sunrise!) * part) / 8), day.timeZone);
+    const windows: ChoghadiyaSlot[] = Array.from({ length: isDayKnown ? 8 : 0 }, (_, part) => ({
+      ...CHOGHADIYAS[(FIRST_CHOGHADIYA[weekday] + part) % 7],
+      start: border(part),
+      end: border(part + 1),
+    }));
+    const rahuPart = RAHU_KAAL[weekday] - 1;
+    const rahuKaal = isDayKnown ? { start: border(rahuPart), end: border(rahuPart + 1) } : null;
+    const best = windows.find(({ quality }, part) => quality === 'auspicious' && part !== rahuPart);
 
-    // Day = 8 Choghadiya slots of 96 min each (12h/8 = 1.5h)
-    const slots: ChoghadiyaSlot[] = [];
-    const slotMinutes = (dayLength * 60) / 8;
-    for (let i = 0; i < 8; i++) {
-      const startH = sunriseHour + (i * slotMinutes) / 60;
-      const name = CHOGHADIA_ORDER[(weekday + i) % CHOGHADIA_ORDER.length];
-      slots.push({
-        name,
-        start: this.fmtHour(startH),
-        end: this.fmtHour(startH + slotMinutes / 60),
-        quality: CHOGHADIA_QUALITY[name] ?? 'neutral',
-      });
-    }
-
-    // Rahu Kaal: weekday-specific 8th-part-of-daytime block (classic table)
-    // Order of Rahu kaal segment per weekday: Sun=8th, Mon=2nd, Tue=7th, Wed=5th, Thu=6th, Fri=4th, Sat=3rd
-    const rahuSegment: Record<number, number> = { 0: 7, 1: 1, 2: 6, 3: 4, 4: 5, 5: 3, 6: 2 }; // 0-based segment
-    const segIdx = rahuSegment[weekday] ?? 0;
-    const segLen = (dayLength * 60) / 8;
-    const rahuStart = sunriseHour + (segIdx * segLen) / 60;
-
-    // Panchang for tithi/nakshatra
-    const panchang = this.getPanchangForMuhurta(year, month, day);
-
-    // Best window: first auspicious Choghadiya slot that is not Rahu Kaal
-    const rahuStartH = rahuStart;
-    const rahuEndH = rahuStart + segLen / 60;
-    let bestWindow: AdvancedMuhurtaResult['bestWindow'] = null;
-    for (const s of slots) {
-      if (s.quality !== 'auspicious') continue;
-      const sStart = this.parseHour(s.start);
-      const sEnd = this.parseHour(s.end);
-      const overlapsRahu = sStart < rahuEndH && sEnd > rahuStartH;
-      if (!overlapsRahu) {
-        bestWindow = { start: s.start, end: s.end, choghadiya: s.name };
-        break;
-      }
-    }
-
-    // Verdict scoring
     const reasons: string[] = [];
     let score = 0;
-
-    const nakshatraGood = ['Ashwini', 'Mrigashira', 'Punarvasu', 'Pushya', 'Hasta',
-      'Swati', 'Anuradha', 'Shravana', 'Shatabhisha', 'Uttara Bhadrapada', 'Revati'];
-    if (nakshatraGood.includes(panchang.nakshatra.name)) {
+    if (GOOD_NAKSHATRAS.includes(panchang.nakshatra.name)) {
       score += 2;
       reasons.push(`Auspicious nakshatra: ${panchang.nakshatra.name}`);
     } else {
       reasons.push(`Nakshatra ${panchang.nakshatra.name} is neutral for election`);
     }
-
-    if (panchang.tithi.number !== 15 && panchang.tithi.number !== 14 && panchang.karana.name !== 'Vishti' && panchang.karana.name !== 'Kimstughna') {
-      score += 1;
-      reasons.push(`Tithi ${panchang.tithi.name} (${panchang.tithi.paksha}) is workable; Karana ${panchang.karana.name}`);
+    const tithi = `${panchang.tithi.paksha} ${panchang.tithi.name}`;
+    if (isTithiAvoided(panchang.tithi.number) || panchang.karana.name === 'Vishti') {
+      reasons.push(`Tithi ${tithi} with karana ${panchang.karana.name} is traditionally avoided for new ventures`);
     } else {
-      reasons.push('Tithi/Karana is traditionally avoided for new ventures (Purnima/Amavasya/Vishti)');
-    }
-
-    // Weekday lord vs purpose: friendly weekday boosts
-    const friendlyLords: Record<string, string[]> = {
-      Sun: ['Jupiter', 'Moon', 'Mars'], Moon: ['Sun', 'Mercury'], Mars: ['Sun', 'Moon', 'Jupiter'],
-      Mercury: ['Sun', 'Venus'], Jupiter: ['Sun', 'Moon', 'Mars'], Venus: ['Mercury', 'Saturn'],
-      Saturn: ['Mercury', 'Venus'],
-    };
-    if (friendlyLords[weekdayLord]?.includes('Jupiter')) {
       score += 1;
-      reasons.push(`Weekday lord ${weekdayLord} supports the endeavor`);
+      reasons.push(`Tithi ${tithi} is workable; karana ${panchang.karana.name}`);
     }
-
-    if (bestWindow) {
+    if (['Moon', 'Mercury', 'Jupiter', 'Venus'].includes(weekdayLord)) {
+      score += 1;
+      reasons.push(`Weekday lord ${weekdayLord} is gentle and supports new beginnings`);
+    }
+    if (best) {
       score += 2;
-      reasons.push(`Best Choghadiya window available: ${bestWindow.start}-${bestWindow.end} (${bestWindow.choghadiya})`);
+      reasons.push(`Best Choghadiya window available: ${best.start}-${best.end} (${best.name})`);
     } else {
       reasons.push('No clean auspicious window today - consider another date');
     }
-
-    reasons.push(`Rahu Kaal ${this.fmtHour(rahuStartH)}-${this.fmtHour(rahuEndH)} must be avoided`);
-
-    const verdict: AdvancedMuhurtaResult['verdict'] =
-      score >= 5 ? 'excellent' : score >= 3 ? 'good' : score >= 2 ? 'neutral' : 'avoid';
+    if (rahuKaal) reasons.push(`Rahu Kaal ${rahuKaal.start}-${rahuKaal.end} must be avoided`);
 
     return {
       purpose,
-      date: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
-      bestWindow,
-      windows: slots,
-      rahuKaal: { start: this.fmtHour(rahuStartH), end: this.fmtHour(rahuEndH) },
-      tithi: `${panchang.tithi.paksha} ${panchang.tithi.name}`,
+      date: panchang.date,
+      bestWindow: best ? { start: best.start, end: best.end, choghadiya: best.name } : null,
+      windows,
+      rahuKaal,
+      tithi,
       nakshatra: panchang.nakshatra.name,
-      weekday: WEEKDAY_NAMES[weekday],
+      weekday: WEEKDAYS[weekday],
       weekdayLord,
-      verdict,
+      verdict: score >= 5 ? 'excellent' : score >= 3 ? 'good' : score >= 2 ? 'neutral' : 'avoid',
       reasons,
     };
-  }
-
-  private getPanchangForMuhurta(year: number, month: number, day: number) {
-    const jd = this.ephemeris.toJulianDay(year, month, day, 12);
-    const ayanamsa = this.ephemeris.getAyanamsa(jd);
-    const sun = this.ephemeris.getPlanetPosition(jd, 0, ayanamsa);
-    const moon = this.ephemeris.getPlanetPosition(jd, 1, ayanamsa);
-    const diff = (moon.siderealLongitude - sun.siderealLongitude + 360) % 360;
-    const tithiNum = Math.floor(diff / 12) + 1;
-    const paksha = tithiNum <= 15 ? 'Shukla' : 'Krishna';
-    const shuklaNames = ['Pratipada', 'Dwitiya', 'Tritiya', 'Chaturthi', 'Panchami', 'Shashthi',
-      'Saptami', 'Ashtami', 'Navami', 'Dashami', 'Ekadashi', 'Dwadashi', 'Trayodashi', 'Chaturdashi', 'Purnima'];
-    const krishnaNames = ['Pratipada', 'Dwitiya', 'Tritiya', 'Chaturthi', 'Panchami', 'Shashthi',
-      'Saptami', 'Ashtami', 'Navami', 'Dashami', 'Ekadashi', 'Dwadashi', 'Trayodashi', 'Chaturdashi', 'Amavasya'];
-    const localNum = paksha === 'Shukla' ? tithiNum : tithiNum - 15;
-    const tithiName = paksha === 'Shukla' ? shuklaNames[localNum - 1] : krishnaNames[localNum - 1];
-    const karanas = ['Bava', 'Balava', 'Kaulava', 'Taitila', 'Gara', 'Vanija', 'Vishti',
-      'Shakuni', 'Chatushpada', 'Naga', 'Kimstughna'];
-    const karanaName = karanas[(Math.floor((diff % 12) / 6)) % 11];
-    return {
-      tithi: { name: tithiName, number: tithiNum, paksha: paksha as 'Shukla' | 'Krishna' },
-      nakshatra: this.ephemeris.getNakshatra(moon.siderealLongitude),
-      karana: { name: karanaName },
-    };
-  }
-
-  private signIndexOf(name: string): number {
-    const idx = SIGNS.indexOf(name);
-    if (idx === -1) throw new BadRequestException(`Unknown sign: ${name}`);
-    return idx;
-  }
-
-  private fmtHour(h: number): string {
-    const hh = ((h % 24) + 24) % 24;
-    const hours = Math.floor(hh);
-    const mins = Math.round((hh - hours) * 60);
-    return `${String(hours).padStart(2, '0')}:${String(mins === 60 ? 0 : mins).padStart(2, '0')}`;
-  }
-
-  private parseHour(hhmm: string): number {
-    const [h, m] = hhmm.split(':').map(Number);
-    return h + m / 60;
   }
 }

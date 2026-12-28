@@ -352,7 +352,7 @@ export class ApmService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private exportToDatadog(span: TraceSpan): void {
+  private exportToDatadog(_span: TraceSpan): void {
     try {
       // dd-trace automatically exports finished spans
       // Manual export if needed:
@@ -363,7 +363,7 @@ export class ApmService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private exportToNewRelic(span: TraceSpan): void {
+  private exportToNewRelic(_span: TraceSpan): void {
     try {
       // newrelic automatically handles spans
       // Manual recording if needed:
@@ -373,7 +373,7 @@ export class ApmService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private exportToSentry(span: TraceSpan): void {
+  private exportToSentry(_span: TraceSpan): void {
     try {
       // Sentry performance monitoring
       // Sentry.addBreadcrumb({ ... });
@@ -452,7 +452,7 @@ export class ApmService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private exportMetricsToDatadog(metrics: PerformanceMetric[]): void {
+  private exportMetricsToDatadog(_metrics: PerformanceMetric[]): void {
     try {
       // const dogstatsd = require('hot-shots')();
       // metrics.forEach(m => dogstatsd.histogram(m.name, m.value, m.tags));
@@ -461,7 +461,7 @@ export class ApmService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private exportMetricsToNewRelic(metrics: PerformanceMetric[]): void {
+  private exportMetricsToNewRelic(_metrics: PerformanceMetric[]): void {
     try {
       // metrics.forEach(m => newrelic.recordMetric(m.name, m.value, m.tags));
     } catch (error) {
@@ -469,7 +469,7 @@ export class ApmService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private exportMetricsToSentry(metrics: PerformanceMetric[]): void {
+  private exportMetricsToSentry(_metrics: PerformanceMetric[]): void {
     try {
       // Sentry.metrics.increment/decrement/etc.
     } catch (error) {

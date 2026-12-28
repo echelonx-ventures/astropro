@@ -12,7 +12,7 @@ describe('AiService and fields', () => {
     const requireField = jest.fn((id: string, use: string) => {
       if (id !== 'PETS' || use !== 'aiChat') throw new NotFoundException('This is not offered here');
     });
-    return { db, service: new AiService(db, { get: () => 'Site' } as any, { getBoolean: async () => true, requireField, requireCountry, languageFor: (code: string) => code, fieldName: (id: string) => id, instructionsFor: () => ({ general: 'Be brief.', field: 'You know pets.', rules: 'Never bite.' }) } as any), requireCountry };
+    return { db, service: new AiService(db, { get: () => 'Site' } as any, { getBoolean: async () => true, requireField, requireCountry, languageFor: (code: string) => code, fieldName: (id: string) => id, instructionsFor: () => ({ general: 'Be brief.', field: 'You know pets.', rules: 'Never bite.' }) } as any, { useMessage: async () => undefined } as any), requireCountry };
   }
 
   it('starts a chat only for a field that has it', async () => {

@@ -36,7 +36,7 @@ services:
       traefik.http.routers.astropro-backend.service: astropro-backend
       traefik.http.services.astropro-backend.loadbalancer.server.port: '3001'
       traefik.http.services.astropro-backend.loadbalancer.server.scheme: http
-      traefik.http.routers.astropro-backend.healthcheck.path: /health
+      traefik.http.routers.astropro-backend.healthcheck.path: /api/v1/health
       traefik.http.routers.astropro-backend.healthcheck.interval: 30s
       traefik.http.routers.astropro-backend.middlewares: astropro-headers
       traefik.http.middlewares.astropro-headers.headers.customrequestheaders.X-Forwarded-Proto: https
@@ -46,7 +46,7 @@ services:
       - wget
       - -q
       - --spider
-      - http://localhost:3001/health
+      - http://localhost:3001/api/v1/health
       interval: 30s
       timeout: 10s
       retries: 3

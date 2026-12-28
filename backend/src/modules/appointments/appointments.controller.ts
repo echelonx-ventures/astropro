@@ -18,6 +18,7 @@ import {
   CancelByConsultantDto,
   ConsultantNotesDto,
   CreateAppointmentDto,
+  ListAppointmentsQueryDto,
   RescheduleAppointmentDto,
 } from './dto/appointment.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -50,22 +51,9 @@ export class AppointmentsController {
   @ApiOperation({ summary: 'List user appointments' })
   async findAll(
     @CurrentUser() user: any,
-    @Query('page') page = '1',
-    @Query('limit') limit = '20',
-    @Query('status') status?: string,
-    @Query('domain') domain?: string,
-    @Query('fromDate') fromDate?: string,
-    @Query('toDate') toDate?: string,
+    @Query() query: ListAppointmentsQueryDto,
   ) {
-    const result = await this.appointmentsService.findAll(user.id, {
-      page: parseInt(page),
-      limit: parseInt(limit),
-      status,
-      domain,
-      fromDate,
-      toDate,
-    });
-    return { data: result };
+    return { data: await this.appointmentsService.findAll(user.id, query) };
   }
 
   @Get('consultant/my')
@@ -74,21 +62,10 @@ export class AppointmentsController {
   @ApiOperation({ summary: 'List consultant appointments' })
   async findByConsultant(
     @CurrentUser() user: any,
-    @Query('page') page = '1',
-    @Query('limit') limit = '20',
-    @Query('status') status?: string,
-    @Query('fromDate') fromDate?: string,
-    @Query('toDate') toDate?: string,
+    @Query() query: ListAppointmentsQueryDto,
   ) {
     const consultant = await this.getConsultantId(user.id);
-    const result = await this.appointmentsService.findByConsultant(consultant, {
-      page: parseInt(page),
-      limit: parseInt(limit),
-      status,
-      fromDate,
-      toDate,
-    });
-    return { data: result };
+    return { data: await this.appointmentsService.findByConsultant(consultant, query) };
   }
 
   // Every route below checks that the appointment belongs to this consultant.

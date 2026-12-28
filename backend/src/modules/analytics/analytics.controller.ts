@@ -10,7 +10,9 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { AnalyticsService, AnalyticsEvent, AnalyticsEventBatch } from './analytics.service';
+import { Throttle } from '@nestjs/throttler';
+import { AnalyticsService } from './analytics.service';
+import { TrackEventDto, TrackEventsDto } from './dto/track-event.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -30,17 +32,19 @@ export class AnalyticsController {
 
   @Public()
   @Post('events')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Track a single analytics event (client-side)' })
-  async trackEvent(@Body() event: AnalyticsEvent): Promise<void> {
+  async trackEvent(@Body() event: TrackEventDto): Promise<void> {
     await this.analyticsService.trackEvent(event);
   }
 
   @Public()
   @Post('events/batch')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Track multiple analytics events in batch (client-side)' })
-  async trackEvents(@Body() batch: AnalyticsEventBatch): Promise<void> {
+  async trackEvents(@Body() batch: TrackEventsDto): Promise<void> {
     await this.analyticsService.trackEvents(batch);
   }
 
@@ -66,11 +70,11 @@ export class AnalyticsController {
   @Get('dashboard/funnel')
   @ApiOperation({ summary: 'Get funnel analytics for a specific flow' })
   async getFunnelAnalytics(
-    @Query('steps') steps: string,
+    @Query('steps') steps = '',
     @Query('userId') userId?: string,
     @Query('days') days?: string,
   ): Promise<Array<{ step: string; count: number; conversionRate: number }>> {
-    const stepsArray = steps.split(',').map((s) => s.trim());
+    const stepsArray = steps.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 20);
     return this.analyticsService.getFunnelAnalytics(
       stepsArray,
       userId,

@@ -1,13 +1,16 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
-import { EphemerisService, PlanetPosition } from './ephemeris.service';
-import { ChartService, BirthChartResult, ChartPlanet, NatalChartInput } from './chart.service';
+import { Injectable } from '@nestjs/common';
+import { ChartService, NatalChartInput } from './chart.service';
+import { dayOf, momentOf } from './birth';
+import { EphemerisService, PLANETS } from './ephemeris.service';
+import { dateOf, julianDay, turn } from './sky';
+import { houseFrom, SIGN_LORDS, SIGNS } from './tables';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface PlanetTransit {
   planet: string;
   transitSign: string;
-  natalHouse: number; // house it occupies from natal Ascendant
+  natalHouse: number | null; // house it occupies from natal Ascendant; null if the time of birth is unknown
   fromNatalMoon: number; // house from natal Moon
   retrograde: boolean;
   effects: string[];
@@ -17,7 +20,7 @@ export interface GocharResult {
   asOf: string;
   natalMoonSign: string;
   transits: PlanetTransit[];
-  moonTransit: { sign: string; nakshatra: string; natalHouse: number };
+  moonTransit: { sign: string; nakshatra: string; natalHouse: number | null };
   overallInterpretation: string;
   favorableTransits: number;
   challengingTransits: number;
@@ -39,7 +42,7 @@ export interface PlanetaryReturn {
   periodYears: number;
   active: boolean;
   yearsSinceLastReturn: number;
-  nextReturnApprox: string;
+  nextReturnApprox: string | null;
   significance: string;
 }
 
@@ -67,32 +70,21 @@ export interface CharaDashaResult {
   periods: CharaDashaPeriod[];
 }
 
-const SIGNS = ['Mesha', 'Vrishabha', 'Mithuna', 'Karka', 'Simha', 'Kanya',
-               'Tula', 'Vrishchika', 'Dhanu', 'Makara', 'Kumbha', 'Meena'];
-
-const SIGN_LORDS: Record<string, string> = {
-  Mesha: 'Mars', Vrishabha: 'Venus', Mithuna: 'Mercury', Karka: 'Moon',
-  Simha: 'Sun', Kanya: 'Mercury', Tula: 'Venus', Vrishchika: 'Mars',
-  Dhanu: 'Jupiter', Makara: 'Saturn', Kumbha: 'Saturn', Meena: 'Jupiter',
-};
-
 // Chara dasha sign durations (years) starting from the Moon's own sign
 const CHARA_DASHA_YEARS: Record<string, number> = {
   Mesha: 1, Vrishabha: 2, Mithuna: 3, Karka: 4, Simha: 5, Kanya: 6,
   Tula: 7, Vrishchika: 8, Dhanu: 9, Makara: 10, Kumbha: 11, Meena: 12,
 };
 
-// Return periods (sidereal years)
+/** How long each planet takes to come back to the same place, on average, in years. */
 const RETURN_PERIODS: Record<string, number> = {
-  Moon: 27.322, Sun: 365.2422 / 12.3685, // solar return ≈ 1 year
-  Mars: 1.8808, Mercury: 0.4983, Jupiter: 11.862, Venus: 0.8453, Saturn: 29.461,
+  Moon: 0.0748, Sun: 1, Mars: 1.8808, Mercury: 1, Jupiter: 11.862, Venus: 1, Saturn: 29.457,
 };
 
+const MOON = 1;
 const KENDRA = [1, 4, 7, 10];
 const TRIKONA = [1, 5, 9];
 const DUSTHANA = [6, 8, 12];
-const MALEFICS = ['Sun', 'Mars', 'Saturn'];
-const BENEFICS = ['Jupiter', 'Venus', 'Mercury', 'Waxing Moon'];
 
 @Injectable()
 export class PredictiveService {
@@ -101,42 +93,27 @@ export class PredictiveService {
     private readonly chartService: ChartService,
   ) {}
 
-  private signIndexOf(name: string): number {
-    const idx = SIGNS.indexOf(name);
-    if (idx === -1) throw new BadRequestException(`Unknown sign: ${name}`);
-    return idx;
-  }
-
-  private houseFrom(signIdx: number, refIdx: number): number {
-    return ((signIdx - refIdx + 12) % 12) + 1;
-  }
-
-  private currentEphemeris(input: NatalChartInput, at?: Date) {
-    const d = at ?? new Date();
-    return this.ephemeris.computeFullEphemeris(
-      d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), input.geo,
-    );
+  private skyNow(input: NatalChartInput, at?: Date) {
+    return this.ephemeris.positionsAt(at ?? new Date(), input);
   }
 
   // ── Level 6: Gochar (Transit) readings ─────────────────────────────────────
 
   getGochar(input: NatalChartInput, at?: Date): GocharResult {
     const natal = this.chartService.computeBirthChart(input);
-    const eph = this.currentEphemeris(input, at);
-    const ascIdx = this.signIndexOf(natal.ascendantSign);
-    const moonIdx = this.signIndexOf(natal.moonSign);
+    const eph = this.skyNow(input, at);
+    const ascIdx = natal.ascendantSign === null ? null : SIGNS.indexOf(natal.ascendantSign);
+    const moonIdx = SIGNS.indexOf(natal.moonSign);
 
     const transitNames = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn', 'Rahu', 'Ketu'];
     const transits: PlanetTransit[] = [];
 
     for (const name of transitNames) {
-      const p = name === 'Rahu'
-        ? eph.planets.find(x => x.name === 'Rahu')
-        : eph.planets.find(x => x.name === name);
+      const p = eph.planets.find(x => x.name === name);
       if (!p) continue;
       const signIdx = this.ephemeris.getSignIndex(p.siderealLongitude);
-      const natalHouse = this.houseFrom(signIdx, ascIdx);
-      const fromMoon = this.houseFrom(signIdx, moonIdx);
+      const natalHouse = ascIdx === null ? null : houseFrom(signIdx, ascIdx);
+      const fromMoon = houseFrom(signIdx, moonIdx);
       transits.push({
         planet: name,
         transitSign: SIGNS[signIdx],
@@ -155,16 +132,16 @@ export class PredictiveService {
       t.planet === 'Jupiter' && (KENDRA.includes(t.fromNatalMoon) || TRIKONA.includes(t.fromNatalMoon))).length;
     const challengingTransits = transits.filter(t =>
       (t.planet === 'Saturn' && DUSTHANA.includes(t.fromNatalMoon)) ||
-      (t.planet === 'Rahu' && [6, 8, 12].includes(t.natalHouse))).length;
+      (t.planet === 'Rahu' && t.natalHouse !== null && DUSTHANA.includes(t.natalHouse))).length;
 
     return {
-      asOf: (at ?? new Date()).toISOString().split('T')[0],
+      asOf: dayOf(at ?? new Date(), input.timeZone),
       natalMoonSign: natal.moonSign,
       transits,
       moonTransit: {
         sign: SIGNS[moonSignIdx],
         nakshatra: moonNak.name,
-        natalHouse: this.houseFrom(moonSignIdx, moonIdx),
+        natalHouse: ascIdx === null ? null : houseFrom(moonSignIdx, ascIdx),
       },
       overallInterpretation: this.gocharOverall(favorableTransits, challengingTransits),
       favorableTransits,
@@ -172,7 +149,7 @@ export class PredictiveService {
     };
   }
 
-  private transitEffects(planet: string, natalHouse: number, fromMoon: number, retrograde: boolean): string[] {
+  private transitEffects(planet: string, natalHouse: number | null, fromMoon: number, retrograde: boolean): string[] {
     const effects: string[] = [];
     if (planet === 'Jupiter') {
       if (KENDRA.includes(fromMoon)) effects.push('Jupiter in kendra from Moon: expansion, opportunity, growth');
@@ -185,13 +162,13 @@ export class PredictiveService {
       else effects.push('Saturn in supportive house: hard work rewarded');
     }
     if (planet === 'Rahu') {
-      if ([6, 8, 12].includes(natalHouse)) effects.push('Rahu over dusthana: unexpected events, avoid risk');
+      if (natalHouse !== null && DUSTHANA.includes(natalHouse)) effects.push('Rahu over dusthana: unexpected events, avoid risk');
       else effects.push('Rahu transit: ambition surges, stay grounded');
     }
     if (planet === 'Ketu') {
       effects.push('Ketu transit: detachment, spiritual turn, let go');
     }
-    if (planet === 'Mars' && [1, 4, 8, 12].includes(natalHouse)) {
+    if (planet === 'Mars' && natalHouse !== null && [1, 4, 8, 12].includes(natalHouse)) {
       effects.push('Mars over angular/dusthana house: drive high, temper conflicts');
     }
     if (retrograde) effects.push('Retrograde: review rather than initiate');
@@ -208,9 +185,9 @@ export class PredictiveService {
 
   checkSadeSati(input: NatalChartInput, at?: Date): SadeSatiResult {
     const natal = this.chartService.computeBirthChart(input);
-    const eph = this.currentEphemeris(input, at);
+    const eph = this.skyNow(input, at);
     const saturn = eph.planets.find(p => p.name === 'Saturn')!;
-    const moonIdx = this.signIndexOf(natal.moonSign);
+    const moonIdx = SIGNS.indexOf(natal.moonSign);
     const saturnIdx = this.ephemeris.getSignIndex(saturn.siderealLongitude);
     const offset = (saturnIdx - moonIdx + 12) % 12; // 11 = pre, 0 = on Moon, 1 = past
 
@@ -256,55 +233,77 @@ export class PredictiveService {
 
   // ── Level 7: Planetary returns ─────────────────────────────────────────────
 
+  /** When each planet is back at the exact place where it was at birth. */
   getPlanetaryReturns(input: NatalChartInput, at?: Date): PlanetaryReturn[] {
-    const natal = this.chartService.computeBirthChart(input);
-    const now = at ?? new Date();
-    const birth = new Date(input.year, input.month - 1, input.day, input.hour, input.minute ?? 0);
-    const elapsedYears = (now.getTime() - birth.getTime()) / (365.25 * 24 * 3600 * 1000);
-
+    const birth = julianDay(momentOf(input).at);
+    const now = julianDay(at ?? new Date());
+    const year = 365.25;
     return Object.entries(RETURN_PERIODS).map(([planet, period]) => {
-      const cycles = elapsedYears / period;
-      const sinceReturn = (cycles - Math.floor(cycles)) * period;
-      const active = sinceReturn < period * 0.05; // within ~5% of cycle = near exact return
+      const index = PLANETS.find(({ name }) => name === planet)!.idx;
+      const natal = this.ephemeris.siderealLongitude(birth, index);
+      // Going backwards, a planet can pass the place three times. The last time forwards or backwards before now counts.
+      const last = this.crossing(index, natal, now, -1, period * year * 1.3) ?? birth;
+      const next = this.crossing(index, natal, now, 1, period * year * 1.3);
+      const since = (now - Math.max(last, birth)) / year;
+      const returns = Math.round(Math.max(0, last - birth) / year / period);
       return {
         planet,
-        periodYears: Math.round(period * 1000) / 1000,
-        active,
-        yearsSinceLastReturn: Math.round(sinceReturn * 100) / 100,
-        nextReturnApprox: new Date(now.getTime() + (period - sinceReturn) * 365.25 * 24 * 3600 * 1000)
-          .toISOString().split('T')[0],
-        significance: this.returnSignificance(planet, sinceReturn, period),
+        periodYears: period,
+        active: since < period * 0.05 && last > birth + (period * year) / 2,
+        yearsSinceLastReturn: Math.round(since * 100) / 100,
+        nextReturnApprox: next === null ? null : dayOf(dateOf(next), input.timeZone),
+        significance: this.returnSignificance(planet, returns),
       };
     });
   }
 
-  private returnSignificance(planet: string, since: number, period: number): string {
-    const progress = since / period;
-    const base = `${planet} return`;
+  /** The nearest time before (-1) or after (1) a moment when a planet stands at that place. */
+  private crossing(planet: number, longitude: number, from: number, direction: 1 | -1, within: number): number | null {
+    const distance = (jd: number) => turn(this.ephemeris.siderealLongitude(jd, planet) - longitude + 180) - 180;
+    const step = (planet === MOON ? 0.5 : within > 3000 ? 10 : 1) * direction;
+    let [before, was] = [from, distance(from)];
+    for (let jd = from + step; Math.abs(jd - from) <= within; jd += step) {
+      const is = distance(jd);
+      // It also changes its sign on the far side of the sky; there the distance is large.
+      if (Math.sign(is) !== Math.sign(was) && Math.abs(is) < 90) {
+        let [a, b] = [before, jd];
+        for (let i = 0; i < 20; i++) {
+          const middle = (a + b) / 2;
+          if (Math.sign(distance(middle)) === Math.sign(was)) a = middle;
+          else b = middle;
+        }
+        return b;
+      }
+      [before, was] = [jd, is];
+    }
+    return null;
+  }
+
+  private returnSignificance(planet: string, returns: number): string {
     if (planet === 'Saturn') {
-      if (progress < 0.1) return 'Saturn Return: first maturity checkpoint - structure your adult life';
-      if (progress < 0.8) return 'Second Saturn cycle: refine commitments made at ~29.5';
-      return 'Third Saturn cycle: mastery of responsibility, mentor role';
+      if (returns === 0) return 'Before the first Saturn return (about 29 years): learning and finding your place';
+      if (returns === 1) return 'Saturn return: maturity checkpoint - structure your adult life, refine commitments';
+      return 'Later Saturn cycle: mastery of responsibility, mentor role';
     }
     if (planet === 'Jupiter') return 'Jupiter Return (~12 yrs): expansion cycle - dharma and growth themes';
     if (planet === 'Moon') return 'Lunar Return (~27.3 days): emotional reset each month';
-    if (planet === 'Mars') return 'Mars Return (~23 months): energy and drive renewal (used in KP/Muhurta)';
-    return `${base}: renewal of ${planet}'s house themes`;
+    if (planet === 'Mars') return 'Mars Return (~23 months): energy and drive renewal';
+    return `${planet} return: renewal of ${planet}'s house themes`;
   }
 
   // ── Level 7: Double Transit (Jupiter + Saturn) ─────────────────────────────
 
   checkDoubleTransit(input: NatalChartInput, at?: Date): DoubleTransitResult {
     const natal = this.chartService.computeBirthChart(input);
-    const eph = this.currentEphemeris(input, at);
-    const moonIdx = this.signIndexOf(natal.moonSign);
+    const eph = this.skyNow(input, at);
+    const moonIdx = SIGNS.indexOf(natal.moonSign);
     const jupiter = eph.planets.find(p => p.name === 'Jupiter')!;
     const saturn = eph.planets.find(p => p.name === 'Saturn')!;
 
     const jIdx = this.ephemeris.getSignIndex(jupiter.siderealLongitude);
     const sIdx = this.ephemeris.getSignIndex(saturn.siderealLongitude);
-    const jHouse = this.houseFrom(jIdx, moonIdx);
-    const sHouse = this.houseFrom(sIdx, moonIdx);
+    const jHouse = houseFrom(jIdx, moonIdx);
+    const sHouse = houseFrom(sIdx, moonIdx);
 
     let favorable = false;
     let combination = '';
@@ -339,16 +338,15 @@ export class PredictiveService {
 
   getCharaDasha(input: NatalChartInput, at?: Date): CharaDashaResult {
     const natal = this.chartService.computeBirthChart(input);
-    const moonIdx = this.signIndexOf(natal.moonSign);
-    const birth = new Date(input.year, input.month - 1, input.day, input.hour, input.minute ?? 0);
+    const moonIdx = SIGNS.indexOf(natal.moonSign);
+    const birth = natal.birth.utc;
 
     const periods: CharaDashaPeriod[] = [];
     let cursor = new Date(birth);
     for (let i = 0; i < 12; i++) {
       const signIdx = (moonIdx + i) % 12; // Moon's own sign first, then forward
       const years = CHARA_DASHA_YEARS[SIGNS[signIdx]];
-      const end = new Date(cursor);
-      end.setDate(end.getDate() + Math.round(years * 365.25));
+      const end = new Date(cursor.getTime() + years * 365.25 * 86_400_000);
       periods.push({
         mahadasha: SIGN_LORDS[SIGNS[signIdx]],
         sign: SIGNS[signIdx],

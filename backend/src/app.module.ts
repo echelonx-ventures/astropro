@@ -80,13 +80,14 @@ import {
       ],
     }),
 
-    // Rate Limiting - Configuration only, guard is provided separately
-    ThrottlerModule.forRoot([
-      {
-        ttl: 60000,
-        limit: 100,
-      },
-    ]),
+    // Rate limiting for each visitor and address: RATE_LIMIT_MAX requests in RATE_LIMIT_TTL seconds.
+    // The guard is provided separately.
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => [
+        { ttl: (config.get<number>('app.rateLimitTtl') || 60) * 1000, limit: config.get<number>('app.rateLimitMax') || 100 },
+      ],
+    }),
 
     // Task Scheduling
     ScheduleModule.forRoot(),

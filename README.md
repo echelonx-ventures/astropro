@@ -5,7 +5,7 @@ A full-stack consultancy platform: NestJS API + Next.js frontend, backed by Post
 ## 🏗️ Architecture
 
 - **Frontend**: Next.js 15 (React 19) with TypeScript, TailwindCSS
-- **Backend**: NestJS 10 with TypeScript, Prisma ORM
+- **Backend**: NestJS 11 with TypeScript, Prisma ORM
 - **Database**: PostgreSQL 16, Redis 7
 - **Authentication**: JWT + refresh-token rotation with reuse detection, httpOnly cookies + Bearer support
 - **Infrastructure**: Docker Compose (dev + prod overlays), GitHub Actions CI
@@ -107,14 +107,13 @@ astropro/
 - ✅ GDPR-style consent recording at registration
 - ✅ Users (profile, avatar upload, admin status), Consultants directory, Appointments booking + availability calendar
 - ✅ Role-based access control (global JWT guard + roles guard), logging/transform/timeout interceptors
-- ✅ 18 unit tests covering the auth service core logic
 - ✅ Prisma schema + migrations + seed
 
 ### Backend (optional modules: without keys the rest keeps working)
 - ✅ **Payments** — Stripe + Razorpay intents, webhook reconciliation, refunds with platform-fee split (`STRIPE_SECRET_KEY`, `RAZORPAY_KEY_ID`, `PLATFORM_FEE_PERCENTAGE`)
 - ✅ **Documents** — upload with MIME/size limits, virus scan (ClamAV, `CLAMAV_HOST`), AES-256-GCM at-rest encryption (local disk or S3 with SSE), sharing with access levels, audit trail (`DOCUMENTS_*`, `AWS_*`)
 - ✅ **AI chat** — persisted sessions/messages, OpenRouter or OpenAI provider, prompts from the database (`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `AI_*`)
-- ✅ **Notifications** — SendGrid email, Twilio SMS, in-app/push channels; missing keys degrade to log-only delivery (`SENDGRID_API_KEY`, `TWILIO_*`)
+- ✅ **Notifications** — SendGrid email, Twilio SMS, in-app/push channels; without keys they are only logged, and count as failed in production (`SENDGRID_API_KEY`, `TWILIO_*`)
 - ✅ **Admin** — SUPER_ADMIN dashboard: platform counters, revenue aggregates, appointment trends, audit log, verification queue
 - ✅ **Websockets** — socket.io `/realtime` sends new in-app notifications to open pages; same session checks as the API; Redis carries them from the worker to every API process
 - ✅ **Search** — Elasticsearch when `ELASTICSEARCH_URL` is set, parameterised Postgres fallback when not; admin reindex endpoint
@@ -199,7 +198,9 @@ platform's own address and at every tenant's.
    a week: check that the server can reach `database.clamav.net`) or `error`.
 
 **Errors** — set `SENTRY_DSN` in `.env` to get every error of the API and the worker
-in Sentry; without it they are only in the container logs. Super admins also get an
+in Sentry; without it they are only in the container logs. Set `NEXT_PUBLIC_SENTRY_DSN` too
+for errors of the website, also those in the browsers of visitors; the website has to be built
+again after a change (`docker compose build frontend`). Super admins also get an
 email when a payment needs a person, for example a refund that keeps failing.
 
 **Email has to work before customers can book**: they confirm their address with a
@@ -213,6 +214,26 @@ published to the host), daily `db-backup`, the virus scanner `clamav`, `nginx` a
 `caddy`. The scanner needs about 1 GB of memory, and 2 GB for a moment when it
 loads new virus definitions. While it is down, uploads are refused and
 everything else keeps working. Swagger UI is off in production unless `SWAGGER_ENABLED=true`.
+
+**Update** — on the server:
+```bash
+alias dc='docker compose -f docker-compose.yml -f docker-compose.prod.yml'
+dc run --rm db-backup once      # a fresh backup first
+git pull
+dc up -d --build                # builds, applies new migrations, then replaces the containers
+dc restart nginx caddy          # only when nginx/ or caddy/ changed
+dc ps                           # everything healthy after a minute or two
+```
+To go back, see "A bad update" in `DISASTER_RECOVERY_RUNBOOK.md`. Never add `-v` to `docker compose down`:
+it deletes the database.
+
+**Limits you can set in `.env`** — `RATE_LIMIT_MAX` requests for each visitor and address in `RATE_LIMIT_TTL`
+seconds (100 in 60), `DATABASE_POOL_SIZE` connections for the API and as many for the worker (20 each; Postgres
+allows 100 in all), `JWT_ACCESS_EXPIRATION` and `JWT_REFRESH_EXPIRATION` (15m and 30d). How many AI questions
+and photo readings a day the site pays for is under Admin > Settings.
+
+**Logs** — `dc logs -f backend worker`. Docker keeps the newest 100 MB of each container. Every line of a
+request ends with its id, which is also in the answer to the visitor (`requestId`, `X-Request-ID`).
 
 **User roles** — `USER` (clients) land on `/user`, `CONSULTANT` on
 `/consultant/dashboard`, `SUPER_ADMIN` on `/admin`; `ADMIN` has API-level
@@ -239,8 +260,8 @@ at `GET /api/v1/admin/backup/health`.
 ### CI
 `.github/workflows/ci.yml` runs on push/PR to `main`:
 1. Secret scan (gitleaks)
-2. Backend: install → prisma generate → `tsc --noEmit` → unit tests → e2e tests → migration check → build
-3. Frontend: install → `tsc --noEmit` → unit tests → build
+2. Backend: install → audit → prisma generate → `tsc --noEmit` → lint → unit tests → e2e tests → migrations and database tests → build
+3. Frontend: install → audit → `tsc --noEmit` → lint → unit tests → build
 4. Docker: builds the api, worker, migrate and frontend images and validates the
    merged production compose against `.env.example`
 
@@ -248,6 +269,12 @@ at `GET /api/v1/admin/backup/health`.
 
 - Production (Docker Compose): [`.env.example`](./.env.example)
 - Local development: `backend/.env.example` and `frontend/.env.example`
+
+## Third-party data and libraries
+
+- Birthplaces: [GeoNames](https://www.geonames.org/), CC BY 4.0, trimmed by `backend/scripts/make-places.py`. The website has to show this credit.
+- Planet positions: Swiss Ephemeris (`swisseph`), GPL v2 or a commercial licence from Astrodienst. This has to be settled before going live with closed source.
+- The reference births in the tests come from `backend/scripts/reference-births.py`, which calculates without Swiss Ephemeris.
 
 ## 📄 License
 

@@ -1,3 +1,4 @@
+import { Throttle } from '@nestjs/throttler';
 import { NeedsConsent } from '../../common/guards/consent.guard';
 import { Body, Controller, Delete, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -33,6 +34,7 @@ export class AiController {
   }
 
   @Post('sessions/:id/messages')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @NeedsConsent()
   @ApiOperation({ summary: 'Send a message and receive the assistant reply' })
   sendMessage(

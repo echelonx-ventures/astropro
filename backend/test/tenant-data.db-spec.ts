@@ -204,14 +204,6 @@ const withIds = (body: any, rows: Record<string, string>): any =>
         )
       : body;
 
-/**
- * These may fail on a body or query of the wrong shape. The calculations of astrology hand a missing
- * date to a C library, and whether that is an error depends on the processor. None of them reads the
- * data of anybody, and their answers are still searched for it.
- */
-const isWithoutInputChecks = (name: string) =>
-  name.startsWith('post /astrology/') || name === 'get /analytics/dashboard/funnel' || name === 'post /analytics/events/batch';
-
 /** Calls every route with every id of `target`; returns what went wrong and how many answers named the target. */
 async function tryEverything(as: As[], target: Site) {
   const ids = [...new Set(Object.values(target.rows))];
@@ -229,7 +221,7 @@ async function tryEverything(as: As[], target: Site) {
       const text = `${answer.text ?? ''}${Buffer.isBuffer(answer.body) ? answer.body.toString() : ''}${JSON.stringify(answer.headers)}`;
       const name = `${method} ${path}`;
       if (text.toLowerCase().includes(target.mark.toLowerCase())) leaks.push(name);
-      if (answer.status >= 500 && answer.status !== 503 && !isWithoutInputChecks(name)) failures.push(`${name}: ${answer.status}`);
+      if (answer.status >= 500 && answer.status !== 503) failures.push(`${name}: ${answer.status}`);
       if (answer.status < 300) succeeded.add(name);
     }
   };
@@ -1235,6 +1227,13 @@ describe('signing in with a code, and accepting new terms', () => {
     expect(await db.user.count({ where: { signInPhone: to } })).toBe(1);
   });
 
+  it('makes one account of two sign-ups at the same moment', async () => {
+    const signUp = { ...person1, email: `twice-${run}@test.invalid`, password: 'Long-enough-1!' };
+    const answers = await Promise.all([1, 2, 3].map(() => call('post', '/auth/register', {}, signUp)));
+    expect(answers.map(({ status }) => status).sort()).toEqual([201, 409, 409]);
+    expect(await db.user.count({ where: { email: signUp.email } })).toBe(1);
+  });
+
   it('lets nobody new in where registration is closed, except somebody invited to manage', async () => {
     const made = await setUp();
     expect((await change(made.owner, made.id, { 'signin.registration': false })).status).toBe(200);
@@ -1298,5 +1297,32 @@ describe('signing in with a code, and accepting new terms', () => {
     await ask(made.owner, 'terms', 'stop');
     expect((await me()).pendingConsents).toEqual([]);
     expect((await call('get', `/tenants/${made.id}/history`, { user: made.owner })).text).toContain('TENANT_CONSENT_ASKED');
+  });
+});
+
+describe('what people send about themselves', () => {
+  const roleOf = async (id: string) => (await db.user.findUniqueOrThrow({ where: { id }, select: { role: true } })).role;
+
+  it('never reaches past their own preferences', async () => {
+    const [user, other] = [await person(MAIN_TENANT_ID), await person(MAIN_TENANT_ID)];
+    const attempts: object[] = [
+      { user: { update: { role: 'SUPER_ADMIN' } } },
+      { theme: 'dark', user: { update: { role: 'SUPER_ADMIN', twoFactorEnabled: true } } },
+      { user: { connect: { id: other } } },
+      { userId: other },
+      { tenantId: randomUUID() },
+      { emailNotifications: { user: 'x'.repeat(50) } },
+      { theme: { set: 'dark' } },
+    ];
+    // The second round changes a row that exists.
+    for (const round of [1, 2]) {
+      for (const body of attempts) {
+        const { status } = await call('patch', '/users/me/preferences', { user }, body);
+        expect([round, body, status, await roleOf(user)]).toEqual([round, body, 400, 'USER']);
+      }
+      await call('patch', '/users/me/preferences', { user }, { theme: 'dark', smsNotifications: { new_message: false } }).expect(200);
+    }
+    expect(await db.userPreferences.findUniqueOrThrow({ where: { userId: user } })).toMatchObject({ theme: 'dark', smsNotifications: { new_message: false } });
+    expect(await db.userPreferences.count({ where: { userId: other } })).toBe(0);
   });
 });

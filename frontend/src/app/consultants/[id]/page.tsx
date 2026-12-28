@@ -24,8 +24,6 @@ import {
   MessageSquare,
   Shield,
 } from 'lucide-react';
-import { Separator } from '@/components/ui/separator';
-import { cn } from '@/lib/utils/cn';
 import { startOfWeek, endOfDay, addDays, isSameDay } from 'date-fns';
 import { useAuth } from '@/components/providers/auth-provider';
 import { toast } from '@/components/ui/use-toast';
@@ -52,7 +50,7 @@ export default function ConsultantProfile() {
   const t = useT();
   const params = useParams();
   const router = useRouter();
-  const { user, isLoading: authLoading } = useAuth();
+  const { user } = useAuth();
   const consultantId = params.id as string;
 
   const [consultant, setConsultant] = useState<Consultant | null>(null);

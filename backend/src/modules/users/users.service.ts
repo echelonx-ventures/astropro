@@ -1,5 +1,5 @@
+import type { UpdatePreferencesDto } from './dto/update-preferences.dto';
 import {
-  ConflictException,
   Injectable,
   NotFoundException,
   BadRequestException,
@@ -81,15 +81,11 @@ export class UsersService {
     return { avatarUrl };
   }
 
-  async updatePreferences(userId: string, preferences: Record<string, any>) {
-    return this.prisma.userPreferences.upsert({
-      where: { userId },
-      update: preferences,
-      create: {
-        userId,
-        ...preferences,
-      },
-    });
+  async updatePreferences(userId: string, dto: UpdatePreferencesDto) {
+    const { emailNotifications, smsNotifications, pushNotifications, appointmentReminderMinutes, theme } = dto;
+    // Named one by one: whatever else a request holds must never reach the database.
+    const data = { emailNotifications, smsNotifications, pushNotifications, appointmentReminderMinutes, theme };
+    return this.prisma.userPreferences.upsert({ where: { userId }, update: data, create: { ...data, userId } });
   }
 
   private mapUserResponse(user: any) {
@@ -148,7 +144,7 @@ export class UsersService {
       // Generate a unique referral code. Prefix, expiry and max uses are all
       // platform settings (referral.code_prefix, referral.code_valid_days,
       // referral.max_uses) — nothing hard-coded.
-      const code = await this.generateReferralCode(userId);
+      const code = await this.generateReferralCode();
       const maxUses = await this.platformSettings.getNumber('referral.max_uses', 100);
       const validDays = await this.platformSettings.getNumber('referral.code_valid_days', 365);
       referralCode = await this.prisma.referralCode.create({
@@ -173,7 +169,7 @@ export class UsersService {
       where: { userId },
       include: {
         user: {
-          select: { id: true, email: true, firstName: true, lastName: true },
+          select: { id: true, firstName: true, lastName: true },
         },
       },
     });
@@ -189,7 +185,7 @@ export class UsersService {
    * Generate a unique referral code. The prefix comes from the
    * referral.code_prefix platform setting.
    */
-  private async generateReferralCode(userId: string): Promise<string> {
+  private async generateReferralCode(): Promise<string> {
     const prefix = await this.platformSettings.getString('referral.code_prefix', 'ASTRO');
     const randomPart = Math.random().toString(36).substring(2, 8).toUpperCase();
     return `${prefix}-${randomPart}`;
@@ -201,7 +197,7 @@ export class UsersService {
   async applyReferralCode(code: string, newUserId: string) {
     const referralCode = await this.prisma.referralCode.findFirst({
       where: { code },
-      include: { user: { select: { id: true, email: true, firstName: true, lastName: true } } },
+      include: { user: { select: { id: true, firstName: true, lastName: true } } },
     });
 
     if (!referralCode) {
@@ -281,7 +277,6 @@ export class UsersService {
       where: { referredBy: userId },
       select: {
         id: true,
-        email: true,
         firstName: true,
         lastName: true,
         createdAt: true,

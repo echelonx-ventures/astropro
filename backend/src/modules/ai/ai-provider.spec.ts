@@ -1,7 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { BadRequestException } from '@nestjs/common';
+import { AiAllowance } from './ai-allowance.service';
 import { AiProviderService } from './ai-provider.service';
+
+const allowance = { usePhoto: jest.fn() };
 
 /**
  * Tests for AiProviderService — vision extraction of facial features from a
@@ -30,6 +33,7 @@ describe('AiProviderService (vision face analysis)', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AiProviderService,
+        { provide: AiAllowance, useValue: allowance },
         { provide: ConfigService, useValue: configMock },
       ],
     }).compile();
@@ -124,6 +128,7 @@ describe('AiProviderService (vision face analysis)', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AiProviderService,
+        { provide: AiAllowance, useValue: allowance },
         {
           provide: ConfigService,
           useValue: { get: () => '' },
@@ -131,7 +136,21 @@ describe('AiProviderService (vision face analysis)', () => {
       ],
     }).compile();
     const noProvider = module.get<AiProviderService>(AiProviderService);
+    allowance.usePhoto.mockClear();
     await expect(noProvider.analyzeFacePhoto('abc')).rejects.toThrow();
+    expect(allowance.usePhoto).not.toHaveBeenCalled();
+  });
+
+  it('asks no provider once the photos of the day are used up', async () => {
+    allowance.usePhoto.mockRejectedValueOnce(new Error('No more photos'));
+    await expect(service.analyzeFacePhoto('abc')).rejects.toThrow('No more photos');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('gives a plain answer when the provider does not reply', async () => {
+    fetchMock.mockRejectedValue(new Error('timeout'));
+    await expect(service.analyzeFacePhoto('abc')).rejects.toThrow('The AI does not answer at the moment');
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
   });
 
   it('rejects when the provider returns an error status', async () => {
@@ -161,6 +180,7 @@ describe('AiProviderService (vision palm analysis)', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AiProviderService,
+        { provide: AiAllowance, useValue: allowance },
         { provide: ConfigService, useValue: configMock },
       ],
     }).compile();

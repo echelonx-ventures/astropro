@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { ChartService, BirthChartResult, NatalChartInput } from './chart.service';
-import { EphemerisService } from './ephemeris.service';
+import { ChartService, NatalChartInput } from './chart.service';
+import { turn } from './sky';
+import { nadiOf, NADIS, SIGNS } from './tables';
+import { NAKSHATRAS } from './ephemeris.service';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -27,7 +29,8 @@ export interface SynastryResult {
 }
 
 export interface CompositeChart {
-  ascendantSign: string;
+  /** Null if a time of birth is unknown */
+  ascendantSign: string | null;
   planets: { name: string; sign: string; longitude: number }[];
   compositeThemes: {
     focus: string;
@@ -40,45 +43,29 @@ export interface NadiResult {
   nadiB: string;
   compatible: boolean;
   reading: string;
-  method: 'Moon-nakshatra based (simplified traditional)';
+  method: 'Nakshatra of the Moon';
 }
 
-const SIGNS = ['Mesha', 'Vrishabha', 'Mithuna', 'Karka', 'Simha', 'Kanya',
-               'Tula', 'Vrishchika', 'Dhanu', 'Makara', 'Kumbha', 'Meena'];
+/** How two planets get on, by how many signs they are apart (0 to 6). */
+const ASPECTS: { aspect: string; harmony: number }[] = [
+  { aspect: 'conjunction', harmony: 5 },
+  { aspect: 'neutral', harmony: 0 },
+  { aspect: 'sextile', harmony: 3 },
+  { aspect: 'square', harmony: -4 },
+  { aspect: 'trine', harmony: 4 },
+  { aspect: 'neutral', harmony: 0 },
+  { aspect: 'opposition', harmony: -3 },
+];
 
-// Aspect weights: sign distance (1..12) -> harmony. Vedic synastry weights 7th (opposition) heaviest.
-const ASPECT_HARMONY: Record<number, number> = {
-  1: 3,  // semi-sextile: mild familiarity
-  2: -2, // 3rd from: minor tension
-  3: 4,  // sextile-ish (trine in tropical): supportive
-  4: -4, // square: friction
-  5: 2,  // quincunx-ish: adjustment needed
-  6: -5, // opposition in Vedic (7th house): intense, karmic
-  7: 5,  // Vedic trine (7th from each other in zodiac count 7): harmonious
-  8: -4,
-  9: 4,  // Vedic trine: very supportive
-  10: -2,
-  11: 3,
-  0: 5,  // conjunction: powerful merging
-};
+/** 0 to 6 signs: the nearest exact aspect of the two longitudes. */
+const signsApart = (a: number, b: number) => Math.round(Math.min(turn(a - b), turn(b - a)) / 30);
 
-const PLANET_ASPECT_READINGS: Record<string, Record<string, string>> = {};
-
-function aspectLabel(diff: number): string {
-  if (diff === 0) return 'conjunction';
-  if (diff === 3 || diff === 9) return 'trine';
-  if (diff === 6) return 'opposition';
-  if (diff === 4) return 'square';
-  if (diff === 2 || diff === 10) return 'minor-trinity';
-  return 'neutral';
-}
+/** The middle of two longitudes, the short way round. */
+const middle = (a: number, b: number) => turn(turn(b - a) > 180 ? (a + b) / 2 + 180 : (a + b) / 2);
 
 @Injectable()
 export class RelationalService {
-  constructor(
-    private readonly chartService: ChartService,
-    private readonly ephemeris: EphemerisService,
-  ) {}
+  constructor(private readonly chartService: ChartService) {}
 
   // ── Level 8: Synastry (cross-chart aspect analysis) ────────────────────────
 
@@ -95,23 +82,11 @@ export class RelationalService {
 
     for (const pa of planetsA) {
       for (const pb of planetsB) {
-        let diff = Math.abs(pa.siderealLongitude - pb.siderealLongitude) % 360;
-        if (diff > 180) diff = 360 - diff;
-        const signDiff = Math.round(diff / 30) % 12;
-
-        // Only count meaningful aspects (within orb-ish sign distances)
-        if (signDiff === 0 || [2, 3, 4, 6, 7, 9, 10].includes(signDiff)) {
-          const harmony = ASPECT_HARMONY[signDiff] ?? 0;
-          totalScore += harmony;
-          maxScore += 5;
-          aspects.push({
-            planetA: pa.name,
-            planetB: pb.name,
-            aspect: aspectLabel(signDiff),
-            harmony,
-            reading: this.aspectReading(pa.name, pb.name, harmony),
-          });
-        }
+        const { aspect, harmony } = ASPECTS[signsApart(pa.siderealLongitude, pb.siderealLongitude)];
+        if (harmony === 0) continue;
+        totalScore += harmony;
+        maxScore += 5;
+        aspects.push({ planetA: pa.name, planetB: pb.name, aspect, harmony, reading: this.aspectReading(pa.name, pb.name, harmony) });
       }
     }
 
@@ -121,10 +96,8 @@ export class RelationalService {
 
     const moonA = planetsA.find(p => p.name === 'Moon')!;
     const moonB = planetsB.find(p => p.name === 'Moon')!;
-    let moonDiff = Math.abs(moonA.siderealLongitude - moonB.siderealLongitude) % 360;
-    if (moonDiff > 180) moonDiff = 360 - moonDiff;
-    const moonSignDiff = Math.round(moonDiff / 30) % 12;
-    const emotionalBond = Math.round(((ASPECT_HARMONY[moonSignDiff] ?? 0) + 5) * 10);
+    const moonSignDiff = signsApart(moonA.siderealLongitude, moonB.siderealLongitude);
+    const emotionalBond = (ASPECTS[moonSignDiff].harmony + 5) * 10;
 
     const strengths = aspects.filter(a => a.harmony >= 3).map(a => `${a.planetA}-${a.planetB}: ${a.reading}`);
     const challenges = aspects.filter(a => a.harmony <= -3).map(a => `${a.planetA}-${a.planetB}: ${a.reading}`);
@@ -170,9 +143,9 @@ export class RelationalService {
 
   private moonReading(signA: string, signB: string, diff: number): string {
     if (diff === 0) return 'Same emotional wavelength - instinctive understanding';
-    if (diff === 7) return 'Complementary emotional styles - balanced give and take';
-    if ([3, 9].includes(diff)) return 'Emotionally nourishing pair - mutual uplift';
-    if ([4, 6].includes(diff)) return 'Emotional friction points - requires conscious patience';
+    if (diff === 6) return 'Complementary emotional styles - balanced give and take';
+    if ([2, 4].includes(diff)) return 'Emotionally nourishing pair - mutual uplift';
+    if (diff === 3) return 'Emotional friction points - requires conscious patience';
     return `${signA} and ${signB} moons: different rhythms, learnable with awareness`;
   }
 
@@ -182,44 +155,17 @@ export class RelationalService {
     const natalA = this.chartService.computeBirthChart(chartA);
     const natalB = this.chartService.computeBirthChart(chartB);
 
-    const compositePlanets = natalA.planets.map((pa, i) => {
-      const pb = natalB.planets[i];
-      // Midpoint of the two longitudes (handling wrap-around)
-      let a = pa.siderealLongitude;
-      let b = pb?.siderealLongitude ?? a;
-      if (Math.abs(a - b) > 180) {
-        // take midpoint the short way around 360
-        const mid = ((a + b + 360) / 2) % 360;
-        a = mid; b = mid;
-      } else {
-        a = (a + b) / 2;
-      }
-      return {
-        name: pa.name,
-        longitude: Math.round(a * 1000) / 1000,
-        sign: SIGNS[Math.floor(a / 30) % 12],
-      };
+    const compositePlanets = natalA.planets.map(({ name, siderealLongitude }, index) => {
+      const longitude = middle(siderealLongitude, natalB.planets[index].siderealLongitude);
+      return { name, longitude: Math.round(longitude * 1000) / 1000, sign: SIGNS[Math.floor(longitude / 30) % 12] };
     });
-
-    // Composite ascendant: midpoint of both ascendants
-    let ascA = this.signIndexOf(natalA.ascendantSign) * 30 + 15;
-    let ascB = this.signIndexOf(natalB.ascendantSign) * 30 + 15;
-    let ascMid: number;
-    if (Math.abs(ascA - ascB) > 180) {
-      ascMid = ((ascA + ascB + 360) / 2) % 360;
-    } else {
-      ascMid = (ascA + ascB) / 2;
-    }
+    const ascendant = natalA.ascendant === null || natalB.ascendant === null ? null : middle(natalA.ascendant, natalB.ascendant);
 
     return {
-      ascendantSign: SIGNS[Math.floor(ascMid / 30) % 12],
+      ascendantSign: ascendant === null ? null : SIGNS[Math.floor(ascendant / 30) % 12],
       planets: compositePlanets,
       compositeThemes: this.compositeThemes(compositePlanets),
     };
-  }
-
-  private signIndexOf(name: string): number {
-    return SIGNS.indexOf(name);
   }
 
   private compositeThemes(planets: { name: string; sign: string }[]): CompositeChart['compositeThemes'] {
@@ -242,13 +188,7 @@ export class RelationalService {
     const natalA = this.chartService.computeBirthChart(chartA);
     const natalB = this.chartService.computeBirthChart(chartB);
 
-    // Traditional Nadi derives from nakshatra groups; simplified three-fold:
-    // nakshatra index % 3 -> 0=Adi, 1=Madhya, 2=Antya
-    const nakIdxA = this.nakshatraIndex(natalA.moonNakshatra);
-    const nakIdxB = this.nakshatraIndex(natalB.moonNakshatra);
-    const nadiNames = ['Adi', 'Madhya', 'Antya'];
-    const nadiA = nadiNames[nakIdxA % 3];
-    const nadiB = nadiNames[nakIdxB % 3];
+    const [nadiA, nadiB] = [natalA, natalB].map((chart) => NADIS[nadiOf(NAKSHATRAS.findIndex(({ name }) => name === chart.moonNakshatra))]);
     const compatible = nadiA !== nadiB;
 
     return {
@@ -258,17 +198,7 @@ export class RelationalService {
       reading: compatible
         ? `Nadi compatible (${nadiA} + ${nadiB}): traditionally favourable for marriage.`
         : `Same Nadi (${nadiA}): traditional Nadi dosha - specific puja/remedy may be advised; many modern astrologers also weigh Moon and star compatibility before concluding.`,
-      method: 'Moon-nakshatra based (simplified traditional)',
+      method: 'Nakshatra of the Moon',
     };
-  }
-
-  private nakshatraIndex(name: string): number {
-    const list = ['Ashwini', 'Bharani', 'Krittika', 'Rohini', 'Mrigashira', 'Ardra',
-      'Punarvasu', 'Pushya', 'Ashlesha', 'Magha', 'Purva Phalguni', 'Uttara Phalguni',
-      'Hasta', 'Chitra', 'Swati', 'Vishakha', 'Anuradha', 'Jyeshtha', 'Mula',
-      'Purva Ashadha', 'Uttara Ashadha', 'Shravana', 'Dhanishta', 'Shatabhisha',
-      'Purva Bhadrapada', 'Uttara Bhadrapada', 'Revati'];
-    const idx = list.indexOf(name);
-    return idx === -1 ? 0 : idx;
   }
 }

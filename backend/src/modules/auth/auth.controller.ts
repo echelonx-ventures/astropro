@@ -2,7 +2,7 @@ import { siteUrl } from '../../database/site-url';
 import { Controller, Post, Body, Req, Res, HttpCode, HttpStatus, Get, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { Public } from '../../common/decorators/public.decorator';
 import { clearSessionCookies, sessionCookieOptions } from './session-cookies';
@@ -10,6 +10,7 @@ import { AuthService, OAuthResult } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterWithCodeDto, RequestCodeDto, UseCodeDto } from './dto/sign-in-code.dto';
+import { LogoutDto } from './dto/logout.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/password.dto';
@@ -146,7 +147,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Logout and revoke tokens' })
   async logout(
-    @Body() body: { refreshToken: string; allDevices?: boolean },
+    @Body() body: LogoutDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
@@ -344,7 +345,7 @@ export class AuthController {
       httpOnly: true,
       secure: isProd,
       sameSite: 'lax',
-      maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
+      maxAge: (this.configService.get<number>('jwt.refreshExpirationSeconds') ?? 30 * 86_400) * 1000,
       path: '/', // must be reachable by the frontend for refresh
     });
   }

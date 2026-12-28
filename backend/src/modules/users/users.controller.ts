@@ -1,3 +1,5 @@
+import { ApplyReferralDto } from './dto/apply-referral.dto';
+import { UpdatePreferencesDto } from './dto/update-preferences.dto';
 import {
   Controller,
   Delete,
@@ -69,7 +71,7 @@ export class UsersController {
   @ApiOperation({ summary: 'Update user preferences' })
   async updatePreferences(
     @CurrentUser() ctx: any,
-    @Body() preferences: Record<string, any>,
+    @Body() preferences: UpdatePreferencesDto,
   ) {
     const updated = await this.usersService.updatePreferences(ctx.id, preferences);
     return { data: updated };
@@ -174,7 +176,7 @@ export class UsersController {
   @ApiOperation({ summary: 'Apply a referral code during registration' })
   async applyReferralCode(
     @CurrentUser() user: any,
-    @Body() body: { code: string },
+    @Body() body: ApplyReferralDto,
   ) {
     const result = await this.usersService.applyReferralCode(body.code, user.id);
     return { data: result };

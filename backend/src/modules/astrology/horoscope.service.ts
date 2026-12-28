@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { ChartService, NatalChartInput } from './chart.service';
-import { EphemerisService } from './ephemeris.service';
 import { AstrologyConfigService } from './astrology-config.service';
 
 export interface DailyHoroscope {
@@ -15,8 +14,9 @@ export interface DailyHoroscope {
   luckyNumber: number;
   luckyColor: string;
   advice: string;
-  currentMahadasha: string;
-  currentAntardasha: string;
+  /** Null if the time of birth is unknown */
+  currentMahadasha: string | null;
+  currentAntardasha: string | null;
 }
 
 export interface WeeklyHoroscope {
@@ -30,8 +30,9 @@ export interface WeeklyHoroscope {
     focus: string;
     energy: 'high' | 'medium' | 'low';
   }[];
-  currentMahadasha: string;
-  currentAntardasha: string;
+  /** Null if the time of birth is unknown */
+  currentMahadasha: string | null;
+  currentAntardasha: string | null;
 }
 
 export interface MonthlyHoroscope {
@@ -55,15 +56,15 @@ export interface MonthlyHoroscope {
   luckyDays: string[];
   luckyNumber: number;
   luckyColor: string;
-  currentMahadasha: string;
-  currentAntardasha: string;
+  /** Null if the time of birth is unknown */
+  currentMahadasha: string | null;
+  currentAntardasha: string | null;
 }
 
 @Injectable()
 export class HoroscopeService {
   constructor(
     private readonly chartService: ChartService,
-    private readonly ephemeris: EphemerisService,
     private readonly config: AstrologyConfigService,
   ) {}
 
@@ -95,8 +96,8 @@ export class HoroscopeService {
       luckyNumber: (seed % 9) + 1,
       luckyColor: this.getLuckyColor(seed),
       advice: this.getAdvice(seed),
-      currentMahadasha: chart.vimshottariDasha.currentMahadasha,
-      currentAntardasha: chart.vimshottariDasha.currentAntardasha,
+      currentMahadasha: chart.vimshottariDasha?.currentMahadasha ?? null,
+      currentAntardasha: chart.vimshottariDasha?.currentAntardasha ?? null,
     };
   }
 
@@ -131,8 +132,8 @@ export class HoroscopeService {
       sunSign: chart.sunSign,
       overview: this.getWeeklyOverview(this.getSeed(weekStart.toISOString() + chart.moonSign)),
       dailyReadings,
-      currentMahadasha: chart.vimshottariDasha.currentMahadasha,
-      currentAntardasha: chart.vimshottariDasha.currentAntardasha,
+      currentMahadasha: chart.vimshottariDasha?.currentMahadasha ?? null,
+      currentAntardasha: chart.vimshottariDasha?.currentAntardasha ?? null,
     };
   }
 
@@ -182,8 +183,8 @@ export class HoroscopeService {
       luckyDays: [...new Set(luckyDays)],
       luckyNumber: (seed % 9) + 1,
       luckyColor: this.getLuckyColor(seed),
-      currentMahadasha: chart.vimshottariDasha.currentMahadasha,
-      currentAntardasha: chart.vimshottariDasha.currentAntardasha,
+      currentMahadasha: chart.vimshottariDasha?.currentMahadasha ?? null,
+      currentAntardasha: chart.vimshottariDasha?.currentAntardasha ?? null,
     };
   }
 
