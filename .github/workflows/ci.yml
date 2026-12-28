@@ -95,7 +95,8 @@ jobs:
         run: npm run build
 
   frontend:
-    name: Frontend (typecheck, lint, test, build)
+    # main requires a check of this name before a merge (branch protection).
+    name: Frontend (lint-free build)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
