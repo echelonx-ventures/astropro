@@ -28,7 +28,7 @@ describe('Extended Astrology Engines', () => {
   let tarot: TarotService;
   let physiognomy: PhysiognomyService;
 
-  const testBirth = { year: 1990, month: 1, day: 1, hour: 12, minute: 0 };
+  const testBirth = { year: 1990, month: 1, day: 1, hour: 12, minute: 0, latitude: 28.6139, longitude: 77.209, timeZone: 'Asia/Kolkata' };
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -90,7 +90,7 @@ describe('Extended Astrology Engines', () => {
     });
 
     it('should accept every valid ayanamsa', () => {
-      for (const a of ['Lahiri', 'Raman', 'Kochi', 'Fagan', 'None'] as const) {
+      for (const a of ['Lahiri', 'Raman', 'Krishnamurti', 'Fagan', 'None'] as const) {
         expect(() => config.override({ ayanamsa: a })).not.toThrow();
       }
       config.reset();
@@ -137,20 +137,6 @@ describe('Extended Astrology Engines', () => {
       expect(() => config.override({ westernAspectOrbs: { conjunction: -1 } as any })).toThrow(BadRequestException);
       expect(() => config.override({ westernAspectOrbs: { conjunction: 46 } as any })).toThrow(BadRequestException);
       expect(config.get('westernAspectOrbs').conjunction).toBe(8);
-    });
-
-    it('should reject out-of-range defaultGeo', () => {
-      expect(() => config.override({ defaultGeo: { latitude: 91 } as any })).toThrow(BadRequestException);
-      expect(() => config.override({ defaultGeo: { longitude: 181 } as any })).toThrow(BadRequestException);
-      expect(config.get('defaultGeo')).toEqual({ latitude: 20.5937, longitude: 78.9629 });
-    });
-
-    it('should accept valid defaultGeo values', () => {
-      expect(() =>
-        config.override({ defaultGeo: { latitude: -33.8688, longitude: 151.2093 } }),
-      ).not.toThrow();
-      expect(config.get('defaultGeo')).toEqual({ latitude: -33.8688, longitude: 151.2093 });
-      config.reset();
     });
 
     it('should reject invalid enums for decks, calendar, cycles and schools', () => {
@@ -209,7 +195,7 @@ describe('Extended Astrology Engines', () => {
 
   describe('WesternService', () => {
     it('should compute a tropical chart for a valid date', () => {
-      const chart = western.computeWesternChart(testBirth, { latitude: 28.6139, longitude: 77.209 });
+      const chart = western.computeWesternChart(testBirth);
       expect(chart).toBeDefined();
       expect(chart.sunSign).toBeDefined();
       expect(chart.moonSign).toBeDefined();
@@ -311,16 +297,6 @@ describe('Extended Astrology Engines', () => {
       expect(withNodes.planets).toHaveLength(base.planets.length + 2);
       config.reset();
     });
-
-    it('should use the configured defaultGeo when no location is given', () => {
-      const delhi = { year: 1990, month: 1, day: 1, hour: 12, minute: 0 };
-      config.override({ defaultGeo: { latitude: 28.6139, longitude: 77.209 } });
-      const fromConfig = western.computeWesternChart(delhi);
-      config.override({ defaultGeo: { latitude: -33.8688, longitude: 151.2093 } });
-      const fromSydney = western.computeWesternChart(delhi);
-      expect(fromConfig.ascendantSign).not.toBe(fromSydney.ascendantSign);
-      config.reset();
-    });
   });
 
   // ── ChineseService ───────────────────────────────────────────────────────────
@@ -346,7 +322,7 @@ describe('Extended Astrology Engines', () => {
 
     it('should return valid stem and branch indices', () => {
       const bazi = chinese.computeBaZi(testBirth);
-      for (const pillar of [bazi.year, bazi.month, bazi.day, bazi.hour]) {
+      for (const pillar of [bazi.year, bazi.month, bazi.day, bazi.hour!]) {
         expect(pillar.stemIndex).toBeGreaterThanOrEqual(0);
         expect(pillar.stemIndex).toBeLessThan(10);
         expect(pillar.branchIndex).toBeGreaterThanOrEqual(0);
@@ -355,17 +331,17 @@ describe('Extended Astrology Engines', () => {
     });
 
     it('should compute compatibility between two charts', () => {
-      const partner = { year: 1992, month: 6, day: 15, hour: 10, minute: 0 };
+      const partner = { year: 1992, month: 6, day: 15, hour: 10, minute: 0, latitude: 28.6139, longitude: 77.209, timeZone: 'Asia/Kolkata' };
       const compat = chinese.computeCompatibility(testBirth, partner);
       expect(compat).toBeDefined();
       expect(compat.score).toBeGreaterThanOrEqual(0);
       expect(compat.score).toBeLessThanOrEqual(100);
-      expect(compat.animals[0]).toBe('Horse'); // 1990
+      expect(compat.animals[0]).toBe('Snake'); // the year of the Horse began on 27 January 1990
       expect(compat.animals[1]).toBe('Monkey'); // 1992
     });
 
     it('should mark same-animal pairs as self-penalty (boundary)', () => {
-      const same = { year: 1990, month: 1, day: 1, hour: 12, minute: 0 };
+      const same = { year: 1990, month: 1, day: 1, hour: 12, minute: 0, latitude: 28.6139, longitude: 77.209, timeZone: 'Asia/Kolkata' };
       const compat = chinese.computeCompatibility(testBirth, same);
       expect(compat.animals[0]).toBe(compat.animals[1]);
       expect(typeof compat.verdict).toBe('string');
@@ -385,7 +361,7 @@ describe('Extended Astrology Engines', () => {
     it('should shift month boundaries between Solar and Lunar calendar modes', () => {
       // Jan 5 birth is right at the solar-term boundary: the two modes must
       // not silently produce the identical month pillar forever.
-      const nearBoundary = { year: 1990, month: 2, day: 3, hour: 12, minute: 0 };
+      const nearBoundary = { year: 1990, month: 2, day: 3, hour: 12, minute: 0, latitude: 28.6139, longitude: 77.209, timeZone: 'Asia/Kolkata' };
       config.override({ chineseCalendar: 'Solar' });
       const solar = chinese.computeBaZi(nearBoundary);
       config.override({ chineseCalendar: 'Lunar' });
@@ -398,7 +374,7 @@ describe('Extended Astrology Engines', () => {
 
     it('should score differently for generative vs destructive element cycle', () => {
       // 1990 (Horse, Wood day-master) vs 1984 (Rat, Earth day-master)
-      const waterPartner = { year: 1984, month: 6, day: 15, hour: 10, minute: 0 };
+      const waterPartner = { year: 1984, month: 6, day: 15, hour: 10, minute: 0, latitude: 28.6139, longitude: 77.209, timeZone: 'Asia/Kolkata' };
       config.override({ chineseElementCycle: 'generative' });
       const gen = chinese.computeCompatibility(testBirth, waterPartner);
       config.override({ chineseElementCycle: 'destructive' });
@@ -560,8 +536,9 @@ describe('Extended Astrology Engines', () => {
     let vedic: VedicService;
     let localConfig: AstrologyConfigService;
 
-    const birth = { year: 1990, month: 1, day: 1, hour: 12, minute: 0 };
-    const geo = { latitude: 28.6139, longitude: 77.209 };
+    const geo = { latitude: 28.6139, longitude: 77.209, timeZone: 'Asia/Kolkata' };
+    const birth = { year: 1990, month: 1, day: 1, hour: 12, minute: 0, ...geo };
+    const at = new Date('1990-01-01T06:30:00Z');
 
     beforeAll(async () => {
       const module: TestingModule = await Test.createTestingModule({
@@ -581,14 +558,14 @@ describe('Extended Astrology Engines', () => {
     afterEach(() => localConfig.reset());
 
     it('should use Lahiri ayanamsa by default', () => {
-      const eph = ephemeris.computeFullEphemeris(1990, 1, 1, 12, 0, geo);
-      expect(eph.ayanamsa).toBeCloseTo(24.6006, 3);
+      const eph = ephemeris.positionsAt(at, geo);
+      expect(eph.ayanamsa).toBeCloseTo(23.7207, 3);
     });
 
     it('should subtract Raman ayanamsa when configured', () => {
       localConfig.override({ ayanamsa: 'Raman' });
-      const eph = ephemeris.computeFullEphemeris(1990, 1, 1, 12, 0, geo);
-      expect(eph.ayanamsa).toBeCloseTo(23.7174, 3);
+      const eph = ephemeris.positionsAt(at, geo);
+      expect(eph.ayanamsa).toBeCloseTo(22.2743, 3);
       const sun = eph.planets.find(p => p.name === 'Sun')!;
       expect(sun.siderealLongitude).toBeCloseTo(
         (sun.longitude - eph.ayanamsa + 360) % 360, 3,
@@ -597,7 +574,7 @@ describe('Extended Astrology Engines', () => {
 
     it('should not subtract anything when ayanamsa is None', () => {
       localConfig.override({ ayanamsa: 'None' });
-      const eph = ephemeris.computeFullEphemeris(1990, 1, 1, 12, 0, geo);
+      const eph = ephemeris.positionsAt(at, geo);
       expect(eph.ayanamsa).toBe(0);
       const sun = eph.planets.find(p => p.name === 'Sun')!;
       expect(sun.siderealLongitude).toBeCloseTo(sun.longitude, 6);
@@ -605,26 +582,26 @@ describe('Extended Astrology Engines', () => {
 
     it('should give different sidereal positions for different ayanamsas', () => {
       localConfig.override({ ayanamsa: 'Lahiri' });
-      const lahiri = ephemeris.computeFullEphemeris(1990, 1, 1, 12, 0, geo);
-      localConfig.override({ ayanamsa: 'Kochi' });
-      const kochi = ephemeris.computeFullEphemeris(1990, 1, 1, 12, 0, geo);
-      expect(lahiri.ayanamsa).not.toBeCloseTo(kochi.ayanamsa, 3);
+      const lahiri = ephemeris.positionsAt(at, geo);
+      localConfig.override({ ayanamsa: 'Krishnamurti' });
+      const kp = ephemeris.positionsAt(at, geo);
+      expect(lahiri.ayanamsa).not.toBeCloseTo(kp.ayanamsa, 3);
       const sunL = lahiri.planets.find(p => p.name === 'Sun')!;
-      const sunK = kochi.planets.find(p => p.name === 'Sun')!;
-      expect(sunL.siderealLongitude).not.toBeCloseTo(sunK.siderealLongitude, 3);
+      const sunKp = kp.planets.find(p => p.name === 'Sun')!;
+      expect(sunL.siderealLongitude).not.toBeCloseTo(sunKp.siderealLongitude, 3);
     });
 
     it('should compute birth chart with the configured ayanamsa', () => {
       localConfig.override({ ayanamsa: 'Raman' });
-      const result = chart.computeBirthChart({ ...birth, geo });
-      expect(result.ayanamsa).toBeCloseTo(23.7174, 3);
+      const result = chart.computeBirthChart(birth);
+      expect(result.ayanamsa).toBeCloseTo(22.2743, 3);
     });
 
     it('should use the configured house system for ascendant', () => {
       localConfig.override({ houseSystem: 'K' });
-      const koch = ephemeris.computeFullEphemeris(1990, 1, 1, 12, 0, geo);
+      const koch = ephemeris.positionsAt(at, geo);
       localConfig.override({ houseSystem: 'E' });
-      const equal = ephemeris.computeFullEphemeris(1990, 1, 1, 12, 0, geo);
+      const equal = ephemeris.positionsAt(at, geo);
       // House 1 (ascendant) is system-independent; house 2 differs.
       expect(koch.houses[1].cusp).not.toBeCloseTo(equal.houses[1].cusp, 3);
       for (const h of equal.houses) {
@@ -633,19 +610,11 @@ describe('Extended Astrology Engines', () => {
       }
     });
 
-    it('should use the configured default geo when none is passed', () => {
-      localConfig.override({ defaultGeo: { latitude: 28.6139, longitude: 77.209 } });
-      const fromConfig = ephemeris.computeFullEphemeris(1990, 1, 1, 12);
-      localConfig.override({ defaultGeo: { latitude: -33.8688, longitude: 151.2093 } });
-      const fromSydney = ephemeris.computeFullEphemeris(1990, 1, 1, 12);
-      expect(fromConfig.ascendant.ascendant).not.toBeCloseTo(fromSydney.ascendant.ascendant, 2);
-    });
-
     it('should honour the configured ayanamsa in the Vedic panchang', () => {
       localConfig.override({ ayanamsa: 'None' });
-      const none = vedic.getPanchang(1990, 1, 1, geo);
+      const none = vedic.getPanchang(birth);
       localConfig.override({ ayanamsa: 'Lahiri' });
-      const lahiri = vedic.getPanchang(1990, 1, 1, geo);
+      const lahiri = vedic.getPanchang(birth);
       // Different ayanamsa must at least be possible to produce different tithis
       expect(none.tithi.number).toBeGreaterThanOrEqual(1);
       expect(none.tithi.number).toBeLessThanOrEqual(30);
@@ -663,7 +632,7 @@ describe('Extended Astrology Engines', () => {
     let vedic: VedicService;
     let localConfig: AstrologyConfigService;
 
-    const birth = { year: 1990, month: 1, day: 1, hour: 12, minute: 0, geo: { latitude: 28.6139, longitude: 77.209 } };
+    const birth = { year: 1990, month: 1, day: 1, hour: 12, minute: 0, latitude: 28.6139, longitude: 77.209, timeZone: 'Asia/Kolkata' };
 
     beforeAll(async () => {
       const module: TestingModule = await Test.createTestingModule({
@@ -705,10 +674,10 @@ describe('Extended Astrology Engines', () => {
 
     it('should evaluate muhurtaWindows windows for a date', () => {
       localConfig.override({ muhurtaWindows: 3 });
-      const single = vedic.findMuhurta('travel', 1990, 1, 1);
+      const single = vedic.findMuhurta('travel', birth);
       expect(single).toBeDefined();
       localConfig.override({ muhurtaWindows: 10 });
-      const many = vedic.findMuhurta('travel', 1990, 1, 1);
+      const many = vedic.findMuhurta('travel', birth);
       expect(many).toBeDefined();
       expect(many.name).toBe(single.name);
     });

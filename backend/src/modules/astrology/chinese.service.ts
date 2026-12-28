@@ -1,33 +1,16 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
-import * as swe from 'swisseph';
+import { Injectable } from '@nestjs/common';
 import { AstrologyConfigService } from './astrology-config.service';
+import { BirthDto, momentOf } from './birth';
+import { chineseNewYear } from './chinese-calendar';
+import { julianDay, positionOf, turn } from './sky';
 
 /**
- * ChineseService — Chinese zodiac + BaZi (Four Pillars of Destiny).
+ * Chinese zodiac and BaZi (Four Pillars of Destiny).
  *
- * - Zodiac animal from the (approximate) lunar year of birth.
- * - BaZi: year, month, day and hour pillars, each a Heavenly Stem + Earthly
- *   Branch pair, derived from the sexagenary cycle and solar-term boundaries.
- * - Compatibility: animal + element interaction scoring 0..100.
- *
- * Pillar computation is deterministic: stems/branches from the Julian day
- * count against the 60-year cycle anchors; month pillar from the solar-term
- * month boundaries; hour pillar from the two-hour Chinese time slots.
+ * Year and month change with the Sun, not on fixed dates: the year when the Sun reaches
+ * 315 degrees (Lichun, about 4 February), the months every 30 degrees after that.
+ * Day and hour follow the Sun over the place of birth, not the clock on the wall.
  */
-
-export interface GeoPosition {
-  latitude: number;
-  longitude: number;
-}
-
-export interface BaZiInput {
-  year: number;
-  month: number;
-  day: number;
-  hour?: number;
-  minute?: number;
-  geo?: GeoPosition;
-}
 
 export interface BaZiPillar {
   /** Stem index 0..9 */
@@ -48,14 +31,18 @@ export interface BaZiChart {
   year: BaZiPillar;
   month: BaZiPillar;
   day: BaZiPillar;
-  hour: BaZiPillar;
+  /** Null if the time of birth is unknown */
+  hour: BaZiPillar | null;
   /** Day-master (day stem) — the self element in BaZi */
   dayMaster: { stem: string; element: string; polarity: 'Yin' | 'Yang' };
   /** Five-element balance of the whole chart (Wood/Fire/Earth/Metal/Water) */
   elementBalance: Record<string, number>;
-  /** Chinese zodiac animal of the birth year */
+  /** Animal of the year of birth */
   zodiacAnimal: string;
-  /** Calendar mode used (config: chineseCalendar) */
+  /**
+   * When the year begins (setting). Solar: at Lichun. Lunar: at Chinese New Year.
+   * Standard: at Lichun for the pillars, at Chinese New Year for the animal, as most people know it.
+   */
   calendar: 'Standard' | 'Lunar' | 'Solar';
 }
 
@@ -79,9 +66,6 @@ export const BRANCH_ELEMENTS = ['Water', 'Earth', 'Wood', 'Wood', 'Earth', 'Fire
 /** Chinese zodiac animals by (year mod 12): 0=Rat ... */
 const ZODIAC_ANIMALS = ANIMALS;
 
-/** Solar-term month boundaries: month -> approximate day the solar month starts. */
-const SOLAR_MONTH_START_DAYS = [5, 4, 6, 5, 6, 6, 7, 7, 8, 8, 7, 7];
-
 /** Trine groups (san he) for the animal compatibility. */
 const TRINE_GROUPS: Record<number, number[]> = {
   0: [0, 4, 8],   // Rat, Dragon, Monkey (Water)
@@ -93,53 +77,39 @@ const TRINE_GROUPS: Record<number, number[]> = {
 /** Six clashes (chong): pairs of branches that clash. */
 const CLASHES: [number, number][] = [[0, 6], [1, 7], [2, 8], [3, 9], [4, 10], [5, 11]];
 
+const SUN = 0;
+/** Where the Sun stands when the solar year begins. */
+const LICHUN = 315;
+
 @Injectable()
 export class ChineseService {
-  constructor(private readonly config: AstrologyConfigService) {
-    try {
-      swe.swe_set_ephe_path('');
-    } catch {
-      // bundled ephemeris data
-    }
-  }
+  constructor(private readonly config: AstrologyConfigService) {}
 
   getZodiac(year: number): string {
-    return ZODIAC_ANIMALS[((year - 4) % 12 + 12) % 12];
+    return ZODIAC_ANIMALS[(((year - 4) % 12) + 12) % 12];
   }
 
-  computeBaZi(input: BaZiInput): BaZiChart {
-    this.validateInput(input);
-
-    const hour = input.hour ?? 12;
-    const minute = input.minute ?? 0;
-    const geo = input.geo ?? this.config.get('defaultGeo');
+  computeBaZi(input: BirthDto): BaZiChart {
+    const { at, isTimeKnown } = momentOf(input);
+    const jd = julianDay(at);
     const calendar = this.config.get('chineseCalendar');
-    // Local-ish solar time: approximate with longitude offset from the timezone
-    // (Chinese standard time = UTC+8, i.e. 120 deg east meridian).
-    const localSolarCorrection = (geo.longitude - 120) * 4 / 60; // hours
-    const localHour = Math.min(23.999, Math.max(0, hour + minute / 60 + localSolarCorrection));
 
-    const jd = swe.swe_julday(input.year, input.month, input.day, localHour, swe.SE_GREG_CAL);
+    const sun = positionOf(jd, SUN).longitude;
+    const solarYear = input.month <= 2 && sun < LICHUN ? input.year - 1 : input.year;
+    const lunarYear = jd < chineseNewYear(input.year) ? input.year - 1 : input.year;
 
-    // Calendar mode:
-    //  - Solar  : pure solar-term boundaries (the pillars above)
-    //  - Lunar  : new-moon based month boundaries (Moon's ecliptic longitude)
-    //  - Standard: solar terms, adjusted by the lunar month offset
-    let effectiveMonth = input.month;
-    let effectiveDay = input.day;
-    if (calendar !== 'Solar') {
-      const adjusted = this.applyCalendarMode(jd, input.year, input.month, input.day, calendar);
-      effectiveMonth = adjusted.month;
-      effectiveDay = adjusted.day;
-    }
-
-    const year = this.yearPillar(input.year, effectiveMonth, effectiveDay);
-    const month = this.monthPillar(input.year, effectiveMonth, effectiveDay, year);
-    const day = this.dayPillar(jd);
-    const hourPillar = this.hourPillar(day, localHour);
+    const year = this.makePillar((((calendar === 'Lunar' ? lunarYear : solarYear) - 4) % 60 + 60) % 60);
+    const month = this.monthPillar(sun, solarYear);
+    // A new day begins with the first of the twelve double hours, at 23:00 by the Sun over that place.
+    // Without a time of birth it is the day on the calendar.
+    const solar = isTimeKnown ? jd + input.longitude / 360 + 1 / 24 : julianDay(new Date(Date.UTC(input.year, input.month - 1, input.day, 12)));
+    // 1 January 2000 was day 55 of the sixty: Wu Wu.
+    const day = this.makePillar((Math.floor(solar + 0.5) + 49) % 60);
+    const hour = isTimeKnown ? this.hourPillar(day, Math.floor(((solar + 0.5) % 1) * 12)) : null;
 
     const elementBalance: Record<string, number> = { Wood: 0, Fire: 0, Earth: 0, Metal: 0, Water: 0 };
-    for (const pillar of [year, month, day, hourPillar]) {
+    for (const pillar of [year, month, day, hour]) {
+      if (!pillar) continue;
       elementBalance[pillar.element] += 1;
       elementBalance[BRANCH_ELEMENTS[pillar.branchIndex]] += 0.5;
     }
@@ -148,105 +118,24 @@ export class ChineseService {
       year,
       month,
       day,
-      hour: hourPillar,
-      dayMaster: {
-        stem: day.stem,
-        element: day.element,
-        polarity: day.polarity,
-      },
+      hour,
+      dayMaster: { stem: day.stem, element: day.element, polarity: day.polarity },
       elementBalance,
-      zodiacAnimal: this.getZodiac(input.year),
+      zodiacAnimal: this.getZodiac(calendar === 'Solar' ? solarYear : lunarYear),
       calendar,
     };
   }
 
-  /**
-   * Calendar-mode adjustment of the month/day used for the year and month
-   * pillars. Lunar mode shifts the boundary to the new moon (Moon's ecliptic
-   * longitude crossing multiples of 30 deg); Standard applies the same shift
-   * (lunar month) on top of the solar terms. Returns the (possibly shifted)
-   * month/day.
-   */
-  private applyCalendarMode(
-    jd: number, year: number, month: number, day: number,
-    mode: 'Standard' | 'Lunar' | 'Solar',
-  ): { month: number; day: number } {
-    // Find the most recent new moon on or before the birth moment.
-    const moonLon = (jdValue: number) => {
-      const pos = swe.swe_calc_ut(jdValue, swe.SE_MOON, swe.SEFLG_SWIEPH) as { longitude: number };
-      return pos.longitude;
-    };
-    // Approximate: step back from the birth moment to the previous 0-degree
-    // Moon longitude crossing (new moon), using 29.53-day lunations.
-    let back = 0;
-    let prevLon = moonLon(jd - back);
-    while (prevLon > 180 && back < 40) {
-      back += 1;
-      prevLon = moonLon(jd - back);
-    }
-    const newMoonJd = jd - back;
-
-    // Days elapsed since the new moon (lunar month day 1).
-    const lunarDay = Math.floor(jd - newMoonJd) + 1;
-
-    // Map the lunar month day onto a solar month/day for the pillar lookup:
-    // Standard uses the solar month, but with the lunar day shifting the
-    // effective boundary when it crosses the solar-term day.
-    if (mode === 'Lunar') {
-      // Pure lunar: the month pillar uses the lunar month number; derive an
-      // equivalent solar month/day by anchoring the lunar month to its new moon.
-      const lunarMonth = Math.floor((jd - newMoonJd) / 29.530588) % 12 + 1;
-      const shifted = new Date(year, month - 1, day);
-      const daysSinceNewMoon = lunarDay;
-      const baseDate = new Date(year, month - 1, day - (daysSinceNewMoon - 1));
-      return { month: baseDate.getMonth() + 1, day: baseDate.getDate() + lunarMonth - 1 };
-    }
-
-    // Standard: solar-term boundary with a half-lunar-month correction so the
-    // two modes never silently produce the identical month forever.
-    const lunarFraction = (lunarDay - 1) / 29.530588; // 0..1 within the lunar month
-    const correction = Math.round(lunarFraction * 2) - 1; // -1, 0 or 1
-    const shifted = new Date(year, month - 1, day + correction);
-    return { month: shifted.getMonth() + 1, day: shifted.getDate() };
+  /** The first month (Yin) starts at Lichun; its stem follows from that of the year ("five tigers"). */
+  private monthPillar(sun: number, solarYear: number): BaZiPillar {
+    const months = Math.floor(turn(sun - LICHUN) / 30);
+    const yearStem = (((solarYear - 4) % 10) + 10) % 10;
+    return this.makePillarByStemBranch(((yearStem % 5) * 2 + 2 + months) % 10, (months + 2) % 12);
   }
 
-  /** Year pillar: sexagenary cycle from the Julian day count. */
-  private yearPillar(year: number, month: number, day: number): BaZiPillar {
-    // Chinese New Year roughly Feb 4; before it the previous year's pillar applies.
-    const effectiveYear = month < 2 || (month === 2 && day < 4) ? year - 1 : year;
-    const offset = ((effectiveYear - 4) % 60 + 60) % 60;
-    return this.makePillar(offset);
-  }
-
-  /** Month pillar: solar-term month, stem derived from year stem (Wu Hu Dun). */
-  private monthPillar(year: number, month: number, day: number, yearPillar: BaZiPillar): BaZiPillar {
-    const startDay = SOLAR_MONTH_START_DAYS[month - 1] ?? 5;
-    const solarMonth = day < startDay ? month - 1 : month;
-    // Branch: Yin (2) is the first month (around Feb 4).
-    const branchIndex = ((solarMonth + 1) % 12 + 12) % 12;
-    // Wu Hu Dun: first month stem depends on year stem parity.
-    const yearStemIdx = yearPillar.stemIndex;
-    const firstMonthStem = yearStemIdx % 5 === 0 ? 2 : yearStemIdx % 5 * 2 + 2;
-    const monthsFromFirst = ((branchIndex - 2) + 12) % 12;
-    const stemIndex = (firstMonthStem + monthsFromFirst) % 10;
-    return this.makePillarByStemBranch(stemIndex, branchIndex);
-  }
-
-  /** Day pillar: continuous 60-day cycle anchored on the Julian day. */
-  private dayPillar(jd: number): BaZiPillar {
-    // JDN 2451912 (2001-01-01) was a Jia-Zi day (cycle offset 0).
-    const offset = ((Math.floor(jd) - 2451912) % 60 + 60) % 60;
-    return this.makePillar(offset);
-  }
-
-  /** Hour pillar: two-hour slots; stem from day stem (Wu Shu Dun). */
-  private hourPillar(dayPillar: BaZiPillar, localHour: number): BaZiPillar {
-    const branchIndex = Math.floor(((localHour + 1) % 24) / 2) % 12;
-    const dayStemIdx = dayPillar.stemIndex;
-    // Wu Shu Dun: Zi-hour stem depends on day stem parity.
-    const ziHourStem = dayStemIdx % 5 === 0 ? 0 : dayStemIdx % 5 * 2 + 2;
-    const stemIndex = (ziHourStem + branchIndex) % 10;
-    return this.makePillarByStemBranch(stemIndex, branchIndex);
+  /** The stem of the first double hour follows from that of the day ("five rats"). */
+  private hourPillar(day: BaZiPillar, branch: number): BaZiPillar {
+    return this.makePillarByStemBranch(((day.stemIndex % 5) * 2 + branch) % 10, branch);
   }
 
   private makePillar(offset: number): BaZiPillar {
@@ -265,7 +154,7 @@ export class ChineseService {
     };
   }
 
-  computeCompatibility(a: BaZiInput, b: BaZiInput): ChineseCompatibility {
+  computeCompatibility(a: BirthDto, b: BirthDto): ChineseCompatibility {
     const chartA = this.computeBaZi(a);
     const chartB = this.computeBaZi(b);
 
@@ -356,34 +245,5 @@ export class ChineseService {
     // No direct relationship: the configured cycle tilts the neutral score
     if (cycle === 'destructive') return { score: -5, note: 'Cautious neutrality' };
     return { score: 5, note: 'Neutral' };
-  }
-
-  private validateInput(input: BaZiInput): void {
-    if (typeof input.year !== 'number' || input.year < 1900 || input.year > 2100) {
-      throw new BadRequestException('Year is required and must be between 1900 and 2100');
-    }
-    if (typeof input.month !== 'number' || input.month < 1 || input.month > 12) {
-      throw new BadRequestException('Month is required and must be 1-12');
-    }
-    if (typeof input.day !== 'number' || input.day < 1 || input.day > 31) {
-      throw new BadRequestException('Day is required and must be 1-31');
-    }
-    const daysInMonth = new Date(input.year, input.month, 0).getDate();
-    if (input.day > daysInMonth) {
-      throw new BadRequestException(
-        `Day is invalid for ${input.year}-${input.month}: that month has ${daysInMonth} days`,
-      );
-    }
-    if (Number.isNaN(input.hour) || (input.hour !== undefined && (input.hour < 0 || input.hour > 23))) {
-      throw new BadRequestException('Hour must be 0-23');
-    }
-    if (input.geo) {
-      if (input.geo.latitude < -90 || input.geo.latitude > 90) {
-        throw new BadRequestException('Latitude must be -90 to 90');
-      }
-      if (input.geo.longitude < -180 || input.geo.longitude > 180) {
-        throw new BadRequestException('Longitude must be -180 to 180');
-      }
-    }
   }
 }

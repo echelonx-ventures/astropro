@@ -30,8 +30,10 @@ describe('Astrology Module', () => {
     day: 1,
     hour: 12,
     minute: 0,
-    geo: { latitude: 28.6139, longitude: 77.2090 },
+    latitude: 28.6139, longitude: 77.2090, timeZone: 'Asia/Kolkata',
   };
+
+  const delhi = (year: number, month: number, day: number) => ({ year, month, day, latitude: 28.6139, longitude: 77.209, timeZone: 'Asia/Kolkata' });
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -63,7 +65,7 @@ describe('Astrology Module', () => {
     });
 
     it('should compute full ephemeris for a valid date', () => {
-      const result = ephemeris.computeFullEphemeris(1990, 1, 1, 12, 0, testInput.geo);
+      const result = ephemeris.positionsAt(new Date('1990-01-01T06:30:00Z'), testInput);
       expect(result).toBeDefined();
       expect(result.julianDay).toBeGreaterThan(0);
       expect(result.ayanamsa).toBeGreaterThan(0);
@@ -73,7 +75,7 @@ describe('Astrology Module', () => {
     });
 
     it('should return valid planet positions', () => {
-      const result = ephemeris.computeFullEphemeris(1990, 1, 1, 12, 0, testInput.geo);
+      const result = ephemeris.positionsAt(new Date('1990-01-01T06:30:00Z'), testInput);
       const sun = result.planets.find(p => p.name === 'Sun');
       expect(sun).toBeDefined();
       expect(sun!.siderealLongitude).toBeGreaterThanOrEqual(0);
@@ -106,7 +108,7 @@ describe('Astrology Module', () => {
 
     it('should include divisional charts', () => {
       const chart = chartService.computeBirthChart(testInput);
-      expect(chart.divisionalCharts.length).toBeGreaterThan(15); // Shodashvarga (16+)
+      expect(chart.divisionalCharts).toHaveLength(16);
       expect(chart.divisionalCharts.some(dc => dc.chartType === 'D9')).toBe(true);
       expect(chart.divisionalCharts.some(dc => dc.chartType === 'D10')).toBe(true);
       expect(chart.divisionalCharts.some(dc => dc.chartType === 'D60')).toBe(true);
@@ -115,9 +117,9 @@ describe('Astrology Module', () => {
     it('should compute Vimshottari dasha', () => {
       const chart = chartService.computeBirthChart(testInput);
       expect(chart.vimshottariDasha).toBeDefined();
-      expect(chart.vimshottariDasha.periods.length).toBeGreaterThan(0);
-      expect(chart.vimshottariDasha.currentMahadasha).toBeDefined();
-      expect(chart.vimshottariDasha.currentAntardasha).toBeDefined();
+      expect(chart.vimshottariDasha!.periods.length).toBeGreaterThan(0);
+      expect(chart.vimshottariDasha!.currentMahadasha).toBeDefined();
+      expect(chart.vimshottariDasha!.currentAntardasha).toBeDefined();
     });
 
     it('should detect yogas', () => {
@@ -152,7 +154,7 @@ describe('Astrology Module', () => {
     });
 
     it('should compute panchang for a valid date', () => {
-      const panchang = vedicService.getPanchang(1990, 1, 1, testInput.geo);
+      const panchang = vedicService.getPanchang(delhi(1990, 1, 1));
       expect(panchang).toBeDefined();
       expect(panchang.tithi).toBeDefined();
       expect(panchang.nakshatra).toBeDefined();
@@ -172,14 +174,14 @@ describe('Astrology Module', () => {
         month: 1,
         day: 1,
         hour: 12,
-        geo: { latitude: 28.6139, longitude: 77.2090 },
+        latitude: 28.6139, longitude: 77.2090, timeZone: 'Asia/Kolkata',
       };
       const brideInput: NatalChartInput = {
         year: 1992,
         month: 6,
         day: 15,
         hour: 10,
-        geo: { latitude: 19.0760, longitude: 72.8777 },
+        latitude: 19.0760, longitude: 72.8777, timeZone: 'Asia/Kolkata',
       };
       const compat = vedicService.computeCompatibility(groomInput, brideInput);
       expect(compat).toBeDefined();
@@ -190,7 +192,7 @@ describe('Astrology Module', () => {
     });
 
     it('should find muhurta', () => {
-      const muhurta = vedicService.findMuhurta('marriage', 1990, 1, 1, testInput.geo);
+      const muhurta = vedicService.findMuhurta('marriage', delhi(1990, 1, 1));
       expect(muhurta).toBeDefined();
       expect(muhurta.purpose).toBe('marriage');
       expect(muhurta.quality).toMatch(/auspicious|neutral|inauspicious/);
@@ -245,7 +247,7 @@ describe('Astrology Module', () => {
   // ── Level 6-7: PredictiveService ───────────────────────────────────────────
 
   describe('PredictiveService', () => {
-    const at = new Date(2025, 5, 15, 10, 0);
+    const at = new Date('2025-06-15T04:30:00Z');
 
     it('getGochar returns transits with natal houses', () => {
       const g = predictiveService.getGochar(testInput, at);
@@ -306,7 +308,7 @@ describe('Astrology Module', () => {
   describe('RelationalService', () => {
     const partnerInput: NatalChartInput = {
       year: 1992, month: 3, day: 21, hour: 9, minute: 30,
-      geo: { latitude: 28.6139, longitude: 77.209 },
+      latitude: 28.6139, longitude: 77.209, timeZone: 'Asia/Kolkata',
     };
 
     it('getSynastry returns score, verdict and aspects', () => {
@@ -345,8 +347,8 @@ describe('Astrology Module', () => {
 
   describe('RemedialService', () => {
     it('getPrashna answers a valid question moment', () => {
-      const at = new Date(2025, 5, 15, 11, 45);
-      const p = remedialService.getPrashna('Will the new job offer be confirmed?', at);
+      const at = new Date('2025-06-15T06:15:00Z');
+      const p = remedialService.getPrashna('Will the new job offer be confirmed?', at, delhi(2025, 6, 15));
       expect(p.question).toContain('job offer');
       expect(['favoured', 'unfavoured', 'neutral']).toContain(p.verdict);
       expect(p.ascendantSign).toBeDefined();
@@ -356,8 +358,8 @@ describe('Astrology Module', () => {
     });
 
     it('getPrashna rejects empty questions', () => {
-      expect(() => remedialService.getPrashna('', new Date())).toThrow();
-      expect(() => remedialService.getPrashna('  ', new Date())).toThrow();
+      expect(() => remedialService.getPrashna('', new Date(), delhi(2025, 6, 15))).toThrow();
+      expect(() => remedialService.getPrashna('  ', new Date(), delhi(2025, 6, 15))).toThrow();
     });
 
     it('getRemedialReport returns remedies for weak planets', () => {
@@ -374,20 +376,20 @@ describe('Astrology Module', () => {
     });
 
     it('getAdvancedMuhurta returns Choghadiya windows and Rahu Kaal', () => {
-      const m = remedialService.getAdvancedMuhurta('Marriage', 2025, 6, 15);
+      const m = remedialService.getAdvancedMuhurta('Marriage', delhi(2025, 6, 15));
       expect(m.windows).toHaveLength(8);
-      expect(m.rahuKaal.start).toMatch(/^\d{2}:\d{2}$/);
-      expect(m.rahuKaal.end).toMatch(/^\d{2}:\d{2}$/);
+      expect(m.rahuKaal!.start).toMatch(/^\d{2}:\d{2}$/);
+      expect(m.rahuKaal!.end).toMatch(/^\d{2}:\d{2}$/);
       expect(['excellent', 'good', 'neutral', 'avoid']).toContain(m.verdict);
       expect(m.bestWindow === null || m.bestWindow.start).toBeDefined();
-      expect(m.tithi).toContain('Panchami');
+      expect(m.tithi).toBe('Krishna Chaturthi'); // the tithi at sunrise
       expect(m.weekdayLord).toBeDefined();
       expect(m.reasons.length).toBeGreaterThanOrEqual(2);
     });
 
     it('getAdvancedMuhurta Rahu Kaal falls within daytime', () => {
-      const m = remedialService.getAdvancedMuhurta('Business', 2025, 6, 15);
-      const [rh, rm] = m.rahuKaal.start.split(':').map(Number);
+      const m = remedialService.getAdvancedMuhurta('Business', delhi(2025, 6, 15));
+      const [rh, rm] = m.rahuKaal!.start.split(':').map(Number);
       const rahuHour = rh + rm / 60;
       expect(rahuHour).toBeGreaterThanOrEqual(5);
       expect(rahuHour).toBeLessThanOrEqual(19);
@@ -434,7 +436,7 @@ describe('Astrology Module', () => {
 
     it('computeBirthChart rejects out-of-range geo latitude with BadRequestException', () => {
       expect(() =>
-        chartService.computeBirthChart({ ...testInput, geo: { latitude: 95, longitude: 77.2 } }),
+        chartService.computeBirthChart({ ...testInput, latitude: 95 }),
       ).toThrow(BadRequestException);
     });
 
@@ -459,7 +461,7 @@ describe('Astrology Module', () => {
 
     it('chinese computeBaZi rejects out-of-range year with BadRequestException', () => {
       expect(() =>
-        chinese.computeBaZi({ year: 1800, month: 1, day: 1 }),
+        chinese.computeBaZi(delhi(1800, 1, 1)),
       ).toThrow(BadRequestException);
     });
 

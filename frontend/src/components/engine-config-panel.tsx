@@ -14,23 +14,26 @@ interface ConfigField {
   label: string;
   type: 'select' | 'number' | 'boolean' | 'text';
   options?: string[];
+  /** What the options mean, where they are only letters */
+  names?: Record<string, string>;
   description: string;
   min?: number;
   max?: number;
 }
 
 const CONFIG_FIELDS: ConfigField[] = [
-  { key: 'ayanamsa', label: 'Ayanamsa', type: 'select', options: ['Lahiri', 'Raman', 'Fagan', 'Kochi', 'None'], description: 'Sidereal offset calculation method' },
-  { key: 'houseSystem', label: 'House System', type: 'select', options: ['P', 'K', 'W', 'E', 'C'], description: 'House cusps calculation (Placidus, Koch, Whole Sign, Equal, Campanus)' },
+  { key: 'ayanamsa', label: 'Ayanamsa', type: 'select', options: ['Lahiri', 'Krishnamurti', 'Raman', 'Fagan', 'None'], description: 'Where the Indian zodiac starts. Lahiri is the official one in India.' },
+  { key: 'lunarNode', label: 'Rahu and Ketu', type: 'select', options: ['True', 'Mean'], description: 'True or average position of the lunar nodes' },
+  { key: 'houseSystem', label: 'House System', type: 'select', options: ['P', 'K', 'W', 'E', 'R'], names: { P: 'Placidus', K: 'Koch', W: 'Whole sign', E: 'Equal', R: 'Regiomontanus' }, description: 'Houses of the Western chart. Indian charts always use whole signs.' },
   { key: 'zodiacSystem', label: 'Zodiac System', type: 'select', options: ['Tropical', 'Sidereal', 'Constellation'], description: 'Zodiac type for Western chart' },
-  { key: 'chineseCalendar', label: 'Chinese Calendar', type: 'select', options: ['Solar', 'Lunar', 'Standard'], description: 'Calendar mode for BaZi chart' },
-  { key: 'horoscopeLimit', label: 'Horoscope Limit', type: 'number', description: 'Max daily/weekly readings', min: 1, max: 30 },
+  { key: 'chineseCalendar', label: 'Chinese Calendar', type: 'select', options: ['Standard', 'Solar', 'Lunar'], description: 'When the year begins. Solar: about 4 February. Lunar: Chinese New Year. Standard: pillars solar, animal lunar.' },
+  { key: 'horoscopeLimit', label: 'Horoscope Limit', type: 'number', description: 'Max daily/weekly readings', min: 1, max: 31 },
   { key: 'muhurtaWindows', label: 'Muhurta Windows', type: 'number', description: 'Number of auspicious time windows', min: 1, max: 100 },
   { key: 'westernIncludeNodes', label: 'Include Nodes (Western)', type: 'boolean', description: 'Show Rahu/Ketu in Western chart' },
   { key: 'tarotDeck', label: 'Tarot Deck', type: 'select', options: ['Marseille', 'Rider-Waite', 'Thoth'], description: 'Which tarot deck to use' },
   { key: 'tarotReversedChance', label: 'Reversed Chance', type: 'number', description: 'Probability of reversed cards (0–1)', min: 0, max: 1 },
   { key: 'physiognomySchool', label: 'Physiognomy School', type: 'select', options: ['Samudrika', 'Chinese', 'Western'], description: 'Face reading tradition' },
-  { key: 'palmistrySchool', label: 'Palmistry School', type: 'select', options: ['Samudrika', 'Chinese', 'Western'], description: 'Palm reading tradition' },
+  { key: 'palmistrySchool', label: 'Palmistry School', type: 'select', options: ['Hast Rekha', 'Chinese', 'Western'], description: 'Palm reading tradition' },
   { key: 'westernAspectOrbs', label: 'Western Aspect Orbs', type: 'text', description: 'JSON object of aspect orbs (e.g. {"conjunction":8})' },
   { key: 'chineseElementCycle', label: 'Chinese Element Cycle', type: 'select', options: ['generative', 'destructive'], description: 'How element cycles score in compatibility' },
 ];
@@ -74,7 +77,8 @@ export function EngineConfigPanel() {
     setSaving(true);
     setError(null);
     try {
-      const res = await astrologyApi.overrideConfig(localEdits);
+      const orbs = localEdits.westernAspectOrbs;
+      const res = await astrologyApi.overrideConfig(typeof orbs === 'string' ? { ...localEdits, westernAspectOrbs: JSON.parse(orbs) } : localEdits);
       setSettings(res.settings);
       setLocalEdits({});
     } catch (e: unknown) {
@@ -154,7 +158,7 @@ export function EngineConfigPanel() {
                     onChange={(e) => setValue(field.key, e.target.value)}
                   >
                     {field.options.map((opt) => (
-                      <option key={opt} value={opt}>{opt}</option>
+                      <option key={opt} value={opt}>{field.names?.[opt] ?? opt}</option>
                     ))}
                   </select>
                 )}
@@ -186,7 +190,7 @@ export function EngineConfigPanel() {
                 {field.type === 'text' && (
                   <Input
                     id={field.key}
-                    value={String(value ?? '')}
+                    value={typeof value === 'object' && value ? JSON.stringify(value) : String(value ?? '')}
                     onChange={(e) => setValue(field.key, e.target.value)}
                   />
                 )}

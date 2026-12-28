@@ -281,7 +281,7 @@ describe('App (e2e)', () => {
 
     app = moduleFixture.createNestApplication();
     app.setGlobalPrefix('api/v1');
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, transformOptions: { enableImplicitConversion: true } }));
     await app.init();
   });
 
@@ -358,7 +358,7 @@ describe('App (e2e)', () => {
 
   // Astrology engine routes (all @Public — no auth required)
   describe('Astrology Endpoints', () => {
-    const birth = { year: 1990, month: 1, day: 1, hour: 12, minute: 0 };
+    const birth = { year: 1990, month: 1, day: 1, hour: 12, minute: 0, latitude: 28.6139, longitude: 77.209, timeZone: 'Asia/Kolkata' };
 
     it('GET /api/v1/astrology/health returns ok', () => {
       return request(app.getHttpServer())
@@ -373,8 +373,22 @@ describe('App (e2e)', () => {
         .send(birth)
         .expect(201)
         .expect((res) => {
-          expect(res.body).toBeDefined();
+          expect(res.body).toMatchObject({ ascendantSign: 'Meena', moonSign: 'Kumbha', birth: { utc: '1990-01-01T06:30:00.000Z', isTimeKnown: true } });
         });
+    });
+
+    it('POST /api/v1/astrology/natal-chart refuses a birth without a place, and unknown fields', async () => {
+      const { latitude, ...withoutPlace } = birth;
+      await request(app.getHttpServer()).post('/api/v1/astrology/natal-chart').send(withoutPlace).expect(400);
+      await request(app.getHttpServer()).post('/api/v1/astrology/natal-chart').send({ ...birth, geo: { latitude } }).expect(400);
+    });
+
+    it('POST /api/v1/astrology/places finds a town', () => {
+      return request(app.getHttpServer())
+        .post('/api/v1/astrology/places')
+        .send({ q: 'varanasi' })
+        .expect(200)
+        .expect((res) => expect(res.body[0]).toMatchObject({ name: 'Varanasi', timeZone: 'Asia/Kolkata' }));
     });
 
     it('POST /api/v1/astrology/natal-chart rejects an empty body with 400', () => {

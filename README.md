@@ -249,6 +249,12 @@ at `GET /api/v1/admin/backup/health`.
 - Production (Docker Compose): [`.env.example`](./.env.example)
 - Local development: `backend/.env.example` and `frontend/.env.example`
 
+## Third-party data and libraries
+
+- Birthplaces: [GeoNames](https://www.geonames.org/), CC BY 4.0, trimmed by `backend/scripts/make-places.py`. The website has to show this credit.
+- Planet positions: Swiss Ephemeris (`swisseph`), GPL v2 or a commercial licence from Astrodienst. This has to be settled before going live with closed source.
+- The reference births in the tests come from `backend/scripts/reference-births.py`, which calculates without Swiss Ephemeris.
+
 ## 📄 License
 
 Proprietary - All rights reserved.

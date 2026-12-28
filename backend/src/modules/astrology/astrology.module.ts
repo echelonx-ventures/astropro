@@ -12,6 +12,7 @@ import { TarotService } from './tarot.service';
 import { PhysiognomyService } from './physiognomy.service';
 import { PalmistryService } from './palmistry.service';
 import { AstrologyConfigService } from './astrology-config.service';
+import { PlacesService } from './places.service';
 import { AstrologyController } from './astrology.controller';
 import { AiModule } from '../ai/ai.module';
 
@@ -32,6 +33,7 @@ import { AiModule } from '../ai/ai.module';
     PhysiognomyService,
     PalmistryService,
     AstrologyConfigService,
+    PlacesService,
   ],
   exports: [
     EphemerisService,

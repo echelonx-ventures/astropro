@@ -1,15 +1,27 @@
 import { API_URL } from '@/lib/api-url';
 import { api } from './client';
-import type { WesternChart, BaZiChart, TarotReading, TarotDeck, PhysiognomyReading, PalmistryReading, ChineseCompatibility, AstrologyConfig } from './types';
+import type { NatalChart, WesternChart, BaZiChart, TarotReading, TarotDeck, PhysiognomyReading, PalmistryReading, ChineseCompatibility, AstrologyConfig } from './types';
 
 export interface BirthInput {
   year: number;
   month: number;
   day: number;
-  hour: number;
-  minute: number;
-  latitude?: number;
-  longitude?: number;
+  /** Left out if the time of birth is unknown */
+  hour?: number;
+  minute?: number;
+  latitude: number;
+  longitude: number;
+  timeZone: string;
+}
+
+export interface Place {
+  name: string;
+  state: string;
+  /** Two letters */
+  country: string;
+  latitude: number;
+  longitude: number;
+  timeZone: string;
 }
 
 export interface FaceFeatures {
@@ -45,6 +57,14 @@ export interface PalmPhotoResult {
 }
 
 export const astrologyApi = {
+  async places(q: string): Promise<Place[]> {
+    return api.post('/astrology/places', { q });
+  },
+
+  async natalChart(input: BirthInput): Promise<NatalChart> {
+    return api.post('/astrology/natal-chart', input);
+  },
+
   async westernChart(input: BirthInput): Promise<WesternChart> {
     return api.post('/astrology/western-chart', input);
   },
@@ -58,10 +78,10 @@ export const astrologyApi = {
   },
 
   async chineseCompatibility(
-    personA: BirthInput,
-    personB: BirthInput,
+    chartA: BirthInput,
+    chartB: BirthInput,
   ): Promise<ChineseCompatibility> {
-    return api.post('/astrology/chinese-compatibility', { personA, personB });
+    return api.post('/astrology/chinese-compatibility', { chartA, chartB });
   },
 
   async tarotDraw(

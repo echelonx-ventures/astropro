@@ -8,7 +8,7 @@ import serverTexts from '@/messages/server-texts.json';
 const SRC = join(__dirname, '../..');
 const BACKEND = join(SRC, '../../backend/src');
 /** Pages for managing a site stay in the language of the code, and the standard legal texts are one per site. */
-const NOT_TRANSLATED = /app\/(admin|tenants|terms|privacy|refunds)\/|components\/(admin|tenants)\/|engine-config-panel|components\/charts|SentryErrorBoundary|global-error/;
+const NOT_TRANSLATED = /app\/(admin|tenants|terms|privacy|refunds)\/|components\/(admin|tenants)\/|engine-config-panel|SentryErrorBoundary|global-error/;
 const TEXT_ATTRIBUTES = new Set(['title', 'label', 'placeholder', 'aria-label', 'alt', 'description', 'hint']);
 const TEXT_PROPERTIES = new Set(['title', 'description', 'success', 'confirm', 'label', 'desc']);
 

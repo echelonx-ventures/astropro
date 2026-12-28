@@ -32,7 +32,9 @@ export interface WesternAspectOrbs {
 
 export interface AstrologySettings {
   /** Ayanamsa for sidereal conversion (Vedic engines) */
-  ayanamsa: 'Lahiri' | 'Raman' | 'Kochi' | 'Fagan' | 'None';
+  ayanamsa: 'Lahiri' | 'Raman' | 'Krishnamurti' | 'Fagan' | 'None';
+  /** Rahu and Ketu: where the Moon's path really crosses the Sun's, or the average */
+  lunarNode: 'True' | 'Mean';
   /** Swiss Ephemeris house-system flag for the Vedic + Western engines */
   houseSystem: 'P' | 'K' | 'W' | 'E' | 'R';
   /** Zodiac type for the Western engine */
@@ -53,8 +55,6 @@ export interface AstrologySettings {
   physiognomySchool: 'Samudrika' | 'Chinese' | 'Western';
   /** Palmistry school of palm reading */
   palmistrySchool: 'Hast Rekha' | 'Chinese' | 'Western';
-  /** Default geo for charts without explicit location (India centre) */
-  defaultGeo: { latitude: number; longitude: number };
   /** Maximum number of horoscope entries returned */
   horoscopeLimit: number;
   /** Number of muhurta windows to evaluate */
@@ -108,18 +108,6 @@ function boolean(): Validator {
   };
 }
 
-function geo(): Validator {
-  return (value) => {
-    const v = value as { latitude?: unknown; longitude?: unknown };
-    if (typeof v !== 'object' || v === null || Array.isArray(v)) {
-      throw new BadRequestException('Invalid value: expected { latitude, longitude }');
-    }
-    const lat = numberInRange(-90, 90)(v.latitude);
-    const lng = numberInRange(-180, 180)(v.longitude);
-    return { latitude: lat as number, longitude: lng as number };
-  };
-}
-
 const ORB_KEYS = ['conjunction', 'sextile', 'square', 'trine', 'opposition'] as const;
 
 function aspectOrbs(): Validator {
@@ -146,7 +134,8 @@ function aspectOrbs(): Validator {
  * applied and the whole override is atomic.
  */
 const SCHEMAS: Record<keyof AstrologySettings, Validator> = {
-  ayanamsa: oneOf('Lahiri', 'Raman', 'Kochi', 'Fagan', 'None'),
+  ayanamsa: oneOf('Lahiri', 'Raman', 'Krishnamurti', 'Fagan', 'None'),
+  lunarNode: oneOf('True', 'Mean'),
   houseSystem: oneOf('P', 'K', 'W', 'E', 'R'),
   zodiacSystem: oneOf('Tropical', 'Sidereal', 'Constellation'),
   westernAspectOrbs: aspectOrbs(),
@@ -157,7 +146,6 @@ const SCHEMAS: Record<keyof AstrologySettings, Validator> = {
   chineseElementCycle: oneOf('generative', 'destructive'),
   physiognomySchool: oneOf('Samudrika', 'Chinese', 'Western'),
   palmistrySchool: oneOf('Hast Rekha', 'Chinese', 'Western'),
-  defaultGeo: geo(),
   horoscopeLimit: numberInRange(1, 31, true),
   muhurtaWindows: numberInRange(1, 100, true),
 };
@@ -170,6 +158,7 @@ export class AstrologyConfigService {
 
   private static readonly DEFAULTS: AstrologySettings = {
     ayanamsa: 'Lahiri',
+    lunarNode: 'True',
     houseSystem: 'P',
     zodiacSystem: 'Tropical',
     westernAspectOrbs: {
@@ -186,7 +175,6 @@ export class AstrologyConfigService {
     chineseElementCycle: 'generative',
     physiognomySchool: 'Samudrika',
     palmistrySchool: 'Hast Rekha',
-    defaultGeo: { latitude: 20.5937, longitude: 78.9629 },
     horoscopeLimit: 7,
     muhurtaWindows: 8,
   };
@@ -213,7 +201,7 @@ export class AstrologyConfigService {
     for (const key of Object.keys(partial) as (keyof AstrologySettings)[]) {
       if (!(key in AstrologyConfigService.DEFAULTS)) continue; // unknown keys ignored
       const schema = SCHEMAS[key];
-      if (key === 'westernAspectOrbs' || key === 'defaultGeo') {
+      if (key === 'westernAspectOrbs') {
         // Nested objects merge with the current value, then validate as a whole.
         const incoming = partial[key];
         if (typeof incoming !== 'object' || incoming === null) {
@@ -267,7 +255,9 @@ export class AstrologyConfigService {
     const result = { ...AstrologyConfigService.DEFAULTS } as AstrologySettings;
     for (const key of Object.keys(AstrologyConfigService.DEFAULTS) as (keyof AstrologySettings)[]) {
       if (key in source) {
-        result[key] = SCHEMAS[key](source[key]) as never;
+        // 'Kochi' is what Krishnamurti was called here before.
+        const value = key === 'ayanamsa' && source[key] === 'Kochi' ? 'Krishnamurti' : source[key];
+        result[key] = SCHEMAS[key](value) as never;
       }
     }
     return result;

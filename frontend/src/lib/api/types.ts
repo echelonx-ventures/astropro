@@ -529,6 +529,26 @@ export interface CalendarExportResponse {
 
 // ── Astrology extended engines ─────────────────────────────────────────────────
 
+/** The Indian birth chart, with the parts that the website shows. */
+export interface NatalChart {
+  birth: { utc: string; offsetMinutes: number; isTimeKnown: boolean; isAmbiguous: boolean };
+  /** Null if the time of birth is unknown */
+  ascendantSign: string | null;
+  ascendant: number | null;
+  moonSign: string;
+  isMoonSignUncertain: boolean;
+  isMoonNakshatraUncertain: boolean;
+  moonNakshatra: string;
+  moonPada: number;
+  planets: { name: string; sign: string; degreeInSign: number; house: number; retrograde: boolean; nakshatra: string; pada: number }[];
+  vimshottariDasha: {
+    periods: { mahadasha: string; antardasha: string; startDate: string; endDate: string }[];
+    currentMahadasha: string | null;
+    currentAntardasha: string | null;
+    currentPeriodEnd: string | null;
+  } | null;
+}
+
 export interface WesternPlanet {
   name: string;
   longitude: number;
@@ -536,7 +556,7 @@ export interface WesternPlanet {
   degreeInSign: number;
   retrograde: boolean;
   speed: number;
-  house: number;
+  house: number | null;
 }
 
 export interface WesternHouse {
@@ -558,13 +578,13 @@ export interface WesternAspect {
 }
 
 export interface WesternChart {
-  date: { year: number; month: number; day: number; hour: number; minute: number };
+  date: { year: number; month: number; day: number; hour: number | null; minute: number | null };
   julianDay: number;
   houseSystem: string;
   zodiacSystem: string;
   sunSign: string;
   moonSign: string;
-  ascendantSign: string;
+  ascendantSign: string | null;
   planets: WesternPlanet[];
   houses: WesternHouse[];
   aspects: WesternAspect[];
@@ -584,7 +604,7 @@ export interface BaZiChart {
   year: BaZiPillar;
   month: BaZiPillar;
   day: BaZiPillar;
-  hour: BaZiPillar;
+  hour: BaZiPillar | null;
   dayMaster: { stem: string; element: string; polarity: 'Yin' | 'Yang' };
   elementBalance: Record<string, number>;
   zodiacAnimal: string;
